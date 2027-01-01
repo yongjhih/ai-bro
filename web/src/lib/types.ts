@@ -1,0 +1,238 @@
+export type AttentionState =
+  | 'needs_input'
+  | 'needs_approval'
+  | 'running'
+  | 'idle'
+  | 'ended'
+  | 'error';
+
+export type DeliveryState = 'sending' | 'queued' | 'delivered' | 'read_by_ai' | 'failed';
+
+export interface UsageSummary {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  totalTokens?: number;
+  costUSD: number;
+  byModel?: Array<{
+    model: string;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheCreationTokens: number;
+    costUSD: number;
+    turns?: number;
+  }>;
+  exact?: boolean;
+}
+
+export interface PendingChoiceQuestion {
+  header: string;
+  question: string;
+  multiSelect: boolean;
+  options: Array<{ index: number; label: string; description?: string }>;
+}
+
+export interface PendingPrompt {
+  kind: 'choice' | 'approval' | 'reply';
+  toolUseId?: string;
+  toolName?: string;
+  input?: Record<string, unknown>;
+  question?: string;
+  questions?: PendingChoiceQuestion[];
+}
+
+export interface HibernatedInfo {
+  at: string;
+  cwd?: string;
+  itermTabId?: string | null;
+  itermWindowId?: string | null;
+  itermSessionId?: string | null;
+}
+
+export interface SessionSummary {
+  id: string;
+  adapterId: string;
+  projectId: string;
+  projectPath: string;
+  projectName: string;
+  gitBranch: string | null;
+  title: string;
+  defaultTitle: string;
+  isRenamed: boolean;
+  lastPreview: string;
+  startedAt: string;
+  lastActivityAt: string;
+  model: string | null;
+  permissionMode: string;
+  usage: UsageSummary;
+  attention: AttentionState;
+  attentionAuto: AttentionState;
+  attentionOverridden: boolean;
+  attentionReason: string;
+  pendingPrompt: PendingPrompt | null;
+  unread: boolean;
+  hibernated: HibernatedInfo | null;
+  pinned: boolean;
+  snoozed: boolean;
+  snoozedUntil: string | null;
+  runtimeKind: 'iterm' | 'background' | 'ended';
+  runtime: {
+    pid?: number;
+    tty?: string | null;
+    iterm?: { windowId: string; tabIndex: number; itermSessionId: string; tty: string; name: string } | null;
+  } | null;
+  hasDraft: boolean;
+  pendingQueueCount: number;
+}
+
+export interface MessageBlock {
+  type: 'text' | 'thinking' | 'tool_use' | 'tool_result' | 'system';
+  text?: string;
+  id?: string | null;
+  name?: string;
+  input?: Record<string, unknown>;
+  toolUseId?: string | null;
+  isError?: boolean;
+  subtype?: string;
+  durationMs?: number | null;
+}
+
+export interface SessionMessage {
+  id: string;
+  parentId: string | null;
+  role: 'user' | 'assistant' | 'tool' | 'system';
+  side: 'left' | 'right';
+  timestamp: string | null;
+  text: string;
+  blocks: MessageBlock[];
+  model?: string | null;
+  costUSD?: number;
+  isError?: boolean;
+}
+
+export interface QueueItem {
+  id: string;
+  sessionId: string;
+  text: string;
+  quoteId: string | null;
+  kind: 'reply' | 'choice' | 'approve' | 'deny' | 'interrupt' | 'model' | 'mode';
+  payload: Record<string, unknown> | null;
+  delivery: DeliveryState;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  sessionId?: string;
+  sessionTitle?: string;
+  projectName?: string;
+  messageId?: string;
+  type: string;
+  attention?: AttentionState;
+  timestamp: string | null;
+  summary: string;
+}
+
+export interface BillingInfo {
+  mode: 'subscription' | 'api_key' | 'cloud' | 'gateway';
+  provider: string;
+  detail?: string;
+  includedInPlan?: boolean;
+}
+
+export interface SessionDetail extends SessionSummary {
+  billing: BillingInfo;
+  draft: string;
+  draftQuoteId: string | null;
+  pinnedMessageIds: string[];
+  queue: QueueItem[];
+  messages: SessionMessage[];
+  timeline: TimelineEvent[];
+}
+
+export interface TodoLink {
+  type: 'jira' | 'github' | 'url';
+  key?: string;
+  url: string;
+  title?: string;
+}
+
+export interface WorkspaceTodo {
+  id: string;
+  title: string;
+  projectId: string | null;
+  sessionId: string | null;
+  done: boolean;
+  pinned: boolean;
+  snoozedUntil: string | null;
+  links: TodoLink[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectNode {
+  id: string;
+  name: string;
+  path: string;
+  sessions: SessionSummary[];
+  todos: WorkspaceTodo[];
+  unreadCount: number;
+  waitingCount: number;
+  runningCount: number;
+  lastActivityAt: string;
+}
+
+export interface WorkspaceTree {
+  projects: ProjectNode[];
+  unassignedTodos: WorkspaceTodo[];
+  counts: {
+    total: number;
+    waiting: number;
+    unread: number;
+    running: number;
+    pinned: number;
+    snoozed: number;
+    hibernated: number;
+    todosOpen: number;
+  };
+  progress: {
+    total: number;
+    indexed: number;
+    complete: boolean;
+    lastScanAt: string | null;
+  };
+}
+
+export interface SearchResult {
+  kind: 'session' | 'message' | 'todo';
+  id?: string;
+  sessionId?: string;
+  messageId?: string;
+  role?: string;
+  projectName?: string;
+  title?: string;
+  snippet: string;
+  timestamp: string | null;
+}
+
+export interface HealthInfo {
+  ok: boolean;
+  name: string;
+  version: string;
+  pid: number;
+  uptimeSec: number;
+  runningSessions: number;
+  billing: BillingInfo | null;
+  capabilities: {
+    claude: boolean;
+    iterm: boolean;
+    gh: boolean;
+    jira: boolean;
+    docker: boolean;
+    platform: string;
+  };
+}

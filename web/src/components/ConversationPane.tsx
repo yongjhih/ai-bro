@@ -1,0 +1,859 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BarChart3,
+  Check,
+  ChevronDown,
+  Clock,
+  Cpu,
+  ExternalLink,
+  GitBranch,
+  Mail,
+  MailOpen,
+  Moon,
+  PanelLeft,
+  Pencil,
+  Pin,
+  Quote,
+  Send,
+  Shield,
+  SlidersHorizontal,
+  Square,
+  Sun,
+  Terminal,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Separator } from '@/components/ui/separator';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { cn } from '@/lib/utils';
+import { AttentionBadge, DeliveryBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
+import { useImeGuard } from '@/lib/ime';
+import type { AttentionState, SessionDetail, SessionMessage } from '@/lib/types';
+
+interface ConversationPaneProps {
+  session: SessionDetail | null;
+  loading: boolean;
+  locale: Locale;
+  sidebarOpen: boolean;
+  highlightMessageId: string | null;
+  onToggleSidebar: () => void;
+  onBack: () => void;
+  onForward: () => void;
+  onPatchSession: (id: string, patch: Record<string, unknown>) => Promise<void>;
+  onSendMessage: (
+    id: string,
+    payload: {
+      text: string;
+      quoteId?: string | null;
+      kind?: 'reply' | 'choice' | 'approve' | 'deny';
+      payload?: Record<string, unknown>;
+    },
+  ) => Promise<void>;
+  onControlSession: (id: string, action: Record<string, unknown>) => Promise<void>;
+}
+
+const ATTENTION_OPTIONS: AttentionState[] = [
+  'needs_input',
+  'needs_approval',
+  'running',
+  'idle',
+  'ended',
+  'error',
+];
+
+const MODEL_OPTIONS = [
+  'claude-sonnet-4-5',
+  'claude-opus-4-5',
+  'claude-haiku-4-5',
+];
+
+const MODE_OPTIONS = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+
+export function ConversationPane({
+  session,
+  loading,
+  locale,
+  sidebarOpen,
+  highlightMessageId,
+  onToggleSidebar,
+  onBack,
+  onForward,
+  onPatchSession,
+  onSendMessage,
+  onControlSession,
+}: ConversationPaneProps) {
+  const t = getMessages(locale);
+  const { compositionProps, isComposingEvent } = useImeGuard();
+  const [draft, setDraft] = useState('');
+  const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const draftTimerRef = useRef<number | null>(null);
+
+  // Sync draft when switching sessions (prefers server draft, falls back to localStorage)
+  useEffect(() => {
+    if (!session) return;
+    const localKey = `ai-bro:draft:${session.id}`;
+    const localDraft = window.localStorage.getItem(localKey);
+    const resolved = session.draft || localDraft || '';
+    setDraft(resolved);
+    setQuoteId(session.draftQuoteId || null);
+    setRenaming(false);
+    setRenameValue(session.title);
+    setActionNotice(null);
+  }, [session?.id]);
+
+  // Auto-scroll to bottom or highlighted message
+  useEffect(() => {
+    if (!session) return;
+    if (highlightMessageId) {
+      const el = document.getElementById(`msg-${highlightMessageId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+    endRef.current?.scrollIntoView({ behavior: 'auto' });
+  }, [session?.id, session?.messages.length, session?.queue.length, highlightMessageId]);
+
+  const quotedMessage = useMemo(() => {
+    if (!session || !quoteId) return null;
+    return session.messages.find((m) => m.id === quoteId) || null;
+  }, [session, quoteId]);
+
+  const pinnedMessages = useMemo(() => {
+    if (!session) return [];
+    const set = new Set(session.pinnedMessageIds);
+    return session.messages.filter((m) => set.has(m.id));
+  }, [session]);
+
+  const persistDraft = (sessionId: string, nextDraft: string, nextQuoteId: string | null) => {
+    window.localStorage.setItem(`ai-bro:draft:${sessionId}`, nextDraft);
+    if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = window.setTimeout(() => {
+      onPatchSession(sessionId, { draft: nextDraft, draftQuoteId: nextQuoteId }).catch(() => {});
+    }, 350);
+  };
+
+  const handleDraftChange = (val: string) => {
+    setDraft(val);
+    if (session) persistDraft(session.id, val, quoteId);
+  };
+
+  const handleQuote = (msg: SessionMessage) => {
+    setQuoteId(msg.id);
+    if (session) persistDraft(session.id, draft, msg.id);
+  };
+
+  const handleSend = async () => {
+    if (!session) return;
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setActionNotice(null);
+    const currentQuote = quoteId;
+    setDraft('');
+    setQuoteId(null);
+    window.localStorage.removeItem(`ai-bro:draft:${session.id}`);
+    try {
+      await onPatchSession(session.id, { draft: '', draftQuoteId: null });
+      await onSendMessage(session.id, { text, quoteId: currentQuote, kind: 'reply' });
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSaveRename = async () => {
+    if (!session) return;
+    const trimmed = renameValue.trim();
+    setRenaming(false);
+    if (!trimmed || trimmed === session.title) return;
+    await onPatchSession(session.id, { title: trimmed });
+  };
+
+  const triggerControl = async (action: Record<string, unknown>) => {
+    if (!session) return;
+    setActionNotice(null);
+    try {
+      await onControlSession(session.id, action);
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const runtimeLabel =
+    session?.runtimeKind === 'iterm'
+      ? t.runtimeIterm
+      : session?.runtimeKind === 'background'
+        ? t.runtimeBackground
+        : t.runtimeEnded;
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col bg-background">
+      {/* Messenger Top Bar */}
+      <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            onClick={onToggleSidebar}
+            title={t.toggleSidebar}
+            aria-label={t.toggleSidebar}
+          >
+            <PanelLeft className="size-4" />
+          </Button>
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={onBack}
+              title={t.back}
+              aria-label={t.back}
+            >
+              <ArrowLeft className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={onForward}
+              title={t.forward}
+              aria-label={t.forward}
+            >
+              <ArrowRight className="size-3.5" />
+            </Button>
+          </div>
+
+          {session && (
+            <>
+              <Separator orientation="vertical" className="mx-1 h-5" />
+              <div className="flex min-w-0 items-center gap-2">
+                <UnreadDot unread={session.unread} label={t.filterUnread} />
+                {renaming ? (
+                  <div className="flex items-center gap-1">
+                    <Input
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      {...compositionProps}
+                      onKeyDown={(e) => {
+                        if (isComposingEvent(e)) return;
+                        if (e.key === 'Enter') handleSaveRename();
+                        if (e.key === 'Escape') setRenaming(false);
+                      }}
+                      placeholder={t.renamePlaceholder}
+                      className="h-7 w-56 text-xs"
+                      autoFocus
+                    />
+                    <Button size="sm" className="h-7 px-2 text-xs" onClick={handleSaveRename}>
+                      {t.save}
+                    </Button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenameValue(session.title);
+                      setRenaming(true);
+                    }}
+                    className="group flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-muted"
+                    title={t.rename}
+                  >
+                    <h1 className="truncate text-sm font-semibold">{session.title}</h1>
+                    <Pencil className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
+                  </button>
+                )}
+
+                <span className="hidden items-center gap-1 text-xs text-muted-foreground md:inline-flex">
+                  <span>{session.projectName}</span>
+                  {session.gitBranch && (
+                    <>
+                      <span>·</span>
+                      <GitBranch className="size-3" />
+                      <span className="max-w-28 truncate font-mono text-[11px]">{session.gitBranch}</span>
+                    </>
+                  )}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Right Controls */}
+        {session && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* Attention dropdown (manual override supported!) */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className="inline-flex items-center gap-1 rounded-full focus:outline-none">
+                  <AttentionBadge attention={session.attention} locale={locale} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuLabel>{t.overrideAttention}</DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  {ATTENTION_OPTIONS.map((st) => (
+                    <DropdownMenuItem
+                      key={st}
+                      onClick={() => onPatchSession(session.id, { attentionOverride: st })}
+                    >
+                      <Check
+                        className={cn(
+                          'mr-1.5 size-3.5',
+                          session.attention === st ? 'opacity-100' : 'opacity-0',
+                        )}
+                      />
+                      {t.attention[st]}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+                {session.attentionOverridden && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => onPatchSession(session.id, { attentionOverride: null })}
+                    >
+                      {t.resetAutoAttention}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Orthogonal hibernation badge */}
+            <HibernatedTag hibernated={session.hibernated} locale={locale} />
+
+            {/* Unread toggle */}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              onClick={() => onPatchSession(session.id, { unread: !session.unread })}
+              title={session.unread ? t.markRead : t.markUnread}
+            >
+              {session.unread ? <MailOpen className="size-4" /> : <Mail className="size-4" />}
+            </Button>
+
+            {/* Pin toggle */}
+            <Button
+              variant={session.pinned ? 'secondary' : 'ghost'}
+              size="icon"
+              className="size-8"
+              onClick={() => onPatchSession(session.id, { pinned: !session.pinned })}
+              title={session.pinned ? t.unpin : t.pin}
+            >
+              <Pin className="size-4" />
+            </Button>
+
+            {/* Jump to iTerm tab */}
+            {session.runtimeKind === 'iterm' && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex"
+                onClick={() => triggerControl({ type: 'focus_iterm' })}
+              >
+                <Terminal className="size-3.5" />
+                <span>{t.jumpIterm}</span>
+              </Button>
+            )}
+
+            {/* Session actions menu: model, permission mode, snooze, hibernate/wake, interrupt */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-8" aria-label="Session controls">
+                  <SlidersHorizontal className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="flex items-center justify-between text-xs">
+                  <span>{runtimeLabel}</span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {session.id.slice(0, 8)}
+                  </span>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  {session.attention === 'running' && (
+                    <DropdownMenuItem onClick={() => triggerControl({ type: 'interrupt' })}>
+                      <Square className="mr-2 size-3.5" />
+                      {t.interrupt}
+                    </DropdownMenuItem>
+                  )}
+                  <DropdownMenuItem
+                    onClick={() =>
+                      onPatchSession(session.id, {
+                        snoozedUntil: session.snoozed
+                          ? null
+                          : new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+                      })
+                    }
+                  >
+                    <Clock className="mr-2 size-3.5" />
+                    {session.snoozed ? t.unsnooze : t.snooze}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      triggerControl({ type: session.hibernated ? 'wake' : 'hibernate' })
+                    }
+                  >
+                    {session.hibernated ? (
+                      <Sun className="mr-2 size-3.5" />
+                    ) : (
+                      <Moon className="mr-2 size-3.5" />
+                    )}
+                    {session.hibernated ? t.wake : t.hibernate}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-[11px]">{t.modelLabel}</DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  {MODEL_OPTIONS.map((m) => (
+                    <DropdownMenuItem
+                      key={m}
+                      onClick={() => triggerControl({ type: 'switch_model', model: m })}
+                    >
+                      <Cpu className="mr-2 size-3.5" />
+                      <span className="truncate font-mono text-xs">{m}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-[11px]">{t.modeLabel}</DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  {MODE_OPTIONS.map((mode) => (
+                    <DropdownMenuItem
+                      key={mode}
+                      onClick={() => triggerControl({ type: 'switch_mode', mode })}
+                    >
+                      <Shield className="mr-2 size-3.5" />
+                      <span className="font-mono text-xs">{mode}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* Right inspector toggle (Timeline / Usage / Pinned) */}
+            <Button
+              variant={inspectorOpen ? 'secondary' : 'ghost'}
+              size="icon"
+              className="size-8"
+              onClick={() => setInspectorOpen((v) => !v)}
+              title={`${t.sessionTimeline} / ${t.sessionUsage}`}
+              aria-label="Toggle session details"
+            >
+              <BarChart3 className="size-4" />
+            </Button>
+          </div>
+        )}
+      </header>
+
+      {/* Main Content */}
+      {!session ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+          <p className="max-w-sm text-sm text-muted-foreground">
+            {loading ? '…' : t.selectSessionPrompt}
+          </p>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          {/* Conversation Column */}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {/* Message Stream */}
+            <div className="flex-1 overflow-y-auto px-4 py-4">
+              <div className="mx-auto flex max-w-3xl flex-col gap-3">
+                {session.messages.map((msg) => {
+                  const isUser = msg.side === 'right';
+                  const isPinned = session.pinnedMessageIds.includes(msg.id);
+                  const isHighlighted = highlightMessageId === msg.id;
+                  const toolBlocks = msg.blocks.filter(
+                    (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'thinking',
+                  );
+
+                  return (
+                    <div
+                      key={msg.id}
+                      id={`msg-${msg.id}`}
+                      className={cn(
+                        'group flex flex-col gap-1',
+                        isUser ? 'items-end' : 'items-start',
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          'relative max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+                          isUser
+                            ? 'rounded-br-sm bg-primary text-primary-foreground'
+                            : msg.isError
+                              ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive'
+                              : 'rounded-bl-sm border bg-card text-card-foreground',
+                          isHighlighted && 'ring-2 ring-primary ring-offset-2',
+                        )}
+                      >
+                        {msg.text && (
+                          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                        )}
+
+                        {toolBlocks.length > 0 && (
+                          <Collapsible className={cn(msg.text && 'mt-2')}>
+                            <CollapsibleTrigger className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium opacity-75 hover:bg-muted/50 hover:opacity-100">
+                              <Wrench className="size-3" />
+                              <span>
+                                {toolBlocks.length}{' '}
+                                {locale === 'zh-TW' ? '項工具／思考紀錄' : 'tool/trace step(s)'}
+                              </span>
+                              <ChevronDown className="size-3" />
+                            </CollapsibleTrigger>
+                            <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5">
+                              {toolBlocks.map((b, idx) => (
+                                <div
+                                  key={`${msg.id}-b-${idx}`}
+                                  className="rounded-md bg-muted/70 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+                                >
+                                  <div className="font-semibold">
+                                    {b.type === 'tool_use'
+                                      ? `tool_use: ${b.name}`
+                                      : b.type === 'tool_result'
+                                        ? `tool_result${b.isError ? ' (error)' : ''}`
+                                        : 'thinking'}
+                                  </div>
+                                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] opacity-85">
+                                    {b.text || JSON.stringify(b.input || {}, null, 2)}
+                                  </pre>
+                                </div>
+                              ))}
+                            </CollapsibleContent>
+                          </Collapsible>
+                        )}
+                      </div>
+
+                      {/* Timestamp + quick quote/pin actions */}
+                      <div
+                        className={cn(
+                          'flex items-center gap-2 px-1 text-[11px] text-muted-foreground tabular-nums',
+                          isUser ? 'flex-row-reverse' : 'flex-row',
+                        )}
+                      >
+                        <span>{formatRelativeTime(msg.timestamp, locale)}</span>
+                        {msg.model && <span className="font-mono text-[10px]">{msg.model}</span>}
+                        {isPinned && <Pin className="size-3 text-primary" />}
+                        <button
+                          type="button"
+                          onClick={() => handleQuote(msg)}
+                          className="opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                          title={t.quote}
+                        >
+                          <Quote className="size-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPatchSession(session.id, { togglePinMessageId: msg.id })
+                          }
+                          className="opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
+                          title={isPinned ? t.unpinMessage : t.pinMessage}
+                        >
+                          <Pin className="size-3" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Outbound Queued / Sending / Delivered / AI Read messages appear immediately on the right */}
+                {session.queue.map((q) => (
+                  <div key={q.id} className="flex flex-col items-end gap-1">
+                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary/90 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
+                      <div className="whitespace-pre-wrap break-words">{q.text}</div>
+                      <div className="mt-1.5 flex items-center justify-end gap-2">
+                        <DeliveryBadge delivery={q.delivery} locale={locale} error={q.error} />
+                      </div>
+                    </div>
+                    {q.error && (
+                      <div className="max-w-[85%] text-[11px] text-destructive">{q.error}</div>
+                    )}
+                  </div>
+                ))}
+                <div ref={endRef} />
+              </div>
+            </div>
+
+            {/* Interactive Pending Prompt Bar (AskUserQuestion multiple-choice OR Tool Approval) */}
+            {session.pendingPrompt && (
+              <div className="border-t bg-muted/40 px-4 py-3">
+                <div className="mx-auto flex max-w-3xl flex-col gap-2">
+                  {session.pendingPrompt.kind === 'choice' &&
+                    session.pendingPrompt.questions?.map((q, qi) => (
+                      <div key={`pq-${qi}`} className="flex flex-col gap-2">
+                        <div className="text-xs font-semibold text-foreground">{q.question}</div>
+                        <div className="flex flex-wrap gap-2">
+                          {q.options.map((opt) => (
+                            <Button
+                              key={opt.index}
+                              size="sm"
+                              variant="outline"
+                              className="h-auto flex-col items-start gap-0.5 bg-background px-3 py-2 text-left"
+                              onClick={() =>
+                                onSendMessage(session.id, {
+                                  text: `${opt.index}. ${opt.label}`,
+                                  kind: 'choice',
+                                  payload: { optionIndex: opt.index, label: opt.label },
+                                })
+                              }
+                            >
+                              <span className="text-xs font-medium">
+                                {opt.index}. {opt.label}
+                              </span>
+                              {opt.description && (
+                                <span className="text-[11px] font-normal text-muted-foreground">
+                                  {opt.description}
+                                </span>
+                              )}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+
+                  {session.pendingPrompt.kind === 'approval' && (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1 text-xs">
+                        <span className="font-semibold text-[var(--status-approval)]">
+                          {t.attention.needs_approval}:
+                        </span>{' '}
+                        <code className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px]">
+                          {session.pendingPrompt.toolName}
+                        </code>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() =>
+                            onSendMessage(session.id, { text: 'Deny', kind: 'deny' })
+                          }
+                        >
+                          {t.deny}
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            onSendMessage(session.id, { text: 'Approve', kind: 'approve' })
+                          }
+                        >
+                          {t.approve}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Action error/notice bar */}
+            {actionNotice && (
+              <div className="border-t bg-destructive/10 px-4 py-2 text-xs text-destructive">
+                <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
+                  <span>{actionNotice}</span>
+                  <button type="button" onClick={() => setActionNotice(null)}>
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Composer */}
+            <div className="border-t bg-background px-4 py-3">
+              <div className="mx-auto flex max-w-3xl flex-col gap-2">
+                {quotedMessage && (
+                  <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs">
+                    <div className="min-w-0 flex-1 truncate text-muted-foreground">
+                      <span className="font-medium text-foreground">{t.quoting}: </span>
+                      {quotedMessage.text.slice(0, 100)}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuoteId(null);
+                        persistDraft(session.id, draft, null);
+                      }}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-end gap-2">
+                  <Textarea
+                    value={draft}
+                    onChange={(e) => handleDraftChange(e.target.value)}
+                    {...compositionProps}
+                    onKeyDown={(e) => {
+                      // Strictly ignore keys during and immediately after CJK IME composition
+                      if (isComposingEvent(e)) return;
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleSend();
+                      } else if (e.key === 'Escape' && quoteId) {
+                        e.stopPropagation();
+                        setQuoteId(null);
+                        persistDraft(session.id, draft, null);
+                      }
+                    }}
+                    placeholder={t.composerPlaceholder}
+                    className="max-h-40 min-h-[44px] flex-1 resize-none text-sm"
+                    rows={1}
+                  />
+                  <Button
+                    onClick={handleSend}
+                    disabled={!draft.trim() || sending}
+                    className="h-11 shrink-0 gap-1.5 px-4"
+                  >
+                    <Send className="size-4" />
+                    <span>{t.send}</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Session Inspector (Timeline / Usage / Pinned Messages) */}
+          {inspectorOpen && (
+            <aside className="hidden w-80 shrink-0 border-l bg-muted/20 lg:flex lg:flex-col">
+              <Tabs defaultValue="timeline" className="flex h-full flex-col">
+                <div className="border-b px-3 py-2">
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="timeline" className="text-xs">
+                      {t.navTimeline}
+                    </TabsTrigger>
+                    <TabsTrigger value="usage" className="text-xs">
+                      {t.navUsage}
+                    </TabsTrigger>
+                    <TabsTrigger value="pinned" className="text-xs">
+                      {t.filterPinned}
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+
+                <TabsContent value="timeline" className="mt-0 flex-1 overflow-y-auto p-3">
+                  <div className="flex flex-col gap-2">
+                    {session.timeline.slice(-50).reverse().map((ev) => (
+                      <div key={ev.id} className="flex flex-col gap-0.5 rounded-md border bg-card p-2 text-xs">
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground tabular-nums">
+                          <span className="font-mono">{ev.type}</span>
+                          <span>{formatRelativeTime(ev.timestamp, locale)}</span>
+                        </div>
+                        <div className="truncate text-foreground">{ev.summary}</div>
+                      </div>
+                    ))}
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="usage" className="mt-0 flex-1 overflow-y-auto p-3">
+                  <div className="flex flex-col gap-3 text-xs tabular-nums">
+                    <div className="rounded-md border bg-card p-3">
+                      <div className="text-[11px] text-muted-foreground">{t.billingLabel}</div>
+                      <div className="mt-0.5 font-semibold">
+                        {session.billing.mode === 'subscription'
+                          ? t.billingSubscription
+                          : session.billing.mode === 'api_key'
+                            ? t.billingApiKey
+                            : session.billing.mode === 'cloud'
+                              ? t.billingCloud
+                              : t.billingGateway}
+                      </div>
+                      {session.billing.detail && (
+                        <div className="text-[11px] text-muted-foreground">{session.billing.detail}</div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-md border bg-card p-2.5">
+                        <div className="text-[10px] text-muted-foreground">{t.tokensTotal}</div>
+                        <div className="mt-0.5 text-sm font-semibold">
+                          {(session.usage.totalTokens || 0).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded-md border bg-card p-2.5">
+                        <div className="text-[10px] text-muted-foreground">{t.estimatedCost}</div>
+                        <div className="mt-0.5 text-sm font-semibold">
+                          ${(session.usage.costUSD || 0).toFixed(4)}
+                        </div>
+                      </div>
+                      <div className="rounded-md border bg-card p-2.5">
+                        <div className="text-[10px] text-muted-foreground">{t.tokensInput}</div>
+                        <div className="mt-0.5 font-medium">
+                          {session.usage.inputTokens.toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded-md border bg-card p-2.5">
+                        <div className="text-[10px] text-muted-foreground">{t.tokensOutput}</div>
+                        <div className="mt-0.5 font-medium">
+                          {session.usage.outputTokens.toLocaleString()}
+                        </div>
+                      </div>
+                    </div>
+
+                    {session.usage.byModel && session.usage.byModel.length > 0 && (
+                      <div className="flex flex-col gap-1.5">
+                        <div className="text-[11px] font-semibold text-muted-foreground">
+                          {t.modelLabel}
+                        </div>
+                        {session.usage.byModel.map((m) => (
+                          <div key={m.model} className="flex items-center justify-between rounded-md border bg-card px-2.5 py-2">
+                            <span className="truncate font-mono text-[11px]">{m.model}</span>
+                            <span className="font-medium">${m.costUSD.toFixed(4)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </TabsContent>
+
+                <TabsContent value="pinned" className="mt-0 flex-1 overflow-y-auto p-3">
+                  <div className="flex flex-col gap-2">
+                    {pinnedMessages.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">{t.pinnedMessages}: 0</p>
+                    ) : (
+                      pinnedMessages.map((pm) => (
+                        <div key={pm.id} className="rounded-md border bg-card p-2.5 text-xs">
+                          <div className="line-clamp-3">{pm.text}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </TabsContent>
+              </Tabs>
+            </aside>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

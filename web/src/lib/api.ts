@@ -1,0 +1,109 @@
+import type {
+  HealthInfo,
+  SearchResult,
+  SessionDetail,
+  TimelineEvent,
+  WorkspaceTodo,
+  WorkspaceTree,
+} from './types';
+
+function getApiBase(): string {
+  if (typeof window === 'undefined') return '';
+  const stored = window.localStorage.getItem('ai-bro:server-url');
+  return stored ? stored.replace(/\/+$/, '') : '';
+}
+
+function getAuthHeaders(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  const token = window.sessionStorage.getItem('ai-bro:auth-token');
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${getApiBase()}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+      ...(init?.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const err = await res.json();
+      if (err?.error) msg = err.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  health: () => request<HealthInfo>('/api/health'),
+  tree: () => request<WorkspaceTree>('/api/tree'),
+  session: (id: string) => request<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
+  patchSession: (id: string, patch: Record<string, unknown>) =>
+    request<{ sessionId: string; meta: Record<string, unknown> }>(
+      `/api/sessions/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+    ),
+  sendMessage: (id: string, payload: Record<string, unknown>) =>
+    request<{ item: unknown; ok: boolean; error?: string }>(
+      `/api/sessions/${encodeURIComponent(id)}/messages`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  controlSession: (id: string, action: Record<string, unknown>) =>
+    request<{ ok: boolean; error?: string; data?: Record<string, unknown> }>(
+      `/api/sessions/${encodeURIComponent(id)}/control`,
+      { method: 'POST', body: JSON.stringify(action) },
+    ),
+  search: (q: string, sessionId?: string | null) => {
+    const params = new URLSearchParams({ q });
+    if (sessionId) params.set('sessionId', sessionId);
+    return request<{ query: string; total: number; results: SearchResult[] }>(
+      `/api/search?${params.toString()}`,
+    );
+  },
+  timeline: (sessionId?: string | null) => {
+    const params = new URLSearchParams();
+    if (sessionId) params.set('sessionId', sessionId);
+    return request<{ scope: 'session' | 'global'; events: TimelineEvent[] }>(
+      `/api/timeline?${params.toString()}`,
+    );
+  },
+  usage: (sessionId?: string | null) => {
+    const params = new URLSearchParams();
+    if (sessionId) params.set('sessionId', sessionId);
+    return request<any>(`/api/usage?${params.toString()}`);
+  },
+  addTodo: (payload: {
+    title: string;
+    projectId?: string | null;
+    sessionId?: string | null;
+    links?: Array<{ type: 'jira' | 'github' | 'url'; key?: string; url: string; title?: string }>;
+  }) => request<{ todo: WorkspaceTodo }>('/api/todos', { method: 'POST', body: JSON.stringify(payload) }),
+  patchTodo: (id: string, patch: Partial<WorkspaceTodo>) =>
+    request<{ todo: WorkspaceTodo }>(`/api/todos/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  deleteTodo: (id: string) =>
+    request<{ ok: boolean }>(`/api/todos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  openEvents: (onEvent: (type: string, data: unknown) => void) => {
+    const es = new EventSource(`${getApiBase()}/api/events`);
+    const types = ['connected', 'index.updated', 'index.progress', 'session.meta', 'queue.updated', 'todo.updated'];
+    for (const type of types) {
+      es.addEventListener(type, (ev) => {
+        try {
+          onEvent(type, JSON.parse((ev as MessageEvent).data));
+        } catch {
+          onEvent(type, null);
+        }
+      });
+    }
+    return () => es.close();
+  },
+};
