@@ -45,6 +45,9 @@ export function SettingsDialog({
   const [workdirPath, setWorkdirPath] = useState(settings.defaultWorkdirPath);
   const [defaultModel, setDefaultModel] = useState(settings.defaultModel);
   const [defaultPermission, setDefaultPermission] = useState(settings.defaultPermissionMode);
+  const [sendShortcut, setSendShortcut] = useState<'enter' | 'shift_enter'>(
+    settings.sendShortcut === 'shift_enter' ? 'shift_enter' : 'enter',
+  );
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -63,6 +66,7 @@ export function SettingsDialog({
     setWorkdirPath(settings.defaultWorkdirPath);
     setDefaultModel(settings.defaultModel);
     setDefaultPermission(settings.defaultPermissionMode);
+    setSendShortcut(settings.sendShortcut === 'shift_enter' ? 'shift_enter' : 'enter');
     setSavedNotice(false);
   }, [open, settings]);
 
@@ -84,6 +88,7 @@ export function SettingsDialog({
         defaultWorkdirPath: workdirPath.trim(),
         defaultModel: defaultModel.trim(),
         defaultPermissionMode: defaultPermission || 'default',
+        sendShortcut,
       });
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 1800);
@@ -234,6 +239,51 @@ export function SettingsDialog({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          {/* Composer Send Shortcut */}
+          <div className="space-y-1.5">
+            <label className="font-medium text-foreground">
+              {locale === 'zh-TW' ? '輸入框送出快速鍵' : 'Composer send shortcut'}
+            </label>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                data-testid="settings-send-enter"
+                onClick={() => setSendShortcut('enter')}
+                className={cn(
+                  'rounded-md border px-3 py-2 text-left transition-colors',
+                  sendShortcut === 'enter'
+                    ? 'border-primary bg-primary/12 text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <div className="font-medium">
+                  {locale === 'zh-TW' ? 'Enter 送出' : 'Enter to send'}
+                </div>
+                <div className="mt-0.5 text-[10px] opacity-80">
+                  {locale === 'zh-TW' ? 'Shift+Enter 換行 · ⌘/Ctrl+Enter 隨時送出' : 'Shift+Enter for newline'}
+                </div>
+              </button>
+              <button
+                type="button"
+                data-testid="settings-send-shift-enter"
+                onClick={() => setSendShortcut('shift_enter')}
+                className={cn(
+                  'rounded-md border px-3 py-2 text-left transition-colors',
+                  sendShortcut === 'shift_enter'
+                    ? 'border-primary bg-primary/12 text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <div className="font-medium">
+                  {locale === 'zh-TW' ? 'Shift+Enter 送出' : 'Shift+Enter to send'}
+                </div>
+                <div className="mt-0.5 text-[10px] opacity-80">
+                  {locale === 'zh-TW' ? 'Enter 直接換行 · ⌘/Ctrl+Enter 隨時送出' : 'Enter inserts newline'}
+                </div>
+              </button>
             </div>
           </div>
 

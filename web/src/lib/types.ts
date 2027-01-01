@@ -429,8 +429,29 @@ export interface AuthorizedClientSession {
 export interface AuthorizedCooldown {
   origin: string;
   reason: string;
-  cooldownUntil: string;
-  retryAfterSec: number;
+  forever?: boolean;
+  cooldownUntil: string | null;
+  retryAfterSec: number | null;
+}
+
+export interface AuthAuditEvent {
+  id: string;
+  type:
+    | 'origin_requested'
+    | 'origin_approved'
+    | 'origin_denied'
+    | 'origin_revoked'
+    | 'revoked_all'
+    | 'request_blocked_cooldown'
+    | 'request_blocked_forever'
+    | 'cooldown_set'
+    | 'cooldown_cleared'
+    | string;
+  origin: string | null;
+  userAgent: string;
+  detail: string;
+  code: string | null;
+  at: string;
 }
 
 export interface AuthOriginsResponse {
@@ -439,6 +460,7 @@ export interface AuthOriginsResponse {
   passkeys: AuthorizedPasskey[];
   sessions: AuthorizedClientSession[];
   cooldowns?: AuthorizedCooldown[];
+  events?: AuthAuditEvent[];
 }
 
 export interface AppSettings {
@@ -450,6 +472,7 @@ export interface AppSettings {
   lastUsedWorkdir: string;
   defaultModel: string;
   defaultPermissionMode: string;
+  sendShortcut?: 'enter' | 'shift_enter';
 }
 
 export interface HealthInfo {
