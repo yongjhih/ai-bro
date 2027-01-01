@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Globe, KeyRound, Laptop, RefreshCw, ShieldAlert, ShieldOff, Trash2 } from 'lucide-react';
+import { Clock, Globe, KeyRound, Laptop, RefreshCw, ShieldAlert, ShieldOff, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -85,7 +85,8 @@ export function AuthorizedClientsDialog({
     (data!.approved.length > 0 ||
       data!.pending.length > 0 ||
       data!.passkeys.length > 0 ||
-      data!.sessions.length > 0);
+      data!.sessions.length > 0 ||
+      (data!.cooldowns?.length || 0) > 0);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -268,6 +269,44 @@ export function AuthorizedClientsDialog({
                     }
                   >
                     {t.clientsRevokeSession}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Active Anti-Spam Cooldowns */}
+        {data && data.cooldowns && data.cooldowns.length > 0 && (
+          <section className="space-y-2">
+            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--status-waiting)]">
+              <Clock className="size-3.5" />
+              {locale === 'zh-TW' ? '撤銷後安全閉鎖中 (COOLDOWN)' : 'Revocation Cooldown'} ({data.cooldowns.length})
+            </h4>
+            <div className="space-y-2">
+              {data.cooldowns.map((cd) => (
+                <div
+                  key={cd.origin}
+                  data-testid={`cooldown-origin-${cd.origin}`}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--status-waiting)]/35 bg-[var(--status-waiting)]/5 px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-mono text-xs font-medium">{cd.origin}</div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                      {locale === 'zh-TW'
+                        ? `閉鎖剩餘約 ${cd.retryAfterSec} 秒（避免重複彈窗請求）`
+                        : `${cd.retryAfterSec}s remaining before origin may request again`}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid={`clear-cooldown-${cd.origin}`}
+                    disabled={busyKey !== null}
+                    onClick={() => runAction(`cd:${cd.origin}`, () => api.clearAuthCooldown(cd.origin))}
+                  >
+                    {locale === 'zh-TW' ? '解除閉鎖' : 'Clear cooldown'}
                   </Button>
                 </div>
               ))}

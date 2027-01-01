@@ -16,12 +16,49 @@ import type {
   WorkspaceTree,
 } from './types';
 
+function isRemoteBrowserHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return h !== '127.0.0.1' && h !== 'localhost' && h !== '[::1]';
+}
+
 function getApiBase(): string {
   if (typeof window === 'undefined') return '';
   const stored =
     window.localStorage.getItem('ai-chat:server-url') ||
     window.localStorage.getItem('ai-bro:server-url');
-  return stored ? stored.replace(/\/+$/, '') : '';
+  if (stored) return stored.replace(/\/+$/, '');
+  return isRemoteBrowserHost() ? 'http://127.0.0.1:3847' : '';
+}
+
+let lastRevokeProbeAt = 0;
+async function probeRemoteAuthRevoked() {
+  if (typeof window === 'undefined' || !isRemoteBrowserHost()) return;
+  const now = Date.now();
+  if (now - lastRevokeProbeAt < 2500) return;
+  lastRevokeProbeAt = now;
+  try {
+    const base = getApiBase();
+    const res = await fetch(
+      `${base}/api/auth/origin-status?origin=${encodeURIComponent(window.location.origin)}`,
+    );
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.status === 'cooldown' || data.status === 'none' || data.status === 'denied') {
+      window.dispatchEvent(
+        new CustomEvent('ai-chat:auth-revoked', {
+          detail: {
+            status: 403,
+            code: data.status === 'cooldown' ? 'ORIGIN_COOLDOWN' : 'ORIGIN_NOT_APPROVED',
+            retryAfterSec: data.retryAfterSec,
+            cooldownUntil: data.cooldownUntil,
+          },
+        }),
+      );
+    }
+  } catch {
+    // server truly offline
+  }
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -33,24 +70,48 @@ function getAuthHeaders(): Record<string, string> {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${getApiBase()}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...getAuthHeaders(),
-      ...(init?.headers || {}),
-    },
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBase()}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (err) {
+    // If a cross-origin request fails due to CORS/network error while connected, probe origin-status
+    // so revoked clients immediately return to RemoteConnectGate instead of staying blank!
+    probeRemoteAuthRevoked().catch(() => {});
+    throw err;
+  }
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let errPayload: Record<string, unknown> = {};
     try {
       const err = await res.json();
-      if (err?.error) msg = err.error;
+      if (err && typeof err === 'object') errPayload = err as Record<string, unknown>;
+      if (err?.error) msg = String(err.error);
     } catch {
       // ignore
     }
-    if ((res.status === 401 || res.status === 403) && typeof window !== 'undefined' && getApiBase()) {
-      window.dispatchEvent(new CustomEvent('ai-chat:auth-revoked', { detail: { status: res.status, msg } }));
+    if (
+      (res.status === 401 || res.status === 403) &&
+      typeof window !== 'undefined' &&
+      (isRemoteBrowserHost() || Boolean(getApiBase()))
+    ) {
+      window.dispatchEvent(
+        new CustomEvent('ai-chat:auth-revoked', {
+          detail: {
+            status: res.status,
+            msg,
+            code: errPayload.code,
+            retryAfterSec: errPayload.retryAfterSec,
+            cooldownUntil: errPayload.cooldownUntil,
+          },
+        }),
+      );
     }
     throw Object.assign(new Error(msg), { status: res.status });
   }
@@ -96,6 +157,11 @@ export const api = {
       '/api/auth/revoke-all',
       { method: 'POST', body: JSON.stringify({}) },
     ),
+  clearAuthCooldown: (origin?: string) =>
+    request<{ ok: boolean }>('/api/auth/cooldown-clear', {
+      method: 'POST',
+      body: JSON.stringify(origin ? { origin } : {}),
+    }),
   tree: () => request<WorkspaceTree>('/api/tree'),
   session: (id: string, opts?: { limit?: number; before?: number; fromIndex?: number }) => {
     const q = new URLSearchParams();
@@ -286,6 +352,11 @@ export const api = {
         }
       });
     }
+    es.onerror = () => {
+      if (isRemoteBrowserHost()) {
+        probeRemoteAuthRevoked().catch(() => {});
+      }
+    };
     return () => es.close();
   },
 };

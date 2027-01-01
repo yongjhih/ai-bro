@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ExternalLink, KeyRound, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, Clock, ExternalLink, KeyRound, Loader2, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { AiChatLogo } from '@/components/AiChatLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,17 +30,20 @@ export function isRemoteHost(): boolean {
 
 export function RemoteConnectGate({
   locale,
+  revoked = false,
   onConnected,
 }: {
   locale: Locale;
+  revoked?: boolean;
   onConnected: () => void;
 }) {
   const [serverUrl, setServerUrl] = useState(
     () => window.localStorage.getItem('ai-chat:server-url') || 'http://127.0.0.1:3847',
   );
-  const [step, setStep] = useState<'connecting' | 'waiting_local' | 'passkey' | 'offline'>('connecting');
+  const [step, setStep] = useState<'connecting' | 'waiting_local' | 'cooldown' | 'passkey' | 'offline'>('connecting');
   const [code, setCode] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
+  const [cooldownRemaining, setCooldownRemaining] = useState<number>(0);
   const [hasPasskey, setHasPasskey] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -190,6 +193,21 @@ export function RemoteConnectGate({
         body: JSON.stringify({ origin, forceOpen }),
       });
       const data = await res.json();
+
+      if (res.status === 429 || data.status === 'cooldown') {
+        const secs = Math.max(1, Number(data.retryAfterSec || 60));
+        setCooldownRemaining(secs);
+        setCode(null);
+        setAuthorizeUrl(null);
+        setStep('cooldown');
+        setStatusMsg(
+          locale === 'zh-TW'
+            ? '此網站授權已被本機撤銷或拒絕，為避免重複彈窗干擾，已進入安全閉鎖期。倒數結束後將自動重新申請授權。'
+            : 'Access for this site was recently revoked or denied locally. Entering anti-spam cooldown before requesting authorization again.',
+        );
+        return;
+      }
+
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
 
       if (data.status === 'approved') {
@@ -248,6 +266,14 @@ export function RemoteConnectGate({
               ? '本機已同意連線！正在自動彈出 Passkey…'
               : 'Approved locally! Prompting for Passkey…',
           );
+        } else if (data.status === 'cooldown') {
+          setCooldownRemaining(Math.max(1, Number(data.retryAfterSec || 60)));
+          setStep('cooldown');
+          setStatusMsg(
+            locale === 'zh-TW'
+              ? '此網站授權已被本機撤銷或拒絕，為避免重複彈窗干擾，已進入安全閉鎖期。倒數結束後將自動重新申請授權。'
+              : 'Access was recently revoked or denied locally. Waiting out anti-spam cooldown before requesting again.',
+          );
         } else if (data.status === 'denied') {
           setStep('offline');
           setErrorMsg(
@@ -262,6 +288,44 @@ export function RemoteConnectGate({
     }, 1200);
     return () => window.clearInterval(timer);
   }, [step, base, origin, locale]);
+
+  // Anti-spam cooldown ticker: counts down 1s at a time and automatically re-requests ONCE at 0.
+  useEffect(() => {
+    if (step !== 'cooldown') return;
+    if (cooldownRemaining <= 0) {
+      initiateConnection(false);
+      return;
+    }
+    const tick = window.setTimeout(() => {
+      setCooldownRemaining((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(tick);
+  }, [step, cooldownRemaining, initiateConnection]);
+
+  // Independently poll origin-status every 2.5s during cooldown in case localhost owner clears cooldown early!
+  useEffect(() => {
+    if (step !== 'cooldown') return;
+    const poll = window.setInterval(async () => {
+      try {
+        const res = await fetch(
+          `${base}/api/auth/origin-status?origin=${encodeURIComponent(origin)}`,
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status === 'approved') {
+          setHasPasskey(Boolean(data.hasPasskey));
+          setStep('passkey');
+        } else if (data.status === 'none') {
+          setCooldownRemaining(0);
+        } else if (data.status === 'cooldown' && typeof data.retryAfterSec === 'number') {
+          setCooldownRemaining(Math.max(0, data.retryAfterSec));
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 2500);
+    return () => window.clearInterval(poll);
+  }, [step, base, origin]);
 
   // Automatically pop Passkey as soon as local consent is approved
   useEffect(() => {
@@ -302,12 +366,64 @@ export function RemoteConnectGate({
                 onChange={(e) => setServerUrl(e.target.value)}
                 className="font-mono text-xs"
               />
-              <Button variant="outline" onClick={() => initiateConnection(true)} disabled={busy} className="gap-1.5">
+              <Button
+                variant="outline"
+                onClick={() => initiateConnection(true)}
+                disabled={busy || (step === 'cooldown' && cooldownRemaining > 0)}
+                className="gap-1.5"
+              >
                 <RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
-                <span>{locale === 'zh-TW' ? '重新連線' : 'Reconnect'}</span>
+                <span>
+                  {step === 'cooldown' && cooldownRemaining > 0
+                    ? locale === 'zh-TW'
+                      ? `等待 ${cooldownRemaining}s`
+                      : `Wait ${cooldownRemaining}s`
+                    : locale === 'zh-TW'
+                      ? '重新連線'
+                      : 'Reconnect'}
+                </span>
               </Button>
             </div>
           </div>
+
+          {revoked && step !== 'cooldown' && (
+            <Alert>
+              <ShieldAlert className="size-4" />
+              <AlertDescription className="text-xs">
+                {locale === 'zh-TW'
+                  ? '先前授權已在本機被撤銷，請重新完成授權與 Passkey 驗證。'
+                  : 'Previous authorization was revoked locally. Please re-authorize and sign in with Passkey.'}
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {step === 'cooldown' && (
+            <div
+              data-testid="remote-cooldown-card"
+              className="flex flex-col gap-3 rounded-lg border border-[var(--status-waiting)]/40 bg-[var(--status-waiting)]/8 p-4"
+            >
+              <div className="flex items-start gap-2 text-xs font-medium text-foreground">
+                <Clock className="mt-0.5 size-4 shrink-0 text-[var(--status-waiting)]" />
+                <span>{statusMsg}</span>
+              </div>
+              <div className="flex items-baseline justify-between rounded-md border bg-background px-3 py-2">
+                <span className="text-xs text-muted-foreground">
+                  {locale === 'zh-TW' ? '安全閉鎖期倒數' : 'Cooldown remaining'}
+                </span>
+                <span
+                  data-testid="remote-cooldown-seconds"
+                  className="font-mono text-xl font-bold text-[var(--status-waiting)] tabular-nums"
+                >
+                  {cooldownRemaining}s
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {locale === 'zh-TW'
+                  ? '倒數歸零後將自動重新送出授權申請；若你是本機擁有者，也可直接在本機「授權管理」中點選「解除閉鎖」。'
+                  : 'Re-authorization will be requested automatically once the timer reaches 0. The local owner can also clear the cooldown in Authorized Clients.'}
+              </p>
+            </div>
+          )}
 
           {step === 'connecting' && (
             <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">

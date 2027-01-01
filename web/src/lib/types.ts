@@ -426,11 +426,19 @@ export interface AuthorizedClientSession {
   expiresAt: string;
 }
 
+export interface AuthorizedCooldown {
+  origin: string;
+  reason: string;
+  cooldownUntil: string;
+  retryAfterSec: number;
+}
+
 export interface AuthOriginsResponse {
   approved: AuthorizedOriginGrant[];
   pending: PendingOriginGrant[];
   passkeys: AuthorizedPasskey[];
   sessions: AuthorizedClientSession[];
+  cooldowns?: AuthorizedCooldown[];
 }
 
 export interface AppSettings {

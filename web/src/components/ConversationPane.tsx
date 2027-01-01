@@ -153,14 +153,6 @@ const ATTENTION_OPTIONS: AttentionState[] = [
   'error',
 ];
 
-const MODEL_OPTIONS = [
-  'claude-sonnet-4-5',
-  'claude-opus-4-5',
-  'claude-haiku-4-5',
-];
-
-const MODE_OPTIONS = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
-
 function TraceBlockRow({ block }: { block: MessageBlock }) {
   const [useRejson, setUseRejson] = useState(false);
   const rawPayload = block.text || JSON.stringify(block.input || {}, null, 2);
@@ -1087,32 +1079,6 @@ export function ConversationPane({
                     )}
                     {session.hibernated ? t.wake : t.hibernate}
                   </DropdownMenuItem>
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-[11px]">{t.modelLabel}</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {MODEL_OPTIONS.map((m) => (
-                    <DropdownMenuItem
-                      key={m}
-                      onClick={() => triggerControl({ type: 'switch_model', model: m })}
-                    >
-                      <Cpu className="mr-2 size-3.5" />
-                      <span className="truncate font-mono text-xs">{m}</span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-[11px]">{t.modeLabel}</DropdownMenuLabel>
-                <DropdownMenuGroup>
-                  {MODE_OPTIONS.map((mode) => (
-                    <DropdownMenuItem
-                      key={mode}
-                      onClick={() => triggerControl({ type: 'switch_mode', mode })}
-                    >
-                      <Shield className="mr-2 size-3.5" />
-                      <span className="font-mono text-xs">{mode}</span>
-                    </DropdownMenuItem>
-                  ))}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
