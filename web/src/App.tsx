@@ -304,6 +304,36 @@ export default function App() {
     await Promise.all([refreshTree(), refreshSession(id)]);
   };
 
+const OUTBOX_STORAGE_KEY = 'ai-chat:pending-outbox';
+
+interface PendingOutboxEntry {
+  clientId: string;
+  sessionId: string;
+  text: string;
+  quoteId?: string | null;
+  kind?: 'reply' | 'choice' | 'approve' | 'deny';
+  payload?: Record<string, unknown>;
+}
+
+function readPendingOutbox(): PendingOutboxEntry[] {
+  try {
+    const raw = window.localStorage.getItem(OUTBOX_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingOutbox(entries: PendingOutboxEntry[]) {
+  try {
+    if (entries.length === 0) window.localStorage.removeItem(OUTBOX_STORAGE_KEY);
+    else window.localStorage.setItem(OUTBOX_STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore quota errors
+  }
+}
+
   const handleSendMessage = async (
     id: string,
     payload: {
@@ -313,9 +343,62 @@ export default function App() {
       payload?: Record<string, unknown>;
     },
   ) => {
-    await api.sendMessage(id, payload);
-    await Promise.all([refreshTree(), refreshSession(id)]);
+    const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const entry: PendingOutboxEntry = { clientId, sessionId: id, ...payload };
+    writePendingOutbox([...readPendingOutbox(), entry]);
+    let persistedOnServer = false;
+    try {
+      await api.sendMessage(id, payload);
+      persistedOnServer = true;
+    } catch (err) {
+      // HTTP 409 means the server DID persist the message in state.json (marked delivery: 'failed')!
+      // Only keep in local outbox on true network / 5xx connectivity failures.
+      const status = (err as { status?: number })?.status;
+      if (status && status >= 400 && status < 500) {
+        persistedOnServer = true;
+      }
+      throw err;
+    } finally {
+      if (persistedOnServer) {
+        writePendingOutbox(readPendingOutbox().filter((e) => e.clientId !== clientId));
+      }
+      await Promise.all([refreshTree(), refreshSession(id, { silent: true })]);
+    }
   };
+
+  // Flush any unsent localStorage outbox entries automatically on startup or reconnect
+  useEffect(() => {
+    if (!remoteConnected) return;
+    const entries = readPendingOutbox();
+    if (entries.length === 0) return;
+    let cancelled = false;
+    (async () => {
+      for (const entry of entries) {
+        if (cancelled) return;
+        let persisted = false;
+        try {
+          await api.sendMessage(entry.sessionId, {
+            text: entry.text,
+            quoteId: entry.quoteId,
+            kind: entry.kind,
+            payload: entry.payload,
+          });
+          persisted = true;
+        } catch (err) {
+          const status = (err as { status?: number })?.status;
+          if (status && status >= 400 && status < 500) persisted = true;
+        }
+        if (persisted) {
+          writePendingOutbox(readPendingOutbox().filter((e) => e.clientId !== entry.clientId));
+        }
+      }
+      refreshTree();
+      if (activeSessionIdRef.current) refreshSession(activeSessionIdRef.current, { silent: true });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [remoteConnected, refreshTree, refreshSession]);
 
   const handleControlSession = async (id: string, action: Record<string, unknown>) => {
     await api.controlSession(id, action);

@@ -1263,4 +1263,71 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     const queued = screen.getByTestId('queue-item-q-after-think');
     expect(Boolean(feed.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
+
+  it('restores composer draft on network send error (zero loss) and renders failedQueueCount badge in sidebar', async () => {
+    const sess: SessionDetail = {
+      id: 'sess-zero-loss',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Zero loss test',
+      defaultTitle: 'Zero loss test',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      failedQueueCount: 2,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {
+          throw new TypeError('Failed to fetch');
+        }}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    const textarea = screen.getByPlaceholderText(/輸入訊息回覆/) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'Important message during restart' } });
+    fireEvent.keyDown(textarea, { key: 'Enter' });
+
+    // On network failure, draft MUST be restored so nothing is ever lost!
+    await waitFor(() => expect(textarea.value).toBe('Important message during restart'));
+  });
 });

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -54,7 +55,8 @@ function openUrlCrossPlatform(url) {
   if (process.platform === 'win32') {
     execFile('cmd', ['/c', 'start', '', url], () => {});
   } else if (process.platform === 'darwin') {
-    execFile('open', [url], () => {});
+    const openBin = fs.existsSync('/usr/bin/open') ? '/usr/bin/open' : 'open';
+    execFile(openBin, [url], () => {});
   } else {
     execFile('xdg-open', [url], () => {});
   }

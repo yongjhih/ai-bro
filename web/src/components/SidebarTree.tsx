@@ -505,6 +505,11 @@ export function SidebarTree({
                               {t.delivery.queued} {s.pendingQueueCount}
                             </span>
                           )}
+                          {(s.failedQueueCount || 0) > 0 && (
+                            <span className="rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10px] font-medium text-destructive tabular-nums">
+                              {t.delivery.failed} {s.failedQueueCount}
+                            </span>
+                          )}
                           {s.hasDraft && (
                             <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                               {t.draftSaved}
@@ -821,6 +826,11 @@ export function SidebarTree({
                                 {s.pendingQueueCount > 0 && (
                                   <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
                                     {t.delivery.queued} {s.pendingQueueCount}
+                                  </span>
+                                )}
+                                {(s.failedQueueCount || 0) > 0 && (
+                                  <span className="rounded-full bg-destructive/12 px-1.5 py-0.5 text-[10px] font-medium text-destructive tabular-nums">
+                                    {t.delivery.failed} {s.failedQueueCount}
                                   </span>
                                 )}
                                 {s.hasDraft && (
