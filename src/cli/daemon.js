@@ -81,19 +81,32 @@ export async function startDetachedDaemon(config, binPath) {
   const out = fs.openSync(config.logFile, 'a');
   const err = fs.openSync(config.logFile, 'a');
 
-  const child = spawn(
-    process.execPath,
-    [binPath, 'serve', '--foreground', '--host', config.host, '--port', String(config.port)],
-    {
-      detached: true,
-      stdio: ['ignore', out, err],
-      env: {
-        ...process.env,
-        AI_BRO_HOME: config.dataDir,
-        AI_BRO_CLAUDE_HOME: config.claudeDir,
-      },
+  const daemonArgs = [
+    binPath,
+    'serve',
+    '--foreground',
+    '--no-open',
+    '--host',
+    config.host,
+    '--port',
+    String(config.port),
+  ];
+  if (config.webPort !== null && config.webPort !== undefined) {
+    daemonArgs.push('--web-port', String(config.webPort));
+  }
+  if (!config.serveWeb) {
+    daemonArgs.push('--no-web');
+  }
+
+  const child = spawn(process.execPath, daemonArgs, {
+    detached: true,
+    stdio: ['ignore', out, err],
+    env: {
+      ...process.env,
+      AI_BRO_HOME: config.dataDir,
+      AI_BRO_CLAUDE_HOME: config.claudeDir,
     },
-  );
+  });
   child.unref();
   fs.closeSync(out);
   fs.closeSync(err);
@@ -103,7 +116,13 @@ export async function startDetachedDaemon(config, binPath) {
     await new Promise((r) => setTimeout(r, 100));
     const health = await fetchServerHealth(config);
     if (health && health.ok) {
-      return { started: true, pid: health.pid, url: `http://${config.host}:${config.port}` };
+      return {
+        started: true,
+        pid: health.pid,
+        url: health.apiUrl || `http://${config.host}:${config.port}`,
+        webUrl: health.webUrl ?? null,
+        mode: health.mode || 'combined',
+      };
     }
   }
   return {

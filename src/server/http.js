@@ -68,6 +68,40 @@ function isLocalOrigin(origin) {
   }
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderBuiltInAuthorizePage(origin, code) {
+  const safeOrigin = escapeHtml(origin || '');
+  const safeCode = escapeHtml(code || '');
+  return `<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>ai-bro Local Authorization</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;background:#0b1120;color:#f1f5f9}main{width:min(440px,92vw);background:#111827;border:1px solid #1e293b;border-radius:14px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}.box{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:16px}.origin{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.code{font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:.2em;margin-top:8px}.row{display:flex;gap:8px;justify-content:flex-end}button{padding:9px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#f1f5f9}.primary{background:#2563eb;border-color:#2563eb;color:#fff}#msg{margin-top:12px;font-size:13px}</style></head><body><main><h1>外部網站請求連線至本機 ai-bro</h1><p>請確認來源網址與 6 位數核對碼一致。同意後對方瀏覽器將自動彈出 Passkey 完成登入。</p><div class="box"><div class="origin">${safeOrigin}</div><div class="code">${safeCode}</div></div><div class="row"><button id="deny" type="button">拒絕</button><button id="approve" class="primary" type="button">同意連線並繼續 Passkey</button></div><div id="msg"></div><script>const origin=${JSON.stringify(origin || '')};const msg=document.getElementById('msg');async function act(ep,okText){const r=await fetch('/api/auth/'+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin})});msg.textContent=r.ok?okText:'操作失敗';}document.getElementById('approve').onclick=()=>act('origin-approve','已同意授權！請切回原本的網站分頁完成 Passkey 驗證。');document.getElementById('deny').onclick=()=>act('origin-deny','已拒絕本次連線請求。');</script></body></html>`;
+}
+
+function serveStaticWeb(config, pathname, res) {
+  if (fs.existsSync(config.webDistDir)) {
+    const safeRel = path
+      .normalize(pathname === '/' ? '/index.html' : pathname)
+      .replace(/^(\.\.(\/|\\|$))+/, '');
+    let filePath = path.join(config.webDistDir, safeRel);
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(config.webDistDir, 'index.html');
+    }
+    if (fs.existsSync(filePath)) {
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      fs.createReadStream(filePath).pipe(res);
+      return true;
+    }
+  }
+  return false;
+}
+
 function openLocalBrowser(url) {
   if (process.platform === 'win32') {
     execFile('cmd', ['/c', 'start', '', url], () => {});
@@ -296,6 +330,16 @@ export async function createApp(overrides = {}) {
       // --- API routes ---
       if (pathname === '/api/health' && req.method === 'GET') {
         const defaultAdapter = registry.get('claude-code');
+        const apiAddr = server.address();
+        const apiPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
+        const webAddr = webServer?.address?.();
+        const resolvedWebPort = !config.serveWeb
+          ? null
+          : webServer
+            ? typeof webAddr === 'object' && webAddr
+              ? webAddr.port
+              : config.webPort
+            : apiPort;
         return sendJson(
           res,
           200,
@@ -303,8 +347,13 @@ export async function createApp(overrides = {}) {
             ok: true,
             name: 'ai-bro',
             version: config.version,
+            mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
+            serveWeb: config.serveWeb,
+            apiUrl: `http://${config.host}:${apiPort}`,
+            webUrl: resolvedWebPort !== null ? `http://${config.host}:${resolvedWebPort}` : null,
             pid: process.pid,
             uptimeSec: Math.round(process.uptime()),
+            adapters: registry.list().map((a) => ({ id: a.id, name: a.displayName })),
             progress: index.progress,
             runningSessions: index.getRunningSessions().length,
             billing: defaultAdapter ? defaultAdapter.detectBilling() : null,
@@ -470,20 +519,31 @@ export async function createApp(overrides = {}) {
         return sendJson(res, 404, { error: 'API route not found' }, corsHeaders);
       }
 
-      // --- Static Web UI (SPA fallback) ---
-      if (fs.existsSync(config.webDistDir)) {
-        const safeRel = path.normalize(pathname === '/' ? '/index.html' : pathname).replace(/^(\.\.(\/|\\|$))+/, '');
-        let filePath = path.join(config.webDistDir, safeRel);
-        if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-          filePath = path.join(config.webDistDir, 'index.html');
-        }
-        if (fs.existsSync(filePath)) {
-          const ext = path.extname(filePath).toLowerCase();
-          res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-          fs.createReadStream(filePath).pipe(res);
+      // In API-only mode (--no-web) or split-port mode, keep /authorize working directly on API port
+      if (!config.serveWeb || webServer) {
+        if (pathname === '/authorize' && req.method === 'GET') {
+          const authOrigin = reqUrl.searchParams.get('origin') || '';
+          const authCode = reqUrl.searchParams.get('code') || '';
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+          res.end(renderBuiltInAuthorizePage(authOrigin, authCode));
           return;
         }
+        return sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            name: 'ai-bro',
+            mode: !config.serveWeb ? 'api-only' : 'split-api',
+            api: '/api/health',
+            mcp: '/mcp',
+          },
+          corsHeaders,
+        );
       }
+
+      // --- Static Web UI (SPA fallback on combined port) ---
+      if (serveStaticWeb(config, pathname, res)) return;
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><html><body style="font-family:system-ui;padding:2rem"><h1>ai-bro server running</h1><p>API available at <code>/api/health</code>. Build the Web UI with <code>npm run web:build</code>.</p></body></html>`);
@@ -492,6 +552,50 @@ export async function createApp(overrides = {}) {
       sendJson(res, code, { error: err.message || 'Internal server error' }, corsHeaders);
     }
   });
+
+  // Optional dedicated WebApp server when `--web-port` is set distinctly from `--port`
+  const useSplitWebServer =
+    config.serveWeb &&
+    config.webPort !== null &&
+    (config.webPort !== config.port || config.webPort === 0);
+
+  const webServer = useSplitWebServer
+    ? http.createServer((req, res) => {
+        const reqUrl = new URL(req.url || '/', `http://${req.headers.host || config.host}`);
+        const pathname = reqUrl.pathname;
+        // Transparently proxy /api/* and /mcp (including SSE) to the API port
+        if (pathname.startsWith('/api/') || pathname === '/mcp') {
+          const apiAddr = server.address();
+          const targetPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
+          const proxyReq = http.request(
+            {
+              hostname: config.host,
+              port: targetPort,
+              path: req.url,
+              method: req.method,
+              headers: {
+                ...req.headers,
+                host: `${config.host}:${targetPort}`,
+              },
+            },
+            (proxyRes) => {
+              res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+              proxyRes.pipe(res);
+            },
+          );
+          proxyReq.on('error', (err) => {
+            if (!res.headersSent) {
+              sendJson(res, 502, { error: `Proxy to API failed: ${err.message}` });
+            }
+          });
+          req.pipe(proxyReq);
+          return;
+        }
+        if (serveStaticWeb(config, pathname, res)) return;
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><body><h1>ai-bro WebApp</h1><p>Build web UI with <code>npm run web:build</code>.</p></body></html>');
+      })
+    : null;
 
   await index.start();
   deliveryQueue.start();
@@ -504,6 +608,7 @@ export async function createApp(overrides = {}) {
     index,
     deliveryQueue,
     server,
+    webServer,
     async listen() {
       await new Promise((resolve, reject) => {
         server.once('error', reject);
@@ -513,9 +618,27 @@ export async function createApp(overrides = {}) {
         });
       });
       const addr = server.address();
+      const apiPort = typeof addr === 'object' && addr ? addr.port : config.port;
+      let boundWebPort = config.serveWeb ? apiPort : null;
+
+      if (webServer) {
+        await new Promise((resolve, reject) => {
+          webServer.once('error', reject);
+          webServer.listen(config.webPort, config.host, () => {
+            webServer.off('error', reject);
+            resolve();
+          });
+        });
+        const wAddr = webServer.address();
+        boundWebPort = typeof wAddr === 'object' && wAddr ? wAddr.port : config.webPort;
+      }
+
       return {
         host: config.host,
-        port: typeof addr === 'object' && addr ? addr.port : config.port,
+        port: apiPort,
+        webPort: boundWebPort,
+        apiUrl: `http://${config.host}:${apiPort}`,
+        webUrl: boundWebPort !== null ? `http://${config.host}:${boundWebPort}` : null,
       };
     },
     async close() {
@@ -529,6 +652,9 @@ export async function createApp(overrides = {}) {
         }
       }
       sseClients.clear();
+      if (webServer) {
+        await new Promise((resolve) => webServer.close(() => resolve()));
+      }
       await new Promise((resolve) => server.close(() => resolve()));
     },
   };

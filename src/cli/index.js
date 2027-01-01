@@ -34,7 +34,7 @@ function parseArgs(argv) {
       } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
         const next = argv[i + 1];
         // Boolean flags that don't take values
-        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web'].includes(key)) {
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open'].includes(key)) {
           flags[key] = true;
         } else {
           flags[key] = next;
@@ -75,12 +75,20 @@ async function createOfflineServices(config, overrides = {}) {
 
 export async function runCli(argv = process.argv.slice(2), io = { stdout: process.stdout, stderr: process.stderr }) {
   const { command, args, flags } = parseArgs(argv);
+  const serveWeb = !(flags['no-web'] || flags['api-only']);
   const config = resolveConfig({
     host: flags.host,
     port: flags.port ? Number(flags.port) : undefined,
+    webPort: flags['web-port'] !== undefined ? Number(flags['web-port']) : undefined,
+    serveWeb,
     dataDir: flags['data-dir'],
     claudeDir: flags['claude-dir'],
   });
+  const shouldAutoOpen =
+    serveWeb &&
+    !flags['no-open'] &&
+    process.env.AI_BRO_NO_OPEN !== '1' &&
+    !process.env.NODE_TEST_CONTEXT;
   const adapterOverrides = flags.adapters
     ? { adapters: String(flags.adapters).split(',') }
     : flags['claude-dir']
@@ -96,7 +104,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     io.stdout.write(`ai-bro ${config.version} — Messenger for concurrent AI coding sessions
 
 Usage:
-  ai-bro serve [--daemon | --foreground | --restart | --stop | --status] [--port 3847] [--force]
+  ai-bro serve [--daemon | --foreground | --restart | --stop | --status] [--port 3847] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
   ai-bro list [--waiting] [--unread] [--json]
   ai-bro show <sessionId> [--tail 20] [--json]
   ai-bro search <query> [--session <id>] [--json]
@@ -152,14 +160,20 @@ Usage:
         io.stderr.write(`${res.error} (${res.logFile})\n`);
         return 1;
       }
-      io.stdout.write(`Restarted ai-bro serve (pid ${res.pid}) at ${res.url}\n`);
+      io.stdout.write(
+        res.webUrl && res.webUrl !== res.url
+          ? `Restarted ai-bro serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
+          : `Restarted ai-bro serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
+      );
       return 0;
     }
 
     if (flags.daemon) {
       const existing = await fetchServerHealth(config);
       if (existing?.ok) {
-        io.stdout.write(`ai-bro serve already running (pid ${existing.pid}) at http://${config.host}:${config.port}\n`);
+        const targetOpen = existing.webUrl || `http://${config.host}:${config.port}`;
+        io.stdout.write(`ai-bro serve already running (pid ${existing.pid}) at ${existing.apiUrl || targetOpen}\n`);
+        if (shouldAutoOpen && existing.webUrl) openUrlCrossPlatform(existing.webUrl);
         return 0;
       }
       const res = await startDetachedDaemon(config, BIN_PATH);
@@ -167,7 +181,14 @@ Usage:
         io.stderr.write(`${res.error} (${res.logFile})\n`);
         return 1;
       }
-      io.stdout.write(`Started ai-bro serve (pid ${res.pid}) at ${res.url}\n`);
+      io.stdout.write(
+        res.webUrl && res.webUrl !== res.url
+          ? `Started ai-bro serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
+          : `Started ai-bro serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
+      );
+      if (shouldAutoOpen && res.webUrl) {
+        openUrlCrossPlatform(res.webUrl);
+      }
       return 0;
     }
 
@@ -175,7 +196,16 @@ Usage:
     const app = await createApp({ ...config, ...adapterOverrides });
     const addr = await app.listen();
     writePid(config, process.pid);
-    io.stdout.write(`ai-bro serve listening on http://${addr.host}:${addr.port} (pid ${process.pid})\n`);
+    if (addr.webUrl && addr.webUrl !== addr.apiUrl) {
+      io.stdout.write(`ai-bro serve listening — API: ${addr.apiUrl}, WebApp: ${addr.webUrl} (pid ${process.pid})\n`);
+    } else {
+      io.stdout.write(
+        `ai-bro serve listening on ${addr.apiUrl}${addr.webUrl ? '' : ' (api-only, no webapp)'} (pid ${process.pid})\n`,
+      );
+    }
+    if (shouldAutoOpen && addr.webUrl) {
+      openUrlCrossPlatform(addr.webUrl);
+    }
 
     const shutdown = async () => {
       clearPid(config, process.pid);

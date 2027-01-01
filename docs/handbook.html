@@ -38,7 +38,23 @@ npm run test:coverage
 npm --prefix web ci
 npm run web:dev
 npm run web:build
-npm run web:test</code></pre>
+npm run web:test
+
+# 啟動模式（自動開本機 WebApp / 獨立 WebApp 埠號 / 純服務模式）
+node bin/ai-bro.js serve --daemon
+node bin/ai-bro.js serve --daemon --port 3847 --web-port 3848
+node bin/ai-bro.js serve --daemon --no-web</code></pre>
+    </section>
+
+    <section class="section">
+      <h2>多轉接器與環境變數</h2>
+      <ul>
+        <li><code>AI_BRO_CLAUDE_HOME</code>（預設 <code>~/.claude</code>，唯讀）</li>
+        <li><code>AI_BRO_AGY_HOME</code>（預設 <code>~/.gemini/antigravity-cli/brain</code>，唯讀）</li>
+        <li><code>AI_BRO_CODEX_HOME</code>（預設 <code>~/.codex</code>，唯讀）</li>
+        <li><code>AI_BRO_OPENCODE_HOME</code>（預設 <code>~/.local/share/opencode/storage/session</code>，唯讀）</li>
+        <li><code>AI_BRO_PORT</code> / <code>AI_BRO_WEB_PORT</code> / <code>AI_BRO_NO_WEB=1</code> / <code>AI_BRO_NO_OPEN=1</code></li>
+      </ul>
     </section>
 
     <section class="section">
