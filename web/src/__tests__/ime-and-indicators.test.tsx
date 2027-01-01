@@ -1452,4 +1452,129 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.keyDown(ta, { key: 'k', ctrlKey: true, keyCode: 229 });
     expect(ta.value).toBe('wip');
   });
+
+  it('supports Vim mode starting in Insert mode, entering Normal mode ONLY on non-IME Escape', async () => {
+    const sent: string[] = [];
+    const sess: SessionDetail = {
+      id: 'sess-vim',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Vim test',
+      defaultTitle: 'Vim test',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async (_id, payload) => {
+          sent.push(payload.text);
+        }}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    const ta = screen.getByPlaceholderText(/輸入訊息回覆/) as HTMLTextAreaElement;
+
+    // 1. Starts in Insert mode by default — NO NORMAL pill rendered!
+    expect(screen.queryByTestId('vim-mode-pill')).toBeNull();
+
+    fireEvent.change(ta, { target: { value: 'hello world foo' } });
+    ta.setSelectionRange(15, 15);
+
+    // 2. Escape during CJK IME composition (keyCode 229) MUST NOT enter Normal mode!
+    fireEvent.keyDown(ta, { key: 'Escape', keyCode: 229 });
+    expect(screen.queryByTestId('vim-mode-pill')).toBeNull();
+
+    // 3. Real Escape enters Normal mode and displays the subtle NORMAL pill
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(screen.getByTestId('vim-mode-pill').textContent).toContain('NORMAL');
+    expect(ta.selectionStart).toBe(14); // backs 1 char from EOL
+
+    // 4. Motions: '0' goes to line start, 'w' jumps to "world" (index 6)
+    fireEvent.keyDown(ta, { key: '0' });
+    expect(ta.selectionStart).toBe(0);
+    fireEvent.keyDown(ta, { key: 'w' });
+    expect(ta.selectionStart).toBe(6);
+
+    // 5. Two-key operator 'dw': shows pending 'd' pill, then deletes "world "
+    fireEvent.keyDown(ta, { key: 'd' });
+    expect(screen.getByTestId('vim-mode-pill').textContent).toContain('· d');
+    fireEvent.keyDown(ta, { key: 'w' });
+    expect(ta.value).toBe('hello foo');
+    expect(screen.getByTestId('vim-mode-pill').textContent).toBe('NORMAL');
+
+    // 6. 'u' undoes the deletion back to "hello world foo"
+    fireEvent.keyDown(ta, { key: 'u' });
+    expect(ta.value).toBe('hello world foo');
+
+    // 7. 'x' deletes single char under cursor, 'p' pastes it after cursor
+    fireEvent.keyDown(ta, { key: '0' });
+    fireEvent.keyDown(ta, { key: 'x' });
+    expect(ta.value).toBe('ello world foo');
+    fireEvent.keyDown(ta, { key: 'p' });
+    expect(ta.value).toBe('ehllo world foo');
+    fireEvent.keyDown(ta, { key: 'u' });
+    fireEvent.keyDown(ta, { key: 'u' });
+    expect(ta.value).toBe('hello world foo');
+
+    // 8. 'yy' yanks whole line, 'p' pastes line below, 'dd' deletes that second line
+    fireEvent.keyDown(ta, { key: 'y' });
+    fireEvent.keyDown(ta, { key: 'y' });
+    fireEvent.keyDown(ta, { key: 'p' });
+    expect(ta.value).toBe('hello world foo\nhello world foo');
+    fireEvent.keyDown(ta, { key: 'd' });
+    fireEvent.keyDown(ta, { key: 'd' });
+    expect(ta.value).toBe('hello world foo');
+
+    // 9. 'A' enters Insert mode at end of line and hides the NORMAL pill
+    fireEvent.keyDown(ta, { key: 'A' });
+    expect(screen.queryByTestId('vim-mode-pill')).toBeNull();
+    expect(ta.selectionStart).toBe(15);
+
+    // 10. Re-enter Normal mode with Escape, then Enter sends message and returns to Insert mode
+    fireEvent.keyDown(ta, { key: 'Escape' });
+    expect(screen.getByTestId('vim-mode-pill')).toBeTruthy();
+    fireEvent.keyDown(ta, { key: 'Enter' });
+    await waitFor(() => expect(sent).toEqual(['hello world foo']));
+    expect(screen.queryByTestId('vim-mode-pill')).toBeNull();
+  });
 });

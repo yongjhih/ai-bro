@@ -68,6 +68,12 @@ import {
   wrapSelectionWithBacktick,
 } from '@/lib/code-fence';
 import { applyReadlineKey, type ReadlineHistoryState } from '@/lib/readline';
+import {
+  applyVimNormalKey,
+  type VimMode,
+  type VimPendingOp,
+  type VimUndoEntry,
+} from '@/lib/vim-mode';
 import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
 import { findConversationMatches } from '@/lib/session-search';
@@ -239,6 +245,8 @@ export function ConversationPane({
   const [serverSearchLoading, setServerSearchLoading] = useState(false);
   const [renderedCount, setRenderedCount] = useState(INITIAL_RENDER_ITEMS);
   const [unseenNewCount, setUnseenNewCount] = useState(0);
+  const [vimMode, setVimMode] = useState<VimMode>('insert');
+  const [vimPending, setVimPending] = useState<VimPendingOp>('');
   const isNearBottomRef = useRef(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
@@ -267,6 +275,8 @@ export function ConversationPane({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pendingCursorRef = useRef<number | null>(null);
   const killRingRef = useRef<string>('');
+  const registerLinewiseRef = useRef<boolean>(false);
+  const vimUndoRef = useRef<VimUndoEntry[]>([]);
   const readlineHistoryRef = useRef<ReadlineHistoryState>({ index: -1, savedDraft: '' });
   const dragDepthRef = useRef(0);
   const markReadPendingRef = useRef(false);
@@ -566,6 +576,9 @@ export function ConversationPane({
     setRenderedCount(INITIAL_RENDER_ITEMS);
     setUnseenNewCount(0);
     isNearBottomRef.current = true;
+    setVimMode('insert');
+    setVimPending('');
+    vimUndoRef.current = [];
     readlineHistoryRef.current = { index: -1, savedDraft: '' };
     setEditingQueueId(null);
     setEditingQueueText('');
@@ -725,6 +738,9 @@ export function ConversationPane({
     setDraft('');
     setQuoteId(null);
     setAttachments([]);
+    setVimMode('insert');
+    setVimPending('');
+    vimUndoRef.current = [];
     try {
       await onSendMessage(session.id, {
         text: combinedText,
@@ -1777,6 +1793,13 @@ export function ConversationPane({
                     textareaRef={textareaRef}
                     value={draft}
                     placeholder={t.composerPlaceholder}
+                    vimMode={vimMode}
+                    vimPending={vimPending}
+                    onExitNormalMode={() => {
+                      setVimMode('insert');
+                      setVimPending('');
+                      textareaRef.current?.focus();
+                    }}
                     onChange={(next) => {
                       readlineHistoryRef.current = { index: -1, savedDraft: '' };
                       handleDraftChange(next);
@@ -1816,10 +1839,66 @@ export function ConversationPane({
                         }
                       }
 
-                      // Cmd/Ctrl+Enter ALWAYS sends immediately (even inside ``` code blocks)
+                      // Cmd/Ctrl+Enter ALWAYS sends immediately (even inside ``` code blocks or Vim normal mode)
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
                         handleSend();
+                        return;
+                      }
+
+                      // Vim Normal mode handler (entered via Escape outside IME composition)
+                      if (vimMode === 'normal') {
+                        const vr = applyVimNormalKey(e, currentText, start, {
+                          pending: vimPending,
+                          registerText: killRingRef.current,
+                          registerLinewise: registerLinewiseRef.current,
+                        });
+                        if (vr?.handled) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setVimMode(vr.nextMode);
+                          setVimPending(vr.nextPending);
+                          if (vr.yankedText !== undefined) {
+                            killRingRef.current = vr.yankedText;
+                            registerLinewiseRef.current = Boolean(vr.yankedLinewise);
+                          }
+                          if (vr.clearQuote && quoteId) {
+                            setQuoteId(null);
+                            persistDraft(session.id, currentText, null);
+                          }
+                          if (vr.submit) {
+                            handleSend();
+                            return;
+                          }
+                          if (vr.popUndo) {
+                            const prev = vimUndoRef.current.pop();
+                            if (prev) {
+                              applyDraftWithCursor(prev.text, prev.cursor);
+                            }
+                            return;
+                          }
+                          if (vr.pushUndo) {
+                            vimUndoRef.current.push({ text: currentText, cursor: start });
+                            if (vimUndoRef.current.length > 50) vimUndoRef.current.shift();
+                          }
+                          if (vr.nextText !== undefined && vr.nextText !== currentText) {
+                            applyDraftWithCursor(vr.nextText, vr.nextCursor);
+                          } else {
+                            el.setSelectionRange(vr.nextCursor, vr.nextCursor);
+                          }
+                          return;
+                        }
+                      }
+
+                      // Escape in Insert mode -> enter Vim Normal mode (IME composition already guarded above!)
+                      if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setVimMode('normal');
+                        setVimPending('');
+                        const lineStart = currentText.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+                        const nextPos = start > lineStart ? start - 1 : start;
+                        el.setSelectionRange(nextPos, nextPos);
                         return;
                       }
 
@@ -1834,6 +1913,7 @@ export function ConversationPane({
                         e.stopPropagation();
                         if (rl.killedText !== undefined) {
                           killRingRef.current = rl.killedText;
+                          registerLinewiseRef.current = false;
                         }
                         if (rl.nextHistory) {
                           readlineHistoryRef.current = rl.nextHistory;
@@ -1864,10 +1944,6 @@ export function ConversationPane({
                         }
                         e.preventDefault();
                         handleSend();
-                      } else if (e.key === 'Escape' && quoteId) {
-                        e.stopPropagation();
-                        setQuoteId(null);
-                        persistDraft(session.id, currentText, null);
                       }
                     }}
                   />
