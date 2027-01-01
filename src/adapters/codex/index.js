@@ -85,6 +85,7 @@ export class CodexAdapter extends BaseAdapter {
     let lastPreview = '';
     let startedAt = null;
     let lastActivityAt = null;
+    let lastConversationAt = null;
     let lastEventRole = null;
     let inputTokens = 0;
     let outputTokens = 0;
@@ -129,6 +130,7 @@ export class CodexAdapter extends BaseAdapter {
             if (!firstPrompt) firstPrompt = text;
             lastPreview = text.slice(0, 140);
             lastEventRole = 'user';
+            if (obj.timestamp) lastConversationAt = obj.timestamp;
             if (full) {
               messages.push({
                 id: `cx-u-${idx}`,
@@ -152,6 +154,7 @@ export class CodexAdapter extends BaseAdapter {
           if (text) {
             lastPreview = text.slice(0, 140);
             lastEventRole = 'assistant';
+            if (obj.timestamp) lastConversationAt = obj.timestamp;
             if (full) {
               messages.push({
                 id: `cx-a-${idx}`,
@@ -184,7 +187,7 @@ export class CodexAdapter extends BaseAdapter {
       firstPrompt,
       lastPreview,
       startedAt,
-      lastActivityAt,
+      lastActivityAt: lastConversationAt || lastActivityAt,
       lastEventRole,
       messages,
       timeline,

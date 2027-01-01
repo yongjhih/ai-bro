@@ -75,6 +75,7 @@ export class AgyAdapter extends BaseAdapter {
     let lastPreview = '';
     let startedAt = null;
     let lastActivityAt = null;
+    let lastConversationAt = null;
     let lastRole = null;
     let lastStatus = null;
     let workspaceHint = null;
@@ -133,6 +134,7 @@ export class AgyAdapter extends BaseAdapter {
         if (!firstPrompt) firstPrompt = text;
         lastPreview = text.slice(0, 140);
         lastRole = 'user';
+        if (ts) lastConversationAt = ts;
         if (full) {
           messages.push({
             id: `agy-u-${obj.step_index ?? idx}`,
@@ -177,6 +179,7 @@ export class AgyAdapter extends BaseAdapter {
         if (text) {
           lastPreview = text.slice(0, 140);
           lastRole = 'assistant';
+          if (ts) lastConversationAt = ts;
         }
         if (full && (text || blocks.length > 0)) {
           messages.push({
@@ -197,7 +200,7 @@ export class AgyAdapter extends BaseAdapter {
       firstPrompt,
       lastPreview,
       startedAt,
-      lastActivityAt,
+      lastActivityAt: lastConversationAt || lastActivityAt,
       lastRole,
       lastStatus,
       workspaceHint,

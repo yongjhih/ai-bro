@@ -234,6 +234,7 @@ export async function scanClaudeSessionSummary(descriptor) {
   let lastPrompt = null;
   let startedAt = null;
   let lastActivityAt = null;
+  let lastConversationAt = null;
   let model = null;
   let permissionMode = null;
   let costState = null;
@@ -270,6 +271,7 @@ export async function scanClaudeSessionSummary(descriptor) {
 
     if (msg.role === 'user' && !msg.isMeta) {
       if (!firstPrompt && msg.text) firstPrompt = msg.text;
+      if (msg.text && msg.timestamp) lastConversationAt = msg.timestamp;
       lastUserMessage = msg;
       lastMeaningfulEvent = msg;
     } else if (msg.role === 'tool') {
@@ -283,6 +285,7 @@ export async function scanClaudeSessionSummary(descriptor) {
       lastMeaningfulEvent = msg;
     } else if (msg.role === 'assistant') {
       if (msg.model) model = msg.model;
+      if (msg.text && msg.timestamp) lastConversationAt = msg.timestamp;
       if (msg.usage) {
         approxUsage.inputTokens += msg.usage.inputTokens;
         approxUsage.outputTokens += msg.usage.outputTokens;
@@ -362,7 +365,7 @@ export async function scanClaudeSessionSummary(descriptor) {
     defaultTitle,
     lastPreview,
     startedAt: startedAt || new Date(mtimeMs).toISOString(),
-    lastActivityAt: lastActivityAt || new Date(mtimeMs).toISOString(),
+    lastActivityAt: lastConversationAt || lastActivityAt || new Date(mtimeMs).toISOString(),
     model,
     permissionMode: permissionMode || 'default',
     usage,

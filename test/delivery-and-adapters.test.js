@@ -333,3 +333,36 @@ test('SessionIndex nests subagent sessions under their primary parent session in
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('lastActivityAt tracks only actual user/AI conversational replies, not intermediate thinking/tool steps', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-ts-'));
+  try {
+    const agyDir = path.join(root, 'agy');
+    const cid = '99999999-9999-9999-9999-999999999999';
+    fs.mkdirSync(path.join(agyDir, cid, '.system_generated', 'logs'), { recursive: true });
+    fs.writeFileSync(
+      path.join(agyDir, cid, '.system_generated', 'logs', 'transcript_full.jsonl'),
+      [
+        JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2027-01-01T01:00:00.000Z', content: 'Refactor panes' }),
+        // Intermediate thinking + tool_calls at 01:05:00 with NO reply text
+        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:05:00.000Z', thinking: 'inspecting...', tool_calls: [{ name: 'read_file', args: {} }] }),
+        JSON.stringify({ step_index: 3, source: 'MODEL', type: 'RUN_COMMAND', created_at: '2027-01-01T01:06:00.000Z', content: 'npm test' }),
+      ].join('\n') + '\n',
+    );
+    const agy = new AgyAdapter({ agyBrainDir: agyDir });
+    const [desc] = await agy.listSessionFiles();
+    const summaryBeforeReply = await agy.readSessionSummary(desc);
+    // Must stay at user prompt timestamp 01:00:00, NOT intermediate tool step 01:06:00!
+    assert.equal(summaryBeforeReply.lastActivityAt, '2027-01-01T01:00:00.000Z');
+
+    // Once AI actually replies with text at 01:07:00, lastActivityAt advances to 01:07:00!
+    fs.appendFileSync(
+      desc.filePath,
+      JSON.stringify({ step_index: 4, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:07:00.000Z', content: 'All panes are resizable now.' }) + '\n',
+    );
+    const summaryAfterReply = await agy.readSessionSummary(desc);
+    assert.equal(summaryAfterReply.lastActivityAt, '2027-01-01T01:07:00.000Z');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

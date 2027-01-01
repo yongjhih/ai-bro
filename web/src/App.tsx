@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarTree, type AppView } from '@/components/SidebarTree';
+import { ResizeHandle } from '@/components/ResizeHandle';
 import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
 import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
@@ -54,6 +55,11 @@ export default function App() {
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(window.localStorage.getItem('ai-bro:sidebar-width'));
+    return Number.isFinite(saved) && saved >= 240 && saved <= 480 ? saved : 312;
+  });
+  const [sidebarResizing, setSidebarResizing] = useState(false);
   const [pendingConsent, setPendingConsent] = useState<PendingOriginRequest | null>(null);
   const [authorizeRouteReq, setAuthorizeRouteReq] = useState<PendingOriginRequest | null>(() => {
     if (isRemoteHost()) return null;
@@ -89,6 +95,10 @@ export default function App() {
     document.documentElement.lang = locale;
     window.localStorage.setItem('ai-bro:locale', locale);
   }, [locale]);
+
+  useEffect(() => {
+    window.localStorage.setItem('ai-bro:sidebar-width', String(sidebarWidth));
+  }, [sidebarWidth]);
 
   const navigate = useCallback((nextPath: string, nextView: AppView, nextSessionId: string | null) => {
     const full = withBase(nextPath);
@@ -292,6 +302,8 @@ export default function App() {
       <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
         <SidebarTree
           open={sidebarOpen}
+          width={sidebarWidth}
+          resizing={sidebarResizing}
           tree={tree}
           loading={loadingTree}
           activeSessionId={activeSessionId}
@@ -306,6 +318,19 @@ export default function App() {
           onToggleTodo={handleToggleTodo}
           onDeleteTodo={handleDeleteTodo}
         />
+
+        {sidebarOpen && (
+          <ResizeHandle
+            side="left"
+            width={sidebarWidth}
+            min={240}
+            max={480}
+            defaultWidth={312}
+            onWidthChange={setSidebarWidth}
+            onResizingChange={setSidebarResizing}
+            label="Resize sidebar"
+          />
+        )}
 
         {view === 'chat' && (
           <ConversationPane

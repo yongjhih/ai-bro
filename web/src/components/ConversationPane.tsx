@@ -43,8 +43,10 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, DeliveryBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import { ResizeHandle } from './ResizeHandle';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
+import { groupConversationItems } from '@/lib/message-groups';
 import type { AttentionState, SessionDetail, SessionMessage } from '@/lib/types';
 
 interface ConversationPaneProps {
@@ -106,10 +108,23 @@ export function ConversationPane({
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
+    const saved = Number(window.localStorage.getItem('ai-bro:inspector-width'));
+    return Number.isFinite(saved) && saved >= 260 && saved <= 520 ? saved : 320;
+  });
   const [sending, setSending] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const draftTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    window.localStorage.setItem('ai-bro:inspector-width', String(inspectorWidth));
+  }, [inspectorWidth]);
+
+  const groupedStream = useMemo(
+    () => (session ? groupConversationItems(session.messages) : []),
+    [session?.messages],
+  );
 
   // Sync draft when switching sessions (prefers server draft, falls back to localStorage)
   useEffect(() => {
@@ -484,10 +499,54 @@ export function ConversationPane({
         <div className="flex min-h-0 flex-1">
           {/* Conversation Column */}
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* Message Stream */}
-            <div className="flex-1 overflow-y-auto px-4 py-4">
-              <div className="mx-auto flex max-w-3xl flex-col gap-3">
-                {session.messages.map((msg) => {
+            {/* Message Stream — full-width Messenger lane (AI hugs left edge, user hugs right edge) */}
+            <div className="flex-1 overflow-y-auto px-5 py-4">
+              <div className="flex w-full flex-col gap-3">
+                {groupedStream.map((entry) => {
+                  // Consecutive thinking / tool-only messages collapse into ONE subtle disclosure row (no timestamp clutter)
+                  if (entry.kind === 'trace_group') {
+                    const toolCount = entry.blocks.filter(
+                      (b) => b.type === 'tool_use' || b.type === 'tool_result',
+                    ).length;
+                    const thinkingCount = entry.blocks.filter((b) => b.type === 'thinking').length;
+                    const summaryLabel =
+                      locale === 'zh-TW'
+                        ? `已收折 ${entry.blocks.length} 項思考／工具步驟${toolCount > 0 ? `（${toolCount} 工具${thinkingCount > 0 ? `、${thinkingCount} 思考` : ''}）` : ''}`
+                        : `${entry.blocks.length} thinking / tool step${entry.blocks.length === 1 ? '' : 's'} collapsed`;
+
+                    return (
+                      <div key={entry.id} className="flex items-start">
+                        <Collapsible className="max-w-[min(82%,72ch)]">
+                          <CollapsibleTrigger className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                            <Wrench className="size-3 shrink-0" />
+                            <span>{summaryLabel}</span>
+                            <ChevronDown className="size-3 shrink-0" />
+                          </CollapsibleTrigger>
+                          <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5 rounded-xl border bg-card/80 p-2.5">
+                            {entry.blocks.map((b, idx) => (
+                              <div
+                                key={`${entry.id}-b-${idx}`}
+                                className="rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+                              >
+                                <div className="font-semibold">
+                                  {b.type === 'tool_use'
+                                    ? `tool_use: ${b.name}`
+                                    : b.type === 'tool_result'
+                                      ? `tool_result${b.isError ? ' (error)' : ''}`
+                                      : 'thinking'}
+                                </div>
+                                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] opacity-85">
+                                  {b.text || JSON.stringify(b.input || {}, null, 2)}
+                                </pre>
+                              </div>
+                            ))}
+                          </CollapsibleContent>
+                        </Collapsible>
+                      </div>
+                    );
+                  }
+
+                  const msg = entry.message;
                   const isUser = msg.side === 'right';
                   const isPinned = session.pinnedMessageIds.includes(msg.id);
                   const isHighlighted = highlightMessageId === msg.id;
@@ -506,7 +565,7 @@ export function ConversationPane({
                     >
                       <div
                         className={cn(
-                          'relative max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+                          'relative max-w-[min(82%,72ch)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
                           isUser
                             ? 'rounded-br-sm bg-primary text-primary-foreground'
                             : msg.isError
@@ -552,7 +611,7 @@ export function ConversationPane({
                         )}
                       </div>
 
-                      {/* Timestamp + quick quote/pin actions */}
+                      {/* Timestamp + quick quote/pin actions on actual conversational messages */}
                       <div
                         className={cn(
                           'flex items-center gap-2 px-1 text-[11px] text-muted-foreground tabular-nums',
@@ -588,14 +647,14 @@ export function ConversationPane({
                 {/* Outbound Queued / Sending / Delivered / AI Read messages appear immediately on the right */}
                 {session.queue.map((q) => (
                   <div key={q.id} className="flex flex-col items-end gap-1">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary/90 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
+                    <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary/90 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
                       <div className="whitespace-pre-wrap break-words">{q.text}</div>
                       <div className="mt-1.5 flex items-center justify-end gap-2">
                         <DeliveryBadge delivery={q.delivery} locale={locale} error={q.error} />
                       </div>
                     </div>
                     {q.error && (
-                      <div className="max-w-[85%] text-[11px] text-destructive">{q.error}</div>
+                      <div className="max-w-[min(82%,72ch)] text-[11px] text-destructive">{q.error}</div>
                     )}
                   </div>
                 ))}
@@ -605,8 +664,8 @@ export function ConversationPane({
 
             {/* Interactive Pending Prompt Bar (AskUserQuestion multiple-choice OR Tool Approval) */}
             {session.pendingPrompt && (
-              <div className="border-t bg-muted/40 px-4 py-3">
-                <div className="mx-auto flex max-w-3xl flex-col gap-2">
+              <div className="border-t bg-muted/40 px-5 py-3">
+                <div className="flex w-full flex-col gap-2">
                   {session.pendingPrompt.kind === 'choice' &&
                     session.pendingPrompt.questions?.map((q, qi) => (
                       <div key={`pq-${qi}`} className="flex flex-col gap-2">
@@ -677,8 +736,8 @@ export function ConversationPane({
 
             {/* Action error/notice bar */}
             {actionNotice && (
-              <div className="border-t bg-destructive/10 px-4 py-2 text-xs text-destructive">
-                <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
+              <div className="border-t bg-destructive/10 px-5 py-2 text-xs text-destructive">
+                <div className="flex w-full items-center justify-between gap-2">
                   <span>{actionNotice}</span>
                   <button type="button" onClick={() => setActionNotice(null)}>
                     <X className="size-3.5" />
@@ -687,9 +746,9 @@ export function ConversationPane({
               </div>
             )}
 
-            {/* Composer */}
-            <div className="border-t bg-background px-4 py-3">
-              <div className="mx-auto flex max-w-3xl flex-col gap-2">
+            {/* Composer — full-width Messenger bar */}
+            <div className="border-t bg-background px-5 py-3">
+              <div className="flex w-full flex-col gap-2">
                 {quotedMessage && (
                   <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs">
                     <div className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -743,9 +802,22 @@ export function ConversationPane({
             </div>
           </div>
 
-          {/* Right Session Inspector (Timeline / Usage / Pinned Messages) */}
+          {/* Right Session Inspector (Resizable Timeline / Usage / Pinned Messages) */}
           {inspectorOpen && (
-            <aside className="hidden w-80 shrink-0 border-l bg-muted/20 lg:flex lg:flex-col">
+            <>
+              <ResizeHandle
+                side="right"
+                width={inspectorWidth}
+                min={260}
+                max={520}
+                defaultWidth={320}
+                onWidthChange={setInspectorWidth}
+                label="Resize inspector pane"
+              />
+              <aside
+                style={{ width: `${inspectorWidth}px` }}
+                className="hidden shrink-0 border-l bg-muted/20 lg:flex lg:flex-col"
+              >
               <Tabs defaultValue="timeline" className="flex h-full flex-col">
                 <div className="border-b px-3 py-2">
                   <TabsList className="grid w-full grid-cols-3">
@@ -850,7 +922,8 @@ export function ConversationPane({
                   </div>
                 </TabsContent>
               </Tabs>
-            </aside>
+              </aside>
+            </>
           )}
         </div>
       )}
