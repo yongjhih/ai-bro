@@ -21,6 +21,7 @@ import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from './UsageCharts';
 import type {
   HibernationHistoryEntry,
   SearchResult,
@@ -282,36 +283,43 @@ export function UsageView({
               </Card>
             </div>
 
+            {/* Daily Trend Bar Chart + Token Mix */}
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm">{t.usageDailyTrend}</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <DailyUsageChart byDay={data.byDay || []} locale={locale} />
+                <div className="border-t pt-3">
+                  <div className="mb-1.5 text-xs font-medium text-muted-foreground">
+                    {t.usageTokenMix}
+                  </div>
+                  <TokenMixBar
+                    inputTokens={Number(data.totals.inputTokens || 0)}
+                    outputTokens={Number(data.totals.outputTokens || 0)}
+                    cacheReadTokens={Number(data.totals.cacheReadTokens || 0)}
+                    locale={locale}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
             <div className="grid gap-4 md:grid-cols-2">
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">{t.projects}</CardTitle>
+                  <CardTitle className="text-sm">{t.usageProjectRanking}</CardTitle>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  {(data.byProject || []).map((p: any) => (
-                    <div key={p.projectId} className="flex items-center justify-between border-b py-1.5 text-xs last:border-b-0">
-                      <span className="truncate font-medium">{p.projectName}</span>
-                      <span className="text-muted-foreground">
-                        {Number(p.totalTokens).toLocaleString()} tok · ${Number(p.costUSD).toFixed(4)}
-                      </span>
-                    </div>
-                  ))}
+                <CardContent>
+                  <ProjectBarChart byProject={data.byProject || []} locale={locale} />
                 </CardContent>
               </Card>
 
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">{t.modelLabel}</CardTitle>
+                  <CardTitle className="text-sm">{t.usageModelShare}</CardTitle>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  {(data.byModel || []).map((m: any) => (
-                    <div key={m.model} className="flex items-center justify-between border-b py-1.5 text-xs last:border-b-0">
-                      <span className="truncate font-mono">{m.model}</span>
-                      <span className="text-muted-foreground">
-                        {Number(m.totalTokens).toLocaleString()} tok · ${Number(m.costUSD).toFixed(4)}
-                      </span>
-                    </div>
-                  ))}
+                <CardContent>
+                  <ModelDonutChart byModel={data.byModel || []} locale={locale} />
                 </CardContent>
               </Card>
             </div>
