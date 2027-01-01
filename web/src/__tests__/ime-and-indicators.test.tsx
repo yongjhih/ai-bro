@@ -4,6 +4,8 @@ import { isImeEvent } from '@/lib/ime';
 import { AttentionBadge, HibernatedTag, UnreadDot } from '@/components/StatusIndicators';
 import { getMessages } from '@/lib/i18n';
 import { groupConversationItems } from '@/lib/message-groups';
+import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
+import { RichMessageContent } from '@/components/RichMessageContent';
 import type { SessionMessage } from '@/lib/types';
 
 describe('IME composition safety', () => {
@@ -62,5 +64,34 @@ describe('Conversation trace grouping', () => {
       expect(grouped[1].messageIds).toEqual(['t1', 't2', 't3']);
     }
     expect(grouped[2].kind).toBe('message');
+  });
+});
+
+describe('rejson recursive decoder & rich markdown rendering', () => {
+  it('recursively decodes nested escaped-json, base64, url, and jwt inside json', () => {
+    const jwtHeader = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).replace(/=+$/, '');
+    const jwtPayload = btoa(JSON.stringify({ sub: 'alice', role: 'admin' })).replace(/=+$/, '');
+    const token = `${jwtHeader}.${jwtPayload}.sig1234567890`;
+    const innerJson = JSON.stringify({ token });
+    const outer = JSON.stringify({
+      envelope: innerJson,
+      link: 'https://example.com/cb?next=home&mode=passkey',
+    });
+
+    const parsed = tryParseRejson(outer, 'json');
+    expect(parsed).not.toBeNull();
+    expect(parsed!.nestedWrappers).toBeGreaterThanOrEqual(3);
+    const decoded = extractDecodedValue(parsed!.root) as any;
+    expect(decoded.envelope.token.payload.role).toBe('admin');
+    expect(decoded.link.params.mode).toBe('passkey');
+  });
+
+  it('renders markdown headings, bold text, file:// chips, and highlighted code blocks', () => {
+    const md = '### Summary\n- **PR #13**: updated [SidebarTree.tsx](file:///repo/SidebarTree.tsx)\n\n```ts\nconst x = 42;\n```';
+    render(<RichMessageContent text={md} variant="assistant" locale="zh-TW" />);
+    expect(screen.getByText('Summary')).toBeTruthy();
+    expect(screen.getByText('PR #13')).toBeTruthy();
+    expect(screen.getByText('SidebarTree.tsx')).toBeTruthy();
+    expect(screen.getByText('ts')).toBeTruthy();
   });
 });
