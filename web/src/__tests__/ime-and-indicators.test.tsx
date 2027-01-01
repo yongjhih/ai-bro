@@ -8,6 +8,8 @@ import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
 import { RichMessageContent } from '@/components/RichMessageContent';
 import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
 import { ConversationPane } from '@/components/ConversationPane';
+import { LiveActivityFeed } from '@/components/LiveActivityFeed';
+import { parseMessageAttachments } from '@/lib/attachments';
 import type { SessionDetail, SessionMessage } from '@/lib/types';
 
 describe('IME composition safety', () => {
@@ -228,5 +230,65 @@ describe('Click-to-read on open conversation & one-click hibernate header contro
     // Explicit click inside conversation body marks it read
     fireEvent.mouseDown(screen.getByTestId('conversation-body'));
     expect(onPatch).toHaveBeenCalledWith('sess-click-read', { unread: false });
+  });
+});
+
+describe('Hyperlinks in inline code/PR mentions, queued image previews, and live activity feed', () => {
+  it('turns backtick-wrapped URLs and plain PR #N mentions into clickable hyperlinks', () => {
+    const text = '目前 PR #15（`https://github.com/yongjhih/ai-bro/pull/15`）正在跑 CI。';
+    render(
+      <RichMessageContent
+        text={text}
+        variant="assistant"
+        locale="zh-TW"
+        githubRepo="yongjhih/ai-bro"
+      />,
+    );
+    const prLink = screen.getByText('PR #15').closest('a');
+    expect(prLink?.getAttribute('href')).toBe('https://github.com/yongjhih/ai-bro/pull/15');
+    const urlLink = screen.getByText('https://github.com/yongjhih/ai-bro/pull/15').closest('a');
+    expect(urlLink?.getAttribute('href')).toBe('https://github.com/yongjhih/ai-bro/pull/15');
+  });
+
+  it('renders inline image previews for [Attachment: ...] in queued and sent bubbles', () => {
+    const raw =
+      '請看這張圖\n[Attachment: /Users/dev/.ai-bro/uploads/4d6d3c0c-1fe-截圖 2027-01-02 凌晨1.30.19.png]';
+    const parsed = parseMessageAttachments(raw);
+    expect(parsed.cleanText).toBe('請看這張圖');
+    expect(parsed.attachments.length).toBe(1);
+    expect(parsed.attachments[0].isImage).toBe(true);
+    expect(parsed.attachments[0].url).toBe(
+      '/api/uploads/4d6d3c0c-1fe/' + encodeURIComponent('截圖 2027-01-02 凌晨1.30.19.png'),
+    );
+
+    render(<RichMessageContent text={raw} variant="user" locale="zh-TW" />);
+    const img = screen.getByTestId('attachment-image-preview') as HTMLImageElement;
+    expect(img.getAttribute('src')).toContain('/api/uploads/4d6d3c0c-1fe/');
+    expect(screen.queryByText(/\[Attachment:/)).toBeNull();
+  });
+
+  it('renders CLI-style LiveActivityFeed with thought, grouped actions, and checklist steps', () => {
+    render(
+      <LiveActivityFeed
+        locale="zh-TW"
+        liveActivity={{
+          kind: 'tool',
+          toolName: 'run_command',
+          thought: 'Checking state store patch logic',
+          actions: [
+            { id: 'a1', kind: 'read', label: 'Explored 3 files', detail: 'App.tsx, store.js, delivery.js', status: 'done' },
+            { id: 'a2', kind: 'run', label: 'Ran', detail: 'npm test', status: 'running' },
+          ],
+          steps: [
+            { title: 'Fix backend store', status: 'done' },
+            { title: 'Run verification', status: 'in_progress' },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByTestId('live-activity-feed')).toBeTruthy();
+    expect(screen.getByText('Explored 3 files')).toBeTruthy();
+    expect(screen.getByText('1/2 steps')).toBeTruthy();
+    expect(screen.getByText('Run verification')).toBeTruthy();
   });
 });

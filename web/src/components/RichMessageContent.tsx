@@ -2,12 +2,15 @@ import { useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
-import { Braces, Check, Copy, FileCode2, Table as TableIcon } from 'lucide-react';
+import { Braces, Check, Copy, FileCode2, FileText, Table as TableIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseCsvOrTsv, tryParseRejson } from '@/lib/rejson';
+import { enrichMarkdownLinks, parseMessageAttachments } from '@/lib/attachments';
+import { api } from '@/lib/api';
 import { RejsonViewer } from './RejsonViewer';
 import { HoverPreviewLink } from './LinkHoverPreview';
 import type { Locale } from '@/lib/i18n';
+import type { UploadedAttachment } from '@/lib/types';
 
 function highlightCode(code: string, lang: string): { html: string; detectedLang: string } {
   const normalized = lang.toLowerCase().trim();
@@ -166,13 +169,76 @@ export function RichMessageContent({
   text,
   variant,
   locale,
+  githubRepo,
+  explicitAttachments,
 }: {
   text: string;
   variant: 'user' | 'assistant';
   locale: Locale;
+  githubRepo?: string | null;
+  explicitAttachments?: UploadedAttachment[] | null;
 }) {
-  const standaloneRejson = useMemo(() => tryParseRejson(text), [text]);
+  const { cleanText, attachments } = useMemo(
+    () => parseMessageAttachments(text, explicitAttachments),
+    [text, explicitAttachments],
+  );
+  const enrichedMarkdown = useMemo(
+    () => enrichMarkdownLinks(cleanText, githubRepo),
+    [cleanText, githubRepo],
+  );
+  const standaloneRejson = useMemo(() => tryParseRejson(cleanText), [cleanText]);
   const [showRawStandalone, setShowRawStandalone] = useState(false);
+
+  const attachmentsView =
+    attachments.length > 0 ? (
+      <div className={cn('flex flex-wrap gap-2', cleanText && 'mt-2')}>
+        {attachments.map((att) => {
+          const resolvedUrl = att.url ? api.resolveUploadUrl(att.url) : null;
+          if (att.isImage && resolvedUrl) {
+            return (
+              <a
+                key={att.id}
+                href={resolvedUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={att.filename}
+                className="group relative block overflow-hidden rounded-lg border border-border/50 bg-background/20"
+              >
+                <img
+                  src={resolvedUrl}
+                  alt={att.filename}
+                  data-testid="attachment-image-preview"
+                  className="max-h-48 max-w-64 rounded-lg object-cover transition-opacity group-hover:opacity-90"
+                />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/55 px-2 py-0.5 text-[10px] text-white">
+                  {att.filename}
+                </span>
+              </a>
+            );
+          }
+          return (
+            <button
+              key={att.id}
+              type="button"
+              onClick={() => {
+                if (resolvedUrl) window.open(resolvedUrl, '_blank', 'noreferrer');
+                else navigator.clipboard?.writeText(att.localPath).catch(() => {});
+              }}
+              title={att.localPath}
+              className={cn(
+                'inline-flex max-w-64 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+                variant === 'user'
+                  ? 'border-primary-foreground/25 bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+                  : 'border-border bg-muted/60 text-foreground hover:bg-accent',
+              )}
+            >
+              <FileText className="size-3.5 shrink-0" />
+              <span className="truncate">{att.filename}</span>
+            </button>
+          );
+        })}
+      </div>
+    ) : null;
 
   if (standaloneRejson && !showRawStandalone) {
     return (
@@ -187,6 +253,7 @@ export function RichMessageContent({
             {locale === 'zh-TW' ? '檢視原始文字' : 'View raw text'}
           </button>
         </div>
+        {attachmentsView}
       </div>
     );
   }
@@ -195,6 +262,7 @@ export function RichMessageContent({
 
   return (
     <div className={cn('ai-bro-md text-sm leading-relaxed break-words', isUser && 'ai-bro-md-user')}>
+      {enrichedMarkdown && (
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url) => {
@@ -285,6 +353,43 @@ export function RichMessageContent({
             if (isBlock) {
               return <CodeBlock code={raw} language={match?.[1] || ''} locale={locale} />;
             }
+            const trimmed = raw.trim();
+            // Inline code containing a full http(s):// URL becomes a clickable hyperlink with hover preview!
+            if (/^https?:\/\/\S+$/i.test(trimmed)) {
+              return (
+                <HoverPreviewLink
+                  href={trimmed}
+                  locale={locale}
+                  className={cn(
+                    'inline-block rounded px-1.5 py-0.5 font-mono text-[0.86em] underline underline-offset-2 transition-colors',
+                    isUser
+                      ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+                      : 'bg-muted text-primary hover:bg-accent',
+                  )}
+                >
+                  {trimmed}
+                </HoverPreviewLink>
+              );
+            }
+            if (/^file:\/\/\S+$/i.test(trimmed)) {
+              const cleanPath = decodeURIComponent(trimmed.replace(/^file:\/\//i, ''));
+              return (
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
+                  title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[0.86em] align-baseline transition-colors',
+                    isUser
+                      ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+                      : 'bg-muted text-foreground hover:bg-accent',
+                  )}
+                >
+                  <FileCode2 className="size-3 shrink-0 opacity-75" />
+                  <span>{trimmed}</span>
+                </button>
+              );
+            }
             return (
               <code
                 className={cn(
@@ -300,8 +405,10 @@ export function RichMessageContent({
           },
         }}
       >
-        {text}
+        {enrichedMarkdown}
       </ReactMarkdown>
+      )}
+      {attachmentsView}
       {standaloneRejson && showRawStandalone && (
         <div className="mt-1.5 flex justify-end">
           <button

@@ -461,28 +461,162 @@ export class SessionIndex extends EventEmitter {
 
   _computeLiveActivity(attention, messages) {
     if (attention !== 'running') return null;
+
+    // Find start of current turn (after the last user message)
+    let turnStart = 0;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
-      const m = messages[i];
-      if (m.role === 'user') {
-        return { kind: 'thinking', detail: null, toolName: null };
+      if (messages[i].role === 'user') {
+        turnStart = i + 1;
+        break;
       }
-      const blocks = m.blocks || [];
-      for (let bIdx = blocks.length - 1; bIdx >= 0; bIdx -= 1) {
-        const b = blocks[bIdx];
-        if (b.type === 'tool_use') {
-          return { kind: 'tool', toolName: b.name || 'tool', detail: null };
-        }
-        if (b.type === 'thinking') {
-          const snippet = String(b.text || '')
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(-120);
-          return { kind: 'thinking', toolName: null, detail: snippet || null };
-        }
-      }
-      return { kind: 'replying', toolName: null, detail: null };
     }
-    return { kind: 'thinking', toolName: null, detail: null };
+
+    let latestThought = null;
+    let latestSteps = null;
+    let primaryKind = 'thinking';
+    let primaryTool = null;
+    let primaryDetail = null;
+    const rawActions = [];
+
+    const basenameOf = (p) => {
+      const s = String(p || '').trim();
+      if (!s) return '';
+      const parts = s.split(/[\\/]/).filter(Boolean);
+      return parts[parts.length - 1] || s;
+    };
+
+    for (let i = turnStart; i < messages.length; i += 1) {
+      const m = messages[i];
+      const blocks = m.blocks || [];
+      for (const b of blocks) {
+        if (b.type === 'thinking' && b.text) {
+          const clean = String(b.text).replace(/\s+/g, ' ').trim();
+          if (clean) {
+            latestThought = clean.slice(0, 180);
+            primaryKind = 'thinking';
+            primaryTool = null;
+            primaryDetail = clean.slice(-120);
+          }
+        } else if (b.type === 'tool_use') {
+          const name = String(b.name || 'tool');
+          const inp = b.input || {};
+
+          if (name === 'update_steps' && Array.isArray(inp.steps)) {
+            latestSteps = inp.steps
+              .filter((st) => st && st.title)
+              .map((st) => ({ title: String(st.title), status: String(st.status || 'pending') }));
+            continue;
+          }
+          if (name === 'TodoWrite' && Array.isArray(inp.todos)) {
+            latestSteps = inp.todos
+              .filter((st) => st && (st.content || st.title))
+              .map((st) => ({
+                title: String(st.content || st.title),
+                status: st.status === 'completed' ? 'done' : String(st.status || 'pending'),
+              }));
+            continue;
+          }
+
+          primaryKind = 'tool';
+          primaryTool = name;
+          primaryDetail = null;
+
+          if (name === 'read_file' || name === 'Read' || name === 'view_file') {
+            rawActions.push({
+              kind: 'read',
+              target: basenameOf(inp.Path || inp.file_path || inp.AbsolutePath || 'file'),
+            });
+          } else if (name === 'edit_file' || name === 'Edit' || name === 'write_file' || name === 'Write') {
+            rawActions.push({
+              kind: 'edit',
+              target: basenameOf(inp.Path || inp.file_path || inp.TargetFile || 'file'),
+            });
+          } else if (name === 'run_command' || name === 'Bash') {
+            const cmd = String(inp.toolSummary || inp.description || inp.CommandLine || inp.command || '').trim();
+            rawActions.push({
+              kind: 'run',
+              target: cmd.replace(/\s+/g, ' ').slice(0, 88),
+            });
+          } else if (name === 'manage_task') {
+            const tid = basenameOf(inp.TaskId || '');
+            rawActions.push({
+              kind: 'task',
+              target: tid || String(inp.Action || 'task'),
+            });
+          } else if (name === 'search_web' || name === 'Grep' || name === 'Glob') {
+            rawActions.push({
+              kind: 'search',
+              target: String(inp.query || inp.pattern || '').slice(0, 72),
+            });
+          } else {
+            rawActions.push({
+              kind: 'tool',
+              target: name,
+            });
+          }
+        }
+      }
+      if (m.text && blocks.every((b) => b.type === 'text')) {
+        primaryKind = 'replying';
+        primaryTool = null;
+        primaryDetail = m.text.replace(/\s+/g, ' ').trim().slice(-120);
+      }
+    }
+
+    // Group consecutive file reads/edits cleanly just like CLI live feed:
+    // "Explored 4 files (App.tsx, store.js, +2)"
+    const grouped = [];
+    for (const act of rawActions) {
+      const prev = grouped[grouped.length - 1];
+      if (prev && prev.kind === act.kind && (act.kind === 'read' || act.kind === 'edit' || act.kind === 'task')) {
+        if (act.target && !prev.targets.includes(act.target)) prev.targets.push(act.target);
+        prev.count += 1;
+      } else {
+        grouped.push({
+          kind: act.kind,
+          count: 1,
+          targets: act.target ? [act.target] : [],
+        });
+      }
+    }
+
+    const actions = grouped.slice(-10).map((g, idx, arr) => {
+      const isLast = idx === arr.length - 1 && primaryKind === 'tool';
+      const shown = g.targets.slice(0, 3).join(', ');
+      const extra = g.targets.length > 3 ? `, +${g.targets.length - 3}` : '';
+      let label = '';
+      let detail = shown ? `${shown}${extra}` : '';
+      if (g.kind === 'read') {
+        label = `Explored ${g.count} file${g.count === 1 ? '' : 's'}`;
+      } else if (g.kind === 'edit') {
+        label = `Edited ${g.count} file${g.count === 1 ? '' : 's'}`;
+      } else if (g.kind === 'run') {
+        label = 'Ran';
+      } else if (g.kind === 'task') {
+        label = `Checked ${g.count} task${g.count === 1 ? '' : 's'}`;
+      } else if (g.kind === 'search') {
+        label = 'Searched';
+      } else {
+        label = g.targets[0] || 'Tool';
+        detail = '';
+      }
+      return {
+        id: `la-${idx}`,
+        kind: g.kind,
+        label,
+        detail,
+        status: isLast ? 'running' : 'done',
+      };
+    });
+
+    return {
+      kind: primaryKind,
+      toolName: primaryTool,
+      detail: primaryDetail,
+      thought: latestThought,
+      actions,
+      steps: latestSteps,
+    };
   }
 
   async getSessionDetail(sessionId) {

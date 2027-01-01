@@ -165,10 +165,26 @@ export interface BillingInfo {
   includedInPlan?: boolean;
 }
 
+export interface LiveActivityAction {
+  id: string;
+  kind: 'read' | 'edit' | 'run' | 'task' | 'search' | 'tool';
+  label: string;
+  detail: string;
+  status: 'running' | 'done';
+}
+
+export interface LiveActivityStep {
+  title: string;
+  status: 'done' | 'in_progress' | 'pending' | 'skipped' | 'failed' | string;
+}
+
 export interface LiveActivity {
   kind: 'thinking' | 'tool' | 'replying';
   toolName?: string | null;
   detail?: string | null;
+  thought?: string | null;
+  actions?: LiveActivityAction[];
+  steps?: LiveActivityStep[] | null;
 }
 
 export interface UploadedAttachment {
