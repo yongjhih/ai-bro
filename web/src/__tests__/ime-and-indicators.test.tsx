@@ -9,7 +9,14 @@ import { RichMessageContent } from '@/components/RichMessageContent';
 import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
 import { ConversationPane } from '@/components/ConversationPane';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
+import { ComposerCodePreview } from '@/components/ComposerCodePreview';
 import { parseMessageAttachments } from '@/lib/attachments';
+import {
+  extractComposerCodeBlocks,
+  handleFenceEnter,
+  insertCodeBlockSnippet,
+  insertCodeIndent,
+} from '@/lib/code-fence';
 import type { SessionDetail, SessionMessage } from '@/lib/types';
 
 describe('IME composition safety', () => {
@@ -290,5 +297,47 @@ describe('Hyperlinks in inline code/PR mentions, queued image previews, and live
     expect(screen.getByText('Explored 3 files')).toBeTruthy();
     expect(screen.getByText('1/2 steps')).toBeTruthy();
     expect(screen.getByText('Run verification')).toBeTruthy();
+  });
+});
+
+describe('Composer ``` code block editing & live highlight.js preview', () => {
+  it('auto-closes ```ts on Enter, inserts newline inside fence, and allows normal Enter outside fence', () => {
+    const opened = handleFenceEnter('```ts', 5, 5);
+    expect(opened).not.toBeNull();
+    expect(opened!.nextText).toBe('```ts\n\n```');
+    expect(opened!.nextCursor).toBe(6);
+
+    const inside = handleFenceEnter('```ts\n  const x = 1;\n```', 20, 20);
+    expect(inside).not.toBeNull();
+    expect(inside!.nextText).toBe('```ts\n  const x = 1;\n  \n```');
+
+    const outside = handleFenceEnter('```ts\nconst x = 1;\n```\nhello', 28, 28);
+    expect(outside).toBeNull();
+
+    const indented = insertCodeIndent('```ts\nx\n```', 6, 6);
+    expect(indented.nextText).toBe('```ts\n  x\n```');
+
+    const wrapped = insertCodeBlockSnippet('const a = 1;', 0, 12, 'ts');
+    expect(wrapped.nextText).toBe('```ts\nconst a = 1;\n```');
+  });
+
+  it('extracts live unclosed code blocks and renders syntax-highlighted preview tokens', () => {
+    const draft = 'Check this:\n```ts\nconst answer: number = 42;\n';
+    const blocks = extractComposerCodeBlocks(draft);
+    expect(blocks.length).toBe(1);
+    expect(blocks[0].language).toBe('ts');
+    expect(blocks[0].closed).toBe(false);
+
+    const onReplace = vi.fn();
+    const { container } = render(
+      <ComposerCodePreview draft={draft} locale="zh-TW" onReplaceDraft={onReplace} />,
+    );
+    expect(screen.getByTestId('composer-code-preview')).toBeTruthy();
+    // highlight.js marks `const` with hljs-keyword
+    expect(container.querySelector('.hljs-keyword')?.textContent).toBe('const');
+
+    // Clicking a quick language chip updates the fence language cleanly
+    fireEvent.click(screen.getByText('json'));
+    expect(onReplace).toHaveBeenCalledWith('Check this:\n```json\nconst answer: number = 42;\n');
   });
 });

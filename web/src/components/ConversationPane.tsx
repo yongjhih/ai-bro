@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Code2,
   Cpu,
   FileText,
   GitBranch,
@@ -51,9 +52,17 @@ import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
 import { MentionedPrsPopover } from './MentionedPrsPopover';
 import { LiveActivityFeed } from './LiveActivityFeed';
+import { ComposerCodePreview } from './ComposerCodePreview';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
+import {
+  handleFenceEnter,
+  hasCodeFence,
+  insertCodeBlockSnippet,
+  insertCodeIndent,
+  isCursorInsideCodeFence,
+} from '@/lib/code-fence';
 import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson } from '@/lib/rejson';
 import type {
@@ -200,8 +209,27 @@ export function ConversationPane({
   const endRef = useRef<HTMLDivElement | null>(null);
   const draftTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const pendingCursorRef = useRef<number | null>(null);
   const dragDepthRef = useRef(0);
   const markReadPendingRef = useRef(false);
+  const draftHasCodeFence = useMemo(() => hasCodeFence(draft), [draft]);
+
+  useLayoutEffect(() => {
+    const pos = pendingCursorRef.current;
+    if (pos === null) return;
+    pendingCursorRef.current = null;
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    }
+  }, [draft]);
+
+  const applyDraftWithCursor = (nextText: string, nextCursor: number) => {
+    pendingCursorRef.current = nextCursor;
+    handleDraftChange(nextText);
+  };
 
   useEffect(() => {
     markReadPendingRef.current = false;
@@ -1023,6 +1051,14 @@ export function ConversationPane({
                   </div>
                 )}
 
+                {draftHasCodeFence && (
+                  <ComposerCodePreview
+                    draft={draft}
+                    locale={locale}
+                    onReplaceDraft={(nextDraft) => handleDraftChange(nextDraft)}
+                  />
+                )}
+
                 <div className="flex items-end gap-2">
                   <input
                     ref={fileInputRef}
@@ -1046,7 +1082,25 @@ export function ConversationPane({
                   >
                     <Paperclip className={cn('size-4', uploading && 'animate-pulse')} />
                   </Button>
+                  <Button
+                    type="button"
+                    variant={draftHasCodeFence ? 'secondary' : 'outline'}
+                    size="icon"
+                    className="size-11 shrink-0"
+                    onClick={() => {
+                      const el = textareaRef.current;
+                      const start = el?.selectionStart ?? draft.length;
+                      const end = el?.selectionEnd ?? draft.length;
+                      const res = insertCodeBlockSnippet(draft, start, end);
+                      applyDraftWithCursor(res.nextText, res.nextCursor);
+                    }}
+                    title={t.insertCodeBlock}
+                    aria-label={t.insertCodeBlock}
+                  >
+                    <Code2 className="size-4" />
+                  </Button>
                   <Textarea
+                    ref={textareaRef}
                     value={draft}
                     onChange={(e) => handleDraftChange(e.target.value)}
                     onPaste={(e) => {
@@ -1060,18 +1114,49 @@ export function ConversationPane({
                     onKeyDown={(e) => {
                       // Strictly ignore keys during and immediately after CJK IME composition
                       if (isComposingEvent(e)) return;
+
+                      const el = e.currentTarget;
+                      const currentText = el.value;
+                      const start = el.selectionStart ?? currentText.length;
+                      const end = el.selectionEnd ?? currentText.length;
+
+                      // Cmd/Ctrl+Enter ALWAYS sends immediately (even inside ``` code blocks)
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                        e.preventDefault();
+                        handleSend();
+                        return;
+                      }
+
+                      // Tab inside ``` code blocks inserts 2 spaces instead of moving focus
+                      if (e.key === 'Tab' && isCursorInsideCodeFence(currentText, start)) {
+                        e.preventDefault();
+                        const res = insertCodeIndent(currentText, start, end);
+                        applyDraftWithCursor(res.nextText, res.nextCursor);
+                        return;
+                      }
+
                       if (e.key === 'Enter' && !e.shiftKey) {
+                        // Inside ``` code fence: auto-close opening ```lang or insert newline instead of sending!
+                        const fenceResult = handleFenceEnter(currentText, start, end);
+                        if (fenceResult) {
+                          e.preventDefault();
+                          applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                          return;
+                        }
                         e.preventDefault();
                         handleSend();
                       } else if (e.key === 'Escape' && quoteId) {
                         e.stopPropagation();
                         setQuoteId(null);
-                        persistDraft(session.id, draft, null);
+                        persistDraft(session.id, currentText, null);
                       }
                     }}
                     placeholder={t.composerPlaceholder}
-                    className="max-h-40 min-h-[44px] flex-1 resize-none text-sm"
-                    rows={1}
+                    className={cn(
+                      'max-h-56 min-h-[44px] flex-1 resize-none text-sm',
+                      draftHasCodeFence && 'min-h-[84px] font-mono text-xs leading-relaxed',
+                    )}
+                    rows={draftHasCodeFence ? 4 : 1}
                   />
                   <Button
                     onClick={handleSend}
