@@ -721,7 +721,40 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(screen.getByText('$0.3100')).toBeTruthy();
   });
 
-  it('supports in-session search bar with match counter, next/prev navigation, and Escape close', () => {
+  it('supports in-session search message list with role filters, default thinking exclusion, click-to-jump, and incremental rendering', () => {
+    const manyMessages = Array.from({ length: 75 }, (_, i) => ({
+      id: `m-${i}`,
+      parentId: i > 0 ? `m-${i - 1}` : null,
+      role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      side: (i % 2 === 0 ? 'right' : 'left') as 'right' | 'left',
+      timestamp: `2027-01-01T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}Z`,
+      text:
+        i === 2
+          ? 'Early user Passkey requirement at top of history.'
+          : i === 72
+            ? 'Recent user Passkey follow-up.'
+            : i === 73
+              ? 'Recent AI Passkey verification complete.'
+              : `Normal conversation turn #${i}`,
+      blocks:
+        i === 71
+          ? [{ type: 'thinking' as const, text: 'Internal thinking Passkey scratchpad only.' }]
+          : [
+              {
+                type: 'text' as const,
+                text:
+                  i === 2
+                    ? 'Early user Passkey requirement at top of history.'
+                    : i === 72
+                      ? 'Recent user Passkey follow-up.'
+                      : i === 73
+                        ? 'Recent AI Passkey verification complete.'
+                        : `Normal conversation turn #${i}`,
+              },
+            ],
+    }));
+    manyMessages[71].text = '';
+
     const searchSession: SessionDetail = {
       id: 'sess-search',
       adapterId: 'claude-code',
@@ -758,35 +791,7 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       pinnedMessageIds: [],
       queue: [],
       timeline: [],
-      messages: [
-        {
-          id: 'm1',
-          parentId: null,
-          role: 'user',
-          side: 'right',
-          timestamp: '2027-01-01T10:00:00Z',
-          text: 'Please implement Passkey login.',
-          blocks: [{ type: 'text', text: 'Please implement Passkey login.' }],
-        },
-        {
-          id: 'm2',
-          parentId: 'm1',
-          role: 'assistant',
-          side: 'left',
-          timestamp: '2027-01-01T10:01:00Z',
-          text: 'Sure, checking unrelated CSS first.',
-          blocks: [{ type: 'text', text: 'Sure, checking unrelated CSS first.' }],
-        },
-        {
-          id: 'm3',
-          parentId: 'm2',
-          role: 'assistant',
-          side: 'left',
-          timestamp: '2027-01-01T10:02:00Z',
-          text: 'Passkey verification tests are now passing.',
-          blocks: [{ type: 'text', text: 'Passkey verification tests are now passing.' }],
-        },
-      ],
+      messages: manyMessages,
     };
 
     render(
@@ -805,15 +810,35 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       />,
     );
 
-    // Open in-session search bar
+    // Incremental rendering: initial render mounts latest 60 items, so early m-2 is NOT in DOM yet
+    expect(document.getElementById('msg-m-2')).toBeNull();
+    expect(screen.getByTestId('load-older-messages-btn')).toBeTruthy();
+
+    // Open in-session search bar & type "passkey"
     fireEvent.click(screen.getByTestId('session-search-toggle'));
     const input = screen.getByTestId('session-search-input');
     fireEvent.change(input, { target: { value: 'passkey' } });
-    expect(screen.getByTestId('session-search-count').textContent).toBe('1 / 2');
 
-    // Next match advances to 2 / 2
-    fireEvent.click(screen.getByTestId('session-search-next'));
-    expect(screen.getByTestId('session-search-count').textContent).toBe('2 / 2');
+    // Default excludes thinking (m-71): 3 conversational hits (m-73, m-72, m-2)
+    expect(screen.getByTestId('session-search-count').textContent).toContain('3');
+    expect(screen.getByTestId('session-search-results')).toBeTruthy();
+
+    // Role filter: user only -> 2 hits (m-72, m-2)
+    fireEvent.click(screen.getByTestId('session-search-role-user'));
+    expect(screen.getByTestId('session-search-count').textContent).toContain('2');
+
+    // Role filter: AI only -> 1 hit (m-73; m-71 thinking excluded by default)
+    fireEvent.click(screen.getByTestId('session-search-role-assistant'));
+    expect(screen.getByTestId('session-search-count').textContent).toContain('1');
+
+    // Toggle "包含思考／工具" -> now 2 AI hits (m-73 + m-71 thinking)
+    fireEvent.click(screen.getByTestId('session-search-include-thinking'));
+    expect(screen.getByTestId('session-search-count').textContent).toContain('2');
+
+    // Switch back to user filter & click early hit m-2 -> expands incremental render window & mounts #msg-m-2!
+    fireEvent.click(screen.getByTestId('session-search-role-user'));
+    fireEvent.click(screen.getByTestId('session-search-item-m-2'));
+    expect(document.getElementById('msg-m-2')).not.toBeNull();
 
     // Escape closes the search bar
     fireEvent.keyDown(input, { key: 'Escape' });

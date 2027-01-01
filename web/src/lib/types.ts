@@ -270,12 +270,47 @@ export interface SessionResources {
   totalCount: number;
 }
 
+export interface SessionPagination {
+  totalMessages: number;
+  startIndex: number;
+  endIndex: number;
+  hasMoreBefore: boolean;
+}
+
+export type SessionSearchRole = 'all' | 'user' | 'assistant';
+
+export interface SessionSearchResultItem {
+  id: string;
+  elementId?: string;
+  kind?: 'message' | 'trace_group';
+  messageIndex?: number;
+  streamIndex?: number;
+  role: 'user' | 'assistant';
+  timestamp: string | null;
+  matchedIn: 'text' | 'thinking' | 'tool';
+  snippet: string;
+  matchStart: number;
+  matchLength: number;
+}
+
+export interface SessionSearchResponse {
+  query: string;
+  role: SessionSearchRole;
+  includeThinking: boolean;
+  total: number;
+  offset: number;
+  limit: number;
+  hasMore: boolean;
+  items: SessionSearchResultItem[];
+}
+
 export interface SessionDetail extends SessionSummary {
   billing: BillingInfo;
   liveActivity?: LiveActivity | null;
   githubRepo?: string | null;
   mentionedPrs?: MentionedPr[];
   resources?: SessionResources;
+  pagination?: SessionPagination;
   draft: string;
   draftQuoteId: string | null;
   pinnedMessageIds: string[];
