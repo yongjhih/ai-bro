@@ -46,6 +46,7 @@ export interface PendingPrompt {
 export interface HibernatedInfo {
   at: string;
   cwd?: string;
+  resumeCommand?: string | null;
   closedTerminal?: boolean;
   itermTabId?: string | null;
   itermWindowId?: string | null;
@@ -62,6 +63,7 @@ export interface HibernationHistoryEntry {
   runtimeKind: string;
   closedTerminal: boolean;
   previousAttention: AttentionState;
+  resumeCommand?: string | null;
   hibernatedAt: string;
   wokenAt: string | null;
   wokeIn: string | null;
@@ -269,6 +271,7 @@ export interface WorkspaceTree {
     pinned: number;
     snoozed: number;
     hibernated: number;
+    idleTerminals?: number;
     todosOpen: number;
   };
   progress: {

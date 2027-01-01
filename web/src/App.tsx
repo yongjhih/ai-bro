@@ -168,6 +168,7 @@ export default function App() {
         const sid = (payload as { sessionId?: string }).sessionId;
         if (sid && sid === activeSessionIdRef.current) {
           refreshSession(sid);
+          refreshTree();
         }
         return;
       }
@@ -220,8 +221,21 @@ export default function App() {
   const handleSelectSession = (id: string, messageId?: string) => {
     setHighlightMessageId(messageId || null);
     navigate(`/s/${encodeURIComponent(id)}`, 'chat', id);
-    // Mark as read on explicit open (without altering attention state!)
-    api.patchSession(id, { unread: false }).then(() => refreshTree()).catch(() => {});
+    // Mark as read on explicit user click (without altering attention state!)
+    api
+      .patchSession(id, { unread: false })
+      .then(() => {
+        refreshTree();
+        if (activeSessionIdRef.current === id) refreshSession(id);
+      })
+      .catch(() => {});
+  };
+
+  const handleHibernateIdleAll = async () => {
+    const res = await api.hibernateIdle({ closeTerminal: true });
+    await refreshTree();
+    if (activeSessionIdRef.current) await refreshSession(activeSessionIdRef.current);
+    return res;
   };
 
   const handleSelectView = (nextView: AppView) => {
@@ -333,6 +347,7 @@ export default function App() {
           onAddTodo={handleAddTodo}
           onToggleTodo={handleToggleTodo}
           onDeleteTodo={handleDeleteTodo}
+          onHibernateIdleAll={handleHibernateIdleAll}
         />
 
         {sidebarOpen && (

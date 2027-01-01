@@ -281,6 +281,11 @@ export class SessionIndex extends EventEmitter {
     };
   }
 
+  getSessionSummary(sessionId) {
+    const cached = this.summaries.get(sessionId);
+    return cached ? this._composeSession(cached.data) : null;
+  }
+
   listSessions(filters = {}) {
     const items = [];
     for (const cached of this.summaries.values()) {
@@ -390,6 +395,9 @@ export class SessionIndex extends EventEmitter {
         pinned: topLevelSessions.filter((s) => s.pinned).length,
         snoozed: topLevelSessions.filter((s) => s.snoozed).length,
         hibernated: topLevelSessions.filter((s) => Boolean(s.hibernated)).length,
+        idleTerminals: sessions.filter(
+          (s) => s.attention === 'idle' && s.runtimeKind !== 'ended' && !s.hibernated,
+        ).length,
         todosOpen: todos.filter((t) => !t.done).length,
       },
       progress: { ...this.progress },

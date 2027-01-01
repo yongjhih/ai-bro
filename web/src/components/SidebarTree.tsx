@@ -49,6 +49,10 @@ interface SidebarTreeProps {
   onAddTodo: (payload: { title: string; projectId?: string | null; linkUrl?: string }) => Promise<void>;
   onToggleTodo: (todo: WorkspaceTodo) => Promise<void>;
   onDeleteTodo: (id: string) => Promise<void>;
+  onHibernateIdleAll?: () => Promise<{
+    hibernated: Array<{ sessionId: string; title: string }>;
+    skipped: Array<{ sessionId: string; reason: string }>;
+  }>;
 }
 
 function matchesFilter(s: SessionSummary, filter: SidebarFilter): boolean {
@@ -77,10 +81,13 @@ export function SidebarTree({
   onAddTodo,
   onToggleTodo,
   onDeleteTodo,
+  onHibernateIdleAll,
 }: SidebarTreeProps) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
   const [filter, setFilter] = useState<SidebarFilter>('all');
+  const [hibernatingIdle, setHibernatingIdle] = useState(false);
+  const [hibernateNotice, setHibernateNotice] = useState<number | null>(null);
   const [groupMode, setGroupMode] = useState<'recent' | 'projects'>(() => {
     const saved = window.localStorage.getItem('ai-bro:sidebar-group-mode');
     return saved === 'projects' ? 'projects' : 'recent';
@@ -332,6 +339,53 @@ export function SidebarTree({
             <span>{t.navHibernation}</span>
           </button>
         </div>
+
+        {/* One-click hibernate all idle session terminals (with instant recall link) */}
+        {((tree?.counts.idleTerminals || 0) > 0 || hibernateNotice !== null) && (
+          <div className="flex flex-col gap-1.5 px-2.5 pb-2">
+            {(tree?.counts.idleTerminals || 0) > 0 && onHibernateIdleAll && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={hibernatingIdle}
+                onClick={async () => {
+                  setHibernatingIdle(true);
+                  setHibernateNotice(null);
+                  try {
+                    const res = await onHibernateIdleAll();
+                    setHibernateNotice(res.hibernated.length);
+                  } finally {
+                    setHibernatingIdle(false);
+                  }
+                }}
+                className="h-7 w-full justify-center gap-1.5 border-[var(--status-hibernated)]/40 bg-background/90 text-[11px] text-[var(--status-hibernated)] hover:bg-sidebar-accent"
+              >
+                <Moon className="size-3 shrink-0" />
+                <span className="truncate tabular-nums">
+                  {hibernatingIdle
+                    ? t.hibernating
+                    : t.hibernateIdleShort(tree?.counts.idleTerminals || 0)}
+                </span>
+              </Button>
+            )}
+            {hibernateNotice !== null && (
+              <div className="flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1 text-[11px] text-muted-foreground">
+                <span className="truncate">{t.hibernatedSuccessToast(hibernateNotice)}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHibernateNotice(null);
+                    onSelectView('hibernation');
+                  }}
+                  className="shrink-0 font-medium text-primary hover:underline"
+                >
+                  {t.viewHibernationLog}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <Separator />
 

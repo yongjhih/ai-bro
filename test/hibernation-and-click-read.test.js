@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../src/server/http.js';
+import { resolveConfig } from '../src/config.js';
+import { hibernateClaudeSession, wakeClaudeSession } from '../src/adapters/claude-code/delivery.js';
+import { StateStore } from '../src/state/store.js';
+
+test('Opening a session via API never auto-reads, and new replies re-mark it unread until clicked', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr16-read-'));
+  const claudeDir = path.join(root, 'claude');
+  const dataDir = path.join(root, 'data');
+  const projDir = path.join(claudeDir, 'projects', '-Users-dev-readtest');
+  fs.mkdirSync(projDir, { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'sessions'), { recursive: true });
+
+  const sid = '66666666-6666-6666-6666-666666666666';
+  const jsonlPath = path.join(projDir, `${sid}.jsonl`);
+  const t1 = '2026-01-01T10:00:00.000Z';
+  const t2 = '2026-01-01T10:01:00.000Z';
+  fs.writeFileSync(
+    jsonlPath,
+    [
+      JSON.stringify({
+        type: 'user',
+        uuid: 'u1',
+        sessionId: sid,
+        cwd: '/Users/dev/readtest',
+        timestamp: t1,
+        message: { role: 'user', content: 'Run tests' },
+      }),
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a1',
+        parentUuid: 'u1',
+        sessionId: sid,
+        cwd: '/Users/dev/readtest',
+        timestamp: t2,
+        isApiErrorMessage: true,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Failed on step 1' }] },
+      }),
+    ].join('\n') + '\n',
+  );
+
+  const app = await createApp({
+    dataDir,
+    claudeDir,
+    port: 0,
+    pollIntervalMs: 0,
+    adapters: ['claude-code'],
+  });
+  const { host, port } = await app.listen();
+  const base = `http://${host}:${port}`;
+
+  try {
+    // 1. Merely viewing/opening the session via GET MUST NOT mark it read
+    const initialDetail = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(initialDetail.unread, true);
+
+    const secondGet = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(secondGet.unread, true);
+
+    // 2. Explicit click marks it read (clears unreadOverride and records lastReadAt)
+    const patchRes = await fetch(`${base}/api/sessions/${sid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unread: false }),
+    });
+    assert.equal(patchRes.status, 200);
+
+    const afterClick = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterClick.unread, false);
+
+    // 3. A newer AI reply arrives while the session is still open -> MUST flip back to unread!
+    const t3 = new Date(Date.now() + 60_000).toISOString();
+    fs.appendFileSync(
+      jsonlPath,
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a2',
+        parentUuid: 'a1',
+        sessionId: sid,
+        cwd: '/Users/dev/readtest',
+        timestamp: t3,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Fixed and all green!' }] },
+      }) + '\n',
+    );
+    await app.index.scan({ progressive: false });
+
+    const afterNewMsg = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterNewMsg.unread, true);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Hibernate saves resumeCommand for guaranteed recovery and wake restores cleanly', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr16-hib-'));
+  const dataDir = path.join(root, 'data');
+  const store = new StateStore(resolveConfig({ dataDir }));
+
+  let screenCall = 0;
+  let closedId = null;
+  const session = {
+    id: '77777777-7777-7777-7777-777777777777',
+    title: 'Idle terminal session',
+    projectName: 'demo-proj',
+    projectPath: '/tmp/demo-proj',
+    adapterId: 'claude-code',
+    attention: 'idle',
+    runtimeKind: 'iterm',
+    runtime: {
+      pid: 99999,
+      tty: '/dev/ttys099',
+      iterm: { windowId: 'win-42', tabIndex: 2, itermSessionId: 'iterm-sess-42' },
+    },
+  };
+
+  try {
+    const hibRes = await hibernateClaudeSession({
+      session,
+      store,
+      closeTerminal: true,
+      exitPollDelayMs: 5,
+      readScreen: async () => {
+        screenCall += 1;
+        return screenCall === 1 ? 'Claude Code v1\n> ' : 'user@mac demo-proj % ';
+      },
+      writeText: async () => true,
+      closeIterm: async (id) => {
+        closedId = id;
+        return true;
+      },
+    });
+
+    assert.equal(hibRes.ok, true);
+    assert.equal(closedId, 'iterm-sess-42');
+    assert.equal(hibRes.data.hibernated.closedTerminal, true);
+    assert.match(hibRes.data.hibernated.resumeCommand, /claude --resume '77777777-7777-7777-7777-777777777777'/);
+    assert.equal(hibRes.data.historyEntry.resumeCommand, hibRes.data.hibernated.resumeCommand);
+
+    const wakeRes = await wakeClaudeSession({
+      session: { ...session, hibernated: hibRes.data.hibernated },
+      store,
+      runner: async () => ({ stdout: 'ORIGINAL_WINDOW\n' }),
+    });
+    assert.equal(wakeRes.ok, true);
+    assert.equal(wakeRes.data.resumeCommand, hibRes.data.hibernated.resumeCommand);
+    const history = store.listHibernationHistory();
+    assert.ok(history[0].wokenAt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

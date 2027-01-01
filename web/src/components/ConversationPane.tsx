@@ -17,6 +17,7 @@ import {
   Pencil,
   Pin,
   Quote,
+  RotateCcw,
   Send,
   Shield,
   SlidersHorizontal,
@@ -199,6 +200,20 @@ export function ConversationPane({
   const draftTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
+  const markReadPendingRef = useRef(false);
+
+  useEffect(() => {
+    markReadPendingRef.current = false;
+  }, [session?.id, session?.unread]);
+
+  // Webapp open conversations ONLY become read on an explicit user click inside the pane!
+  const handleExplicitReadClick = () => {
+    if (!session || !session.unread || markReadPendingRef.current) return;
+    markReadPendingRef.current = true;
+    onPatchSession(session.id, { unread: false }).catch(() => {
+      markReadPendingRef.current = false;
+    });
+  };
 
   useEffect(() => {
     window.localStorage.setItem('ai-bro:inspector-width', String(inspectorWidth));
@@ -231,11 +246,11 @@ export function ConversationPane({
     if (highlightMessageId) {
       const el = document.getElementById(`msg-${highlightMessageId}`);
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         return;
       }
     }
-    endRef.current?.scrollIntoView({ behavior: 'auto' });
+    endRef.current?.scrollIntoView?.({ behavior: 'auto' });
   }, [session?.id, session?.messages.length, session?.queue.length, session?.attention, session?.liveActivity?.kind, highlightMessageId]);
 
   const quotedMessage = useMemo(() => {
@@ -513,6 +528,30 @@ export function ConversationPane({
               </Button>
             )}
 
+            {/* One-click Hibernate terminal OR Wake & Restore right in the header */}
+            {session.hibernated ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1 border-[var(--status-hibernated)]/40 px-2 text-xs text-[var(--status-hibernated)]"
+                onClick={() => triggerControl({ type: 'wake' })}
+              >
+                <RotateCcw className="size-3.5" />
+                <span>{t.recallSession}</span>
+              </Button>
+            ) : session.runtimeKind !== 'ended' && session.attention !== 'running' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex"
+                onClick={() => triggerControl({ type: 'hibernate' })}
+                title={t.hibernateTerminal}
+              >
+                <Moon className="size-3.5" />
+                <span>{t.hibernateTerminal}</span>
+              </Button>
+            ) : null}
+
             {/* Session actions menu: model, permission mode, snooze, hibernate/wake, interrupt */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -613,8 +652,10 @@ export function ConversationPane({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
-          {/* Conversation Column (with full-pane drag-and-drop file upload) */}
+          {/* Conversation Column (click-to-read + full-pane drag-and-drop file upload) */}
           <div
+            data-testid="conversation-body"
+            onMouseDown={handleExplicitReadClick}
             className="relative flex min-w-0 flex-1 flex-col"
             onDragEnter={(e) => {
               if (!e.dataTransfer?.types?.includes('Files')) return;
@@ -653,6 +694,18 @@ export function ConversationPane({
                 <p className="text-xs text-muted-foreground">{t.dropFilesSub}</p>
               </div>
             )}
+            {session.unread && (
+              <button
+                type="button"
+                data-testid="unread-click-banner"
+                onClick={handleExplicitReadClick}
+                className="flex items-center justify-center gap-2 border-b bg-primary/8 px-4 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/14"
+              >
+                <span className="size-2 rounded-full bg-primary" aria-hidden="true" />
+                <span>{t.clickToMarkReadHint}</span>
+              </button>
+            )}
+
             {/* Message Stream — full-width Messenger lane (AI hugs left edge, user hugs right edge) */}
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <div className="flex w-full flex-col gap-3">
