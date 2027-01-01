@@ -563,10 +563,58 @@ export async function createApp(overrides = {}) {
         return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
       }
 
-      const queueDelMatch = pathname.match(/^\/api\/queue\/([^/]+)$/);
-      if (queueDelMatch && req.method === 'DELETE') {
-        const ok = store.removeQueueItem(decodeURIComponent(queueDelMatch[1]));
-        return sendJson(res, ok ? 200 : 404, { ok }, corsHeaders);
+      const sessionQueueMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/queue$/);
+      if (sessionQueueMatch && req.method === 'DELETE') {
+        const sessionId = decodeURIComponent(sessionQueueMatch[1]);
+        const deliveryFilter = reqUrl.searchParams.get('delivery') || null;
+        const items = store.listQueue(sessionId);
+        let removed = 0;
+        for (const item of items) {
+          if (deliveryFilter && item.delivery !== deliveryFilter) continue;
+          if (item.delivery === 'queued' || item.delivery === 'failed') {
+            if (store.removeQueueItem(item.id)) removed += 1;
+          }
+        }
+        return sendJson(res, 200, { ok: true, removed }, corsHeaders);
+      }
+
+      const queueMatch = pathname.match(/^\/api\/queue\/([^/]+)$/);
+      if (queueMatch) {
+        const queueId = decodeURIComponent(queueMatch[1]);
+        if (req.method === 'PATCH') {
+          const existing = store.listQueue().find((q) => q.id === queueId);
+          if (!existing) return sendJson(res, 404, { error: 'Queue item not found' }, corsHeaders);
+          if (existing.delivery !== 'queued' && existing.delivery !== 'failed') {
+            return sendJson(
+              res,
+              409,
+              { error: `Cannot edit queue item in "${existing.delivery}" state` },
+              corsHeaders,
+            );
+          }
+          const body = await readJsonBody(req);
+          const patch = {};
+          if ('text' in body) {
+            const nextText = String(body.text ?? '').trim();
+            if (!nextText) {
+              return sendJson(res, 400, { error: 'Queue message text cannot be empty' }, corsHeaders);
+            }
+            patch.text = nextText;
+          }
+          if (body.retry === true) {
+            patch.delivery = 'queued';
+            patch.error = null;
+          }
+          const item = store.updateQueueItem(queueId, patch);
+          if (body.retry === true) {
+            deliveryQueue.drainAll().catch(() => {});
+          }
+          return sendJson(res, 200, { ok: true, item }, corsHeaders);
+        }
+        if (req.method === 'DELETE') {
+          const ok = store.removeQueueItem(queueId);
+          return sendJson(res, ok ? 200 : 404, { ok }, corsHeaders);
+        }
       }
 
       if (pathname === '/api/search' && req.method === 'GET') {

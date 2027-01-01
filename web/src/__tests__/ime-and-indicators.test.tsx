@@ -340,4 +340,124 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(screen.getByText('json'));
     expect(onReplace).toHaveBeenCalledWith('Check this:\n```json\nconst answer: number = 42;\n');
   });
+
+  it('allows inline editing queued messages (preserving attachments), cancelling queued, and dismissing failed messages', async () => {
+    const onPatchQueue = vi.fn(async () => {});
+    const onDeleteQueue = vi.fn(async () => {});
+    const onClearFailed = vi.fn(async () => {});
+
+    const sessionWithQueue: SessionDetail = {
+      id: 'sess-q',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Queue test',
+      defaultTitle: 'Queue test',
+      isRenamed: false,
+      lastPreview: 'Hi',
+      startedAt: '2027-01-01T10:00:00Z',
+      lastActivityAt: '2027-01-01T10:01:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 1,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      messages: [],
+      timeline: [],
+      queue: [
+        {
+          id: 'q-edit',
+          sessionId: 'sess-q',
+          text: 'Original queued\n[Attachment: /Users/dev/.ai-bro/uploads/4d6d3c0c-1fe-pic.png]',
+          quoteId: null,
+          kind: 'reply',
+          payload: null,
+          delivery: 'queued',
+          error: null,
+          createdAt: '2027-01-01T10:02:00Z',
+          updatedAt: '2027-01-01T10:02:00Z',
+        },
+        {
+          id: 'q-fail-1',
+          sessionId: 'sess-q',
+          text: 'Failed 1',
+          quoteId: null,
+          kind: 'reply',
+          payload: null,
+          delivery: 'failed',
+          error: 'Adapter error',
+          createdAt: '2027-01-01T10:03:00Z',
+          updatedAt: '2027-01-01T10:03:00Z',
+        },
+        {
+          id: 'q-fail-2',
+          sessionId: 'sess-q',
+          text: 'Failed 2',
+          quoteId: null,
+          kind: 'reply',
+          payload: null,
+          delivery: 'failed',
+          error: 'Adapter error',
+          createdAt: '2027-01-01T10:04:00Z',
+          updatedAt: '2027-01-01T10:04:00Z',
+        },
+      ],
+    };
+
+    render(
+      <ConversationPane
+        session={sessionWithQueue}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+        onPatchQueueItem={onPatchQueue}
+        onDeleteQueueItem={onDeleteQueue}
+        onClearFailedQueue={onClearFailed}
+      />,
+    );
+
+    // Edit queued message and verify attachment line is preserved on save
+    fireEvent.click(screen.getByTestId('queue-edit-q-edit'));
+    const editBox = screen.getByDisplayValue('Original queued');
+    fireEvent.change(editBox, { target: { value: 'Updated queued' } });
+    fireEvent.click(screen.getByText('儲存'));
+    await waitFor(() => {
+      expect(onPatchQueue).toHaveBeenCalledWith('sess-q', 'q-edit', {
+        text: 'Updated queued\n[Attachment: /Users/dev/.ai-bro/uploads/4d6d3c0c-1fe-pic.png]',
+      });
+    });
+
+    // Dismiss a failed message
+    fireEvent.click(screen.getByTestId('queue-delete-q-fail-1'));
+    expect(onDeleteQueue).toHaveBeenCalledWith('sess-q', 'q-fail-1');
+
+    // Clear all failed messages pill
+    fireEvent.click(screen.getByTestId('clear-all-failed-btn'));
+    expect(onClearFailed).toHaveBeenCalledWith('sess-q');
+  });
 });

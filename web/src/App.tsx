@@ -269,6 +269,25 @@ export default function App() {
     await Promise.all([refreshTree(), refreshSession(id)]);
   };
 
+  const handlePatchQueueItem = async (
+    sessionId: string,
+    queueId: string,
+    patch: { text?: string; retry?: boolean },
+  ) => {
+    await api.patchQueueItem(queueId, patch);
+    await Promise.all([refreshTree(), refreshSession(sessionId)]);
+  };
+
+  const handleDeleteQueueItem = async (sessionId: string, queueId: string) => {
+    await api.deleteQueueItem(queueId);
+    await Promise.all([refreshTree(), refreshSession(sessionId)]);
+  };
+
+  const handleClearFailedQueue = async (sessionId: string) => {
+    await api.clearFailedQueue(sessionId);
+    await Promise.all([refreshTree(), refreshSession(sessionId)]);
+  };
+
   const handleAddTodo = async (payload: { title: string; projectId?: string | null; linkUrl?: string }) => {
     const links: Array<{ type: 'jira' | 'github' | 'url'; key?: string; url: string }> = [];
     if (payload.linkUrl) {
@@ -376,6 +395,9 @@ export default function App() {
             onPatchSession={handlePatchSession}
             onSendMessage={handleSendMessage}
             onControlSession={handleControlSession}
+            onPatchQueueItem={handlePatchQueueItem}
+            onDeleteQueueItem={handleDeleteQueueItem}
+            onClearFailedQueue={handleClearFailedQueue}
           />
         )}
 
