@@ -11,6 +11,7 @@ import { ConversationPane } from '@/components/ConversationPane';
 import { SidebarTree } from '@/components/SidebarTree';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
 import { InlineCodeComposer } from '@/components/InlineCodeComposer';
+import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from '@/components/UsageCharts';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
   extractComposerCodeBlocks,
@@ -680,5 +681,43 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     // Clicking the expanded subagent selects the subagent session
     fireEvent.click(screen.getByText('Subagent task'));
     expect(onSelect).toHaveBeenCalledWith('sub-1');
+  });
+
+  it('renders interactive UsageCharts (DailyUsageChart, TokenMixBar, ModelDonutChart, ProjectBarChart)', () => {
+    render(
+      <div>
+        <DailyUsageChart
+          locale="zh-TW"
+          byDay={[
+            { day: '2027-01-01', sessions: 2, inputTokens: 10000, outputTokens: 2000, cacheReadTokens: 8000, totalTokens: 20000, costUSD: 0.12 },
+            { day: '2027-01-02', sessions: 3, inputTokens: 25000, outputTokens: 5000, cacheReadTokens: 15000, totalTokens: 45000, costUSD: 0.31 },
+          ]}
+        />
+        <TokenMixBar inputTokens={35000} outputTokens={7000} cacheReadTokens={23000} locale="zh-TW" />
+        <ModelDonutChart
+          locale="zh-TW"
+          byModel={[
+            { model: 'claude-sonnet-4-5', totalTokens: 45000, costUSD: 0.25 },
+            { model: 'claude-opus-4-5', totalTokens: 20000, costUSD: 0.18 },
+          ]}
+        />
+        <ProjectBarChart
+          locale="zh-TW"
+          byProject={[
+            { projectId: 'p1', projectName: 'payments-api', sessions: 3, totalTokens: 45000, costUSD: 0.28 },
+            { projectId: 'p2', projectName: 'design-system', sessions: 2, totalTokens: 20000, costUSD: 0.15 },
+          ]}
+        />
+      </div>,
+    );
+
+    expect(screen.getByTestId('daily-usage-chart')).toBeTruthy();
+    expect(screen.getByTestId('token-mix-bar')).toBeTruthy();
+    expect(screen.getByTestId('model-donut-chart')).toBeTruthy();
+    expect(screen.getByTestId('project-bar-chart')).toBeTruthy();
+
+    // Toggle metric to Cost ($)
+    fireEvent.click(screen.getByTestId('usage-metric-cost'));
+    expect(screen.getByText('$0.3100')).toBeTruthy();
   });
 });

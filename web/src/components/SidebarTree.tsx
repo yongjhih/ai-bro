@@ -4,7 +4,6 @@ import {
   Bot,
   ChevronDown,
   ChevronRight,
-  Clock,
   CornerDownRight,
   ExternalLink,
   FolderGit2,
@@ -171,7 +170,6 @@ export function SidebarTree({
   const navItems: Array<{ view: AppView; label: string; Icon: typeof MessageSquare }> = [
     { view: 'chat', label: t.navChats, Icon: MessageSquare },
     { view: 'search', label: t.navSearch, Icon: Search },
-    { view: 'timeline', label: t.navTimeline, Icon: Clock },
     { view: 'usage', label: t.navUsage, Icon: BarChart3 },
     { view: 'ai-chat', label: t.navAiChat, Icon: Bot },
   ];
@@ -238,7 +236,7 @@ export function SidebarTree({
         </div>
 
         {/* Navigation strip */}
-        <div className="grid grid-cols-5 gap-1 px-2.5 pb-2">
+        <div className="grid grid-cols-4 gap-1 px-2.5 pb-2">
           {navItems.map(({ view, label, Icon }) => {
             const active = activeView === view;
             return (

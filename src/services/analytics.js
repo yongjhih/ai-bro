@@ -125,8 +125,21 @@ export async function getUsageAnalytics({ index, registry, sessionId = null }) {
     byModelMap.set(modelKey, mod);
 
     const day = (s.lastActivityAt || new Date().toISOString()).slice(0, 10);
-    const d = byDayMap.get(day) || { day, sessions: 0, totalTokens: 0, costUSD: 0 };
+    const d = byDayMap.get(day) || {
+      day,
+      sessions: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      totalTokens: 0,
+      costUSD: 0,
+    };
     d.sessions += 1;
+    d.inputTokens += input;
+    d.outputTokens += output;
+    d.cacheReadTokens += cacheRead;
+    d.cacheCreationTokens += cacheCreation;
     d.totalTokens += total;
     d.costUSD += costUSD;
     byDayMap.set(day, d);
@@ -137,8 +150,12 @@ export async function getUsageAnalytics({ index, registry, sessionId = null }) {
     sessionId: null,
     billing,
     totals,
-    byProject: [...byProjectMap.values()].sort((a, b) => b.costUSD - a.costUSD),
-    byModel: [...byModelMap.values()].sort((a, b) => b.costUSD - a.costUSD),
+    byProject: [...byProjectMap.values()].sort(
+      (a, b) => b.costUSD - a.costUSD || b.totalTokens - a.totalTokens,
+    ),
+    byModel: [...byModelMap.values()].sort(
+      (a, b) => b.costUSD - a.costUSD || b.totalTokens - a.totalTokens,
+    ),
     byDay: [...byDayMap.values()].sort((a, b) => a.day.localeCompare(b.day)),
   };
 }

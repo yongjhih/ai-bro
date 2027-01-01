@@ -53,6 +53,7 @@ import { RejsonViewer } from './RejsonViewer';
 import { MentionedPrsPopover } from './MentionedPrsPopover';
 import { LiveActivityFeed } from './LiveActivityFeed';
 import { InlineCodeComposer } from './InlineCodeComposer';
+import { TokenMixBar } from './UsageCharts';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
@@ -692,13 +693,13 @@ export function ConversationPane({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Right inspector toggle (Timeline / Usage / Pinned) */}
+            {/* Right inspector toggle (Usage / Pinned) */}
             <Button
               variant={inspectorOpen ? 'secondary' : 'ghost'}
               size="icon"
               className="size-8"
               onClick={() => setInspectorOpen((v) => !v)}
-              title={`${t.sessionTimeline} / ${t.sessionUsage}`}
+              title={`${t.sessionUsage} / ${t.pinnedMessages}`}
               aria-label="Toggle session details"
             >
               <BarChart3 className="size-4" />
@@ -1381,12 +1382,9 @@ export function ConversationPane({
                 style={{ width: `${inspectorWidth}px` }}
                 className="hidden shrink-0 border-l bg-muted/20 lg:flex lg:flex-col"
               >
-              <Tabs defaultValue="timeline" className="flex h-full flex-col">
+              <Tabs defaultValue="usage" className="flex h-full flex-col">
                 <div className="border-b px-3 py-2">
-                  <TabsList className="grid w-full grid-cols-3">
-                    <TabsTrigger value="timeline" className="text-xs">
-                      {t.navTimeline}
-                    </TabsTrigger>
+                  <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="usage" className="text-xs">
                       {t.navUsage}
                     </TabsTrigger>
@@ -1395,20 +1393,6 @@ export function ConversationPane({
                     </TabsTrigger>
                   </TabsList>
                 </div>
-
-                <TabsContent value="timeline" className="mt-0 flex-1 overflow-y-auto p-3">
-                  <div className="flex flex-col gap-2">
-                    {session.timeline.slice(-50).reverse().map((ev) => (
-                      <div key={ev.id} className="flex flex-col gap-0.5 rounded-md border bg-card p-2 text-xs">
-                        <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground tabular-nums">
-                          <span className="font-mono">{ev.type}</span>
-                          <span>{formatRelativeTime(ev.timestamp, locale)}</span>
-                        </div>
-                        <div className="truncate text-foreground">{ev.summary}</div>
-                      </div>
-                    ))}
-                  </div>
-                </TabsContent>
 
                 <TabsContent value="usage" className="mt-0 flex-1 overflow-y-auto p-3">
                   <div className="flex flex-col gap-3 text-xs tabular-nums">
@@ -1453,6 +1437,19 @@ export function ConversationPane({
                           {session.usage.outputTokens.toLocaleString()}
                         </div>
                       </div>
+                    </div>
+
+                    <div className="rounded-md border bg-card p-2.5">
+                      <div className="mb-1.5 text-[10px] font-medium text-muted-foreground">
+                        {t.usageTokenMix}
+                      </div>
+                      <TokenMixBar
+                        inputTokens={session.usage.inputTokens}
+                        outputTokens={session.usage.outputTokens}
+                        cacheReadTokens={session.usage.cacheReadTokens}
+                        locale={locale}
+                        compact
+                      />
                     </div>
 
                     {session.usage.byModel && session.usage.byModel.length > 0 && (
