@@ -223,8 +223,10 @@ export async function scanClaudeSessionSummary(descriptor) {
   }
 
   const headLines = headText.split('\n');
-  const tailLines = headText === tailText ? [] : tailText.split('\n');
+  const isTruncated = headText !== tailText;
+  const tailLines = isTruncated ? tailText.split('\n') : [];
   const combined = [...headLines, ...tailLines];
+  const tailStartIndex = isTruncated ? headLines.length : 0;
 
   let cwd = null;
   let gitBranch = null;
@@ -271,9 +273,11 @@ export async function scanClaudeSessionSummary(descriptor) {
       lastUserMessage = msg;
       lastMeaningfulEvent = msg;
     } else if (msg.role === 'tool') {
-      for (const b of msg.blocks) {
-        if (b.type === 'tool_result' && b.toolUseId) {
-          unresolvedToolUses.delete(b.toolUseId);
+      if (i >= tailStartIndex) {
+        for (const b of msg.blocks) {
+          if (b.type === 'tool_result' && b.toolUseId) {
+            unresolvedToolUses.delete(b.toolUseId);
+          }
         }
       }
       lastMeaningfulEvent = msg;
@@ -286,9 +290,13 @@ export async function scanClaudeSessionSummary(descriptor) {
         approxUsage.cacheCreationTokens += msg.usage.cacheCreationTokens;
         approxUsage.costUSD += msg.costUSD;
       }
-      for (const b of msg.blocks) {
-        if (b.type === 'tool_use' && b.id) {
-          unresolvedToolUses.set(b.id, b);
+      // Only track pending tool_use from the tail chunk when middle lines were skipped,
+      // preventing stale head tool_use calls from triggering false needs_approval.
+      if (i >= tailStartIndex) {
+        for (const b of msg.blocks) {
+          if (b.type === 'tool_use' && b.id) {
+            unresolvedToolUses.set(b.id, b);
+          }
         }
       }
       lastAssistantMessage = msg;

@@ -157,10 +157,11 @@ test('hibernate preserves orthogonal attention/unread and wake returns to origin
       runtime: { pid: 1234, tty: '/dev/ttys009', iterm: { itermSessionId: 'IT-99', windowId: '1', tabIndex: 2 } },
     };
 
+    let hibReadCount = 0;
     const hRes = await hibernateClaudeSession({
       session,
       store,
-      readScreen: async () => '❯ ',
+      readScreen: async () => (hibReadCount++ === 0 ? '❯ ' : 'user@mac ~/app %'),
       writeText: async (id, text) => {
         writes.push({ id, text });
         return true;
@@ -175,10 +176,11 @@ test('hibernate preserves orthogonal attention/unread and wake returns to origin
     assert.equal(meta.attentionOverride, 'needs_input');
     assert.equal(meta.hibernated.itermSessionId, 'IT-99');
 
+    let wakeReadCount = 0;
     const wRes = await wakeClaudeSession({
       session: { ...session, hibernated: meta.hibernated },
       store,
-      readScreen: async () => 'user@mac ~/app %',
+      readScreen: async () => (wakeReadCount++ === 0 ? 'user@mac ~/app %' : 'Claude Code\n❯ '),
       writeText: async (id, text) => {
         writes.push({ id, text });
         return true;

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>技術架構 — ai-bro</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-row">
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <nav class="nav-links">
+        <a href="./index.html">產品介紹</a>
+        <a href="./app/">開啟 /app</a>
+        <a href="./architecture.html" aria-current="page">技術架構</a>
+        <a href="./handbook.html">開發手冊</a>
+        <a href="./covpages/">測試覆蓋率</a>
+        <a href="./mcp.html">MCP Page</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <h1>技術架構</h1>
+    <p class="lead">
+      ai-bro 將「對話資料讀取」、「狀態分類」、「安全送訊」與「互動控制」清楚切分在可插拔的 Adapter 邊界內，
+      同時確保 Server 與 CLI 僅依賴 Node.js 內建模組（<code>node:*</code>）。
+    </p>
+
+    <section class="section">
+      <h2>1. 分層模組結構</h2>
+      <pre><code>bin/ai-bro.js                     # CLI 進入點（零外部依賴）
+src/
+├── adapters/
+│   ├── interface.js              # BaseAdapter 抽象契約（read / classify / deliver / control）
+│   ├── registry.js               # AdapterRegistry
+│   ├── claude-code/              # Claude Code 唯讀掃描、計費偵測、畫面驗證送訊與休眠喚醒
+│   ├── codex/                    # OpenAI Codex CLI 唯讀轉接器
+│   ├── agy/                      # Antigravity (agy) 唯讀轉接器
+│   └── opencode/                 # opencode 唯讀轉接器
+├── services/
+│   ├── session-index.js          # 最新優先漸進式索引（先載入最新 30 筆，其餘非同步補齊）
+│   ├── delivery-queue.js         # 持久化 FIFO 佇列（sending → queued → delivered → read_by_ai）
+│   ├── search.js                 # 單對話與全局搜尋
+│   ├── analytics.js              # 時間軸與 Token/花費統計
+│   └── integrations.js           # 選配 Jira / GitHub (gh) 整合（優雅降級）
+├── auth/passkey.js               # 跨站本機同意 + WebAuthn ES256 Passkey 驗證
+├── mcp/server.js                 # 雙模式零依賴 MCP（stdio / HTTP + Web 導航）
+├── state/store.js                # 原子寫入 ~/.ai-bro/state.json（永不寫入 ~/.claude）
+└── server/http.js                # HTTP REST + SSE + /mcp + 靜態 Web UI</code></pre>
+    </section>
+
+    <section class="section">
+      <h2>2. 終端畫面安全狀態機</h2>
+      <p>向 iTerm2 送出任何輸入前，<code>classifyTerminalScreen()</code> 會分析終端最後 14 行並判定六種狀態：</p>
+      <ul>
+        <li><code>prompt_ready</code>：允許送出回覆、<code>/model</code>、<code>/mode</code> 或 <code>/exit</code> 休眠。</li>
+        <li><code>busy</code>：自動轉為 <code>queued</code> 排隊，待對話閒置後依 FIFO 順序送出。</li>
+        <li><code>approval_menu</code>：僅允許使用者明確觸發的批准或拒絕。</li>
+        <li><code>choice_menu</code>：僅允許對應選項索引的選擇回覆。</li>
+        <li><code>shell_prompt</code> / <code>ambiguous</code>：<strong>立即中止並回報錯誤</strong>，絕不盲目打字。</li>
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2>3. 跨站授權與 Passkey 流程（GitHub Pages <code>/app</code>）</h2>
+      <ol>
+        <li>外部網域（如 <code>https://yongjhih.github.io</code>）呼叫 <code>POST /api/auth/origin-request</code> 取得 6 碼核對碼。</li>
+        <li>使用者於本機執行 <code>ai-bro auth approve https://yongjhih.github.io</code> 或從本機頁同意。</li>
+        <li>瀏覽器使用 WebAuthn 註冊/驗證 ES256（P-256）Passkey，Server 以 Node 內建 <code>node:crypto</code> 驗證簽章並簽發短效 HMAC token。</li>
+        <li>Token 僅存於分頁隔離的 <code>sessionStorage</code>，絕不寫入跨 GitHub Pages 共用的 <code>localStorage</code>。</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>

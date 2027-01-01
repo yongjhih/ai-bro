@@ -1,0 +1,65 @@
+{
+  "version": "1",
+  "name": "ai-bro",
+  "description": "Local-first messenger for concurrent AI coding sessions (Claude Code, Codex, Antigravity, opencode). Strictly read-only on transcript directories.",
+  "kind": "project",
+  "permissions": [
+    {
+      "id": "fs.project",
+      "kind": "fs",
+      "tier": "core",
+      "label": "Repository read/write",
+      "reason": "Develop server/CLI, build web UI, generate coverage and GitHub Pages artifacts.",
+      "access": "write",
+      "paths": ["$PROJECT"]
+    },
+    {
+      "id": "fs.aibro-state",
+      "kind": "fs",
+      "tier": "core",
+      "label": "ai-bro local state directory",
+      "reason": "Persist session metadata, drafts, persistent delivery queue, to-dos, and Passkey auth grants under ~/.ai-bro.",
+      "access": "write",
+      "paths": ["$HOME/.ai-bro"]
+    },
+    {
+      "id": "fs.transcripts-readonly",
+      "kind": "fs",
+      "tier": "core",
+      "label": "AI session transcripts (strictly read-only)",
+      "reason": "Read Claude Code, Codex, Antigravity, and opencode transcripts without ever modifying them.",
+      "access": "read",
+      "paths": [
+        "$HOME/.claude",
+        "$HOME/.codex",
+        "$HOME/.gemini/antigravity-cli/brain",
+        "$HOME/.local/share/opencode"
+      ]
+    },
+    {
+      "id": "toolchain.node",
+      "kind": "toolchain",
+      "tier": "core",
+      "label": "Node.js & Git toolchains",
+      "reason": "Run zero-dep Node server/CLI, tests, Vite web build, and gitleaks.",
+      "toolchains": ["node", "git", "homebrew"]
+    },
+    {
+      "id": "net.npm",
+      "kind": "network",
+      "tier": "optional",
+      "label": "npm registry (Web UI dev/build)",
+      "reason": "Install or update web/ UI build dependencies only (server/CLI have zero runtime deps).",
+      "hosts": ["registry.npmjs.org"]
+    },
+    {
+      "id": "net.github",
+      "kind": "network",
+      "tier": "optional",
+      "label": "GitHub API & Git",
+      "reason": "Optional gh issue/PR linking and PR workflows.",
+      "hosts": ["github.com", "api.github.com"]
+    }
+  ],
+  "passthroughCommands": ["claude", "codex", "gh", "gitleaks"]
+}

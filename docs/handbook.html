@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>開發手冊 — ai-bro</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-row">
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <nav class="nav-links">
+        <a href="./index.html">產品介紹</a>
+        <a href="./app/">開啟 /app</a>
+        <a href="./architecture.html">技術架構</a>
+        <a href="./handbook.html" aria-current="page">開發手冊</a>
+        <a href="./covpages/">測試覆蓋率</a>
+        <a href="./mcp.html">MCP Page</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <h1>開發手冊</h1>
+    <p class="lead">支援 macOS、Linux 與 Windows；提供 <code>.devcontainer</code>、<code>.devsandbox</code> 與容器建置。</p>
+
+    <section class="section">
+      <h2>本機開發</h2>
+      <pre><code># 安裝 pre-commit gitleaks hook
+npm run hooks:install
+
+# 執行零依賴 Server &amp; CLI 測試（含覆蓋率）
+npm run test:coverage
+
+# 開發 / 建置 shadcn/ui Web 前端
+npm --prefix web ci
+npm run web:dev
+npm run web:build
+npm run web:test</code></pre>
+    </section>
+
+    <section class="section">
+      <h2>沙盒與容器（.devcontainer / .devsandbox / Docker）</h2>
+      <ul>
+        <li><strong>.devcontainer</strong>：VS Code / Codespaces 直接開啟即可獲得 Node 22 + <code>gitleaks</code>，並以 <code>readonly</code> 掛載 <code>~/.claude</code>。</li>
+        <li><strong>.devsandbox</strong>：支援 Apple Silicon 原生權限沙盒，對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 強制唯讀，僅允許讀寫專案目錄與 <code>~/.ai-bro</code>。</li>
+        <li><strong>Docker</strong>：<code>docker build -t ai-bro . &amp;&amp; docker run -p 3847:3847 -v ~/.claude:/home/node/.claude:ro ai-bro</code>。</li>
+      </ul>
+    </section>
+
+    <section class="section">
+      <h2>真實 Session 驗收清單</h2>
+      <ol>
+        <li>分別對 iTerm2 分頁中、背景執行中、與已結束的三種對話從網頁回覆並確認實際收到。</li>
+        <li>觸發選擇題（<code>AskUserQuestion</code>），在網頁點選選項後確認 AI 繼續執行。</li>
+        <li>以中文輸入法（注音／倉頡／拼音）選字時按 <code>Esc</code> 與上下鍵，確認不誤觸任何快捷鍵。</li>
+        <li>輸入草稿與排隊訊息後重新整理並重啟 <code>ai-bro serve --restart</code>，確認草稿與排隊皆保留。</li>
+        <li>休眠多個閒置對話後再喚醒，確認回到原本的 iTerm2 分頁且未蓋掉原狀態／未讀標記。</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>

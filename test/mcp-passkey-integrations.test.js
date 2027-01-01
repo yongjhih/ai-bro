@@ -115,7 +115,9 @@ test('Cross-origin access enforces local approval + WebAuthn ES256 Passkey login
     const loginClientDataBuf = Buffer.from(
       JSON.stringify({ type: 'webauthn.get', challenge: loginOpts.challenge, origin: externalOrigin }),
     );
-    const authDataBuf = crypto.randomBytes(37);
+    const rpIdHash = crypto.createHash('sha256').update(new URL(externalOrigin).hostname).digest();
+    const flagsAndCounter = Buffer.from([0x01, 0x00, 0x00, 0x00, 0x01]);
+    const authDataBuf = Buffer.concat([rpIdHash, flagsAndCounter]);
     const clientHash = crypto.createHash('sha256').update(loginClientDataBuf).digest();
     const signature = crypto.sign('sha256', Buffer.concat([authDataBuf, clientHash]), privateKey);
 

@@ -100,6 +100,7 @@ export class AgyAdapter extends BaseAdapter {
 
       if (obj.source === 'USER_EXPLICIT' || obj.type === 'USER_INPUT') {
         const text = String(obj.content || '')
+          .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
           .replace(/<\/?USER_REQUEST>/gi, '')
           .trim();
         if (!text) continue;

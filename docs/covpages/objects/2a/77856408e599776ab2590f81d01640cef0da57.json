@@ -1,0 +1,914 @@
+{
+  "commit": {
+    "sha": "2a77856408e599776ab2590f81d01640cef0da57",
+    "shortSha": "2a77856",
+    "message": "feat(mcp,auth,win): dual-mode MCP, Passkey cross-origin auth, Jira/GitHub integrations, agent skill, and Windows support (#4)",
+    "author": "Yongjhih Chen",
+    "date": "2027-01-01T16:37:54.000Z",
+    "branch": "feat/pr5-pages-app-mcp-covpages-containers"
+  },
+  "summary": {
+    "lines": {
+      "total": 6157,
+      "covered": 4613,
+      "skipped": 1544,
+      "pct": 74.92
+    },
+    "functions": {
+      "total": 293,
+      "covered": 214,
+      "skipped": 79,
+      "pct": 73.04
+    },
+    "branches": {
+      "total": 1062,
+      "covered": 665,
+      "skipped": 397,
+      "pct": 62.62
+    }
+  },
+  "folderSummaries": {
+    "": {
+      "lines": {
+        "total": 6157,
+        "covered": 4613,
+        "skipped": 1544,
+        "pct": 74.92
+      },
+      "functions": {
+        "total": 293,
+        "covered": 214,
+        "skipped": 79,
+        "pct": 73.04
+      },
+      "branches": {
+        "total": 1062,
+        "covered": 665,
+        "skipped": 397,
+        "pct": 62.62
+      }
+    },
+    "bin": {
+      "lines": {
+        "total": 7,
+        "covered": 5,
+        "skipped": 2,
+        "pct": 71.43
+      },
+      "functions": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 2,
+        "covered": 1,
+        "skipped": 1,
+        "pct": 50
+      }
+    },
+    "src": {
+      "lines": {
+        "total": 5250,
+        "covered": 3712,
+        "skipped": 1538,
+        "pct": 70.7
+      },
+      "functions": {
+        "total": 241,
+        "covered": 169,
+        "skipped": 72,
+        "pct": 70.12
+      },
+      "branches": {
+        "total": 998,
+        "covered": 603,
+        "skipped": 395,
+        "pct": 60.42
+      }
+    },
+    "src/adapters": {
+      "lines": {
+        "total": 2328,
+        "covered": 1552,
+        "skipped": 776,
+        "pct": 66.67
+      },
+      "functions": {
+        "total": 91,
+        "covered": 63,
+        "skipped": 28,
+        "pct": 69.23
+      },
+      "branches": {
+        "total": 429,
+        "covered": 261,
+        "skipped": 168,
+        "pct": 60.84
+      }
+    },
+    "src/adapters/agy": {
+      "lines": {
+        "total": 246,
+        "covered": 192,
+        "skipped": 54,
+        "pct": 78.05
+      },
+      "functions": {
+        "total": 10,
+        "covered": 8,
+        "skipped": 2,
+        "pct": 80
+      },
+      "branches": {
+        "total": 58,
+        "covered": 41,
+        "skipped": 17,
+        "pct": 70.69
+      }
+    },
+    "src/adapters/claude-code": {
+      "lines": {
+        "total": 1576,
+        "covered": 1029,
+        "skipped": 547,
+        "pct": 65.29
+      },
+      "functions": {
+        "total": 46,
+        "covered": 34,
+        "skipped": 12,
+        "pct": 73.91
+      },
+      "branches": {
+        "total": 300,
+        "covered": 183,
+        "skipped": 117,
+        "pct": 61
+      }
+    },
+    "src/adapters/codex": {
+      "lines": {
+        "total": 280,
+        "covered": 202,
+        "skipped": 78,
+        "pct": 72.14
+      },
+      "functions": {
+        "total": 13,
+        "covered": 10,
+        "skipped": 3,
+        "pct": 76.92
+      },
+      "branches": {
+        "total": 52,
+        "covered": 22,
+        "skipped": 30,
+        "pct": 42.31
+      }
+    },
+    "src/adapters/opencode": {
+      "lines": {
+        "total": 103,
+        "covered": 32,
+        "skipped": 71,
+        "pct": 31.07
+      },
+      "functions": {
+        "total": 7,
+        "covered": 3,
+        "skipped": 4,
+        "pct": 42.86
+      },
+      "branches": {
+        "total": 6,
+        "covered": 4,
+        "skipped": 2,
+        "pct": 66.67
+      }
+    },
+    "src/auth": {
+      "lines": {
+        "total": 310,
+        "covered": 249,
+        "skipped": 61,
+        "pct": 80.32
+      },
+      "functions": {
+        "total": 20,
+        "covered": 18,
+        "skipped": 2,
+        "pct": 90
+      },
+      "branches": {
+        "total": 54,
+        "covered": 27,
+        "skipped": 27,
+        "pct": 50
+      }
+    },
+    "src/cli": {
+      "lines": {
+        "total": 544,
+        "covered": 304,
+        "skipped": 240,
+        "pct": 55.88
+      },
+      "functions": {
+        "total": 24,
+        "covered": 13,
+        "skipped": 11,
+        "pct": 54.17
+      },
+      "branches": {
+        "total": 96,
+        "covered": 65,
+        "skipped": 31,
+        "pct": 67.71
+      }
+    },
+    "src/mcp": {
+      "lines": {
+        "total": 298,
+        "covered": 228,
+        "skipped": 70,
+        "pct": 76.51
+      },
+      "functions": {
+        "total": 4,
+        "covered": 2,
+        "skipped": 2,
+        "pct": 50
+      },
+      "branches": {
+        "total": 26,
+        "covered": 8,
+        "skipped": 18,
+        "pct": 30.77
+      }
+    },
+    "src/server": {
+      "lines": {
+        "total": 491,
+        "covered": 347,
+        "skipped": 144,
+        "pct": 70.67
+      },
+      "functions": {
+        "total": 21,
+        "covered": 15,
+        "skipped": 6,
+        "pct": 71.43
+      },
+      "branches": {
+        "total": 131,
+        "covered": 89,
+        "skipped": 42,
+        "pct": 67.94
+      }
+    },
+    "src/services": {
+      "lines": {
+        "total": 927,
+        "covered": 739,
+        "skipped": 188,
+        "pct": 79.72
+      },
+      "functions": {
+        "total": 58,
+        "covered": 39,
+        "skipped": 19,
+        "pct": 67.24
+      },
+      "branches": {
+        "total": 175,
+        "covered": 93,
+        "skipped": 82,
+        "pct": 53.14
+      }
+    },
+    "src/state": {
+      "lines": {
+        "total": 290,
+        "covered": 231,
+        "skipped": 59,
+        "pct": 79.66
+      },
+      "functions": {
+        "total": 21,
+        "covered": 17,
+        "skipped": 4,
+        "pct": 80.95
+      },
+      "branches": {
+        "total": 77,
+        "covered": 52,
+        "skipped": 25,
+        "pct": 67.53
+      }
+    },
+    "test": {
+      "lines": {
+        "total": 900,
+        "covered": 896,
+        "skipped": 4,
+        "pct": 99.56
+      },
+      "functions": {
+        "total": 52,
+        "covered": 45,
+        "skipped": 7,
+        "pct": 86.54
+      },
+      "branches": {
+        "total": 62,
+        "covered": 61,
+        "skipped": 1,
+        "pct": 98.39
+      }
+    }
+  },
+  "fileSummaries": {
+    "bin/ai-bro.js": {
+      "lines": {
+        "total": 7,
+        "covered": 5,
+        "skipped": 2,
+        "pct": 71.43
+      },
+      "functions": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 2,
+        "covered": 1,
+        "skipped": 1,
+        "pct": 50
+      }
+    },
+    "src/adapters/agy/index.js": {
+      "lines": {
+        "total": 246,
+        "covered": 192,
+        "skipped": 54,
+        "pct": 78.05
+      },
+      "functions": {
+        "total": 10,
+        "covered": 8,
+        "skipped": 2,
+        "pct": 80
+      },
+      "branches": {
+        "total": 58,
+        "covered": 41,
+        "skipped": 17,
+        "pct": 70.69
+      }
+    },
+    "src/adapters/claude-code/billing.js": {
+      "lines": {
+        "total": 118,
+        "covered": 114,
+        "skipped": 4,
+        "pct": 96.61
+      },
+      "functions": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 29,
+        "covered": 20,
+        "skipped": 9,
+        "pct": 68.97
+      }
+    },
+    "src/adapters/claude-code/delivery.js": {
+      "lines": {
+        "total": 457,
+        "covered": 203,
+        "skipped": 254,
+        "pct": 44.42
+      },
+      "functions": {
+        "total": 18,
+        "covered": 9,
+        "skipped": 9,
+        "pct": 50
+      },
+      "branches": {
+        "total": 63,
+        "covered": 35,
+        "skipped": 28,
+        "pct": 55.56
+      }
+    },
+    "src/adapters/claude-code/index.js": {
+      "lines": {
+        "total": 305,
+        "covered": 138,
+        "skipped": 167,
+        "pct": 45.25
+      },
+      "functions": {
+        "total": 11,
+        "covered": 9,
+        "skipped": 2,
+        "pct": 81.82
+      },
+      "branches": {
+        "total": 32,
+        "covered": 17,
+        "skipped": 15,
+        "pct": 53.13
+      }
+    },
+    "src/adapters/claude-code/parser.js": {
+      "lines": {
+        "total": 526,
+        "covered": 485,
+        "skipped": 41,
+        "pct": 92.21
+      },
+      "functions": {
+        "total": 12,
+        "covered": 11,
+        "skipped": 1,
+        "pct": 91.67
+      },
+      "branches": {
+        "total": 161,
+        "covered": 104,
+        "skipped": 57,
+        "pct": 64.6
+      }
+    },
+    "src/adapters/claude-code/runtime.js": {
+      "lines": {
+        "total": 170,
+        "covered": 89,
+        "skipped": 81,
+        "pct": 52.35
+      },
+      "functions": {
+        "total": 2,
+        "covered": 2,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 15,
+        "covered": 7,
+        "skipped": 8,
+        "pct": 46.67
+      }
+    },
+    "src/adapters/codex/index.js": {
+      "lines": {
+        "total": 280,
+        "covered": 202,
+        "skipped": 78,
+        "pct": 72.14
+      },
+      "functions": {
+        "total": 13,
+        "covered": 10,
+        "skipped": 3,
+        "pct": 76.92
+      },
+      "branches": {
+        "total": 52,
+        "covered": 22,
+        "skipped": 30,
+        "pct": 42.31
+      }
+    },
+    "src/adapters/default-registry.js": {
+      "lines": {
+        "total": 24,
+        "covered": 24,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 1,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 2,
+        "covered": 2,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/adapters/interface.js": {
+      "lines": {
+        "total": 76,
+        "covered": 52,
+        "skipped": 24,
+        "pct": 68.42
+      },
+      "functions": {
+        "total": 10,
+        "covered": 3,
+        "skipped": 7,
+        "pct": 30
+      },
+      "branches": {
+        "total": 4,
+        "covered": 4,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/adapters/opencode/index.js": {
+      "lines": {
+        "total": 103,
+        "covered": 32,
+        "skipped": 71,
+        "pct": 31.07
+      },
+      "functions": {
+        "total": 7,
+        "covered": 3,
+        "skipped": 4,
+        "pct": 42.86
+      },
+      "branches": {
+        "total": 6,
+        "covered": 4,
+        "skipped": 2,
+        "pct": 66.67
+      }
+    },
+    "src/adapters/registry.js": {
+      "lines": {
+        "total": 23,
+        "covered": 21,
+        "skipped": 2,
+        "pct": 91.3
+      },
+      "functions": {
+        "total": 4,
+        "covered": 4,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 7,
+        "covered": 5,
+        "skipped": 2,
+        "pct": 71.43
+      }
+    },
+    "src/auth/passkey.js": {
+      "lines": {
+        "total": 310,
+        "covered": 249,
+        "skipped": 61,
+        "pct": 80.32
+      },
+      "functions": {
+        "total": 20,
+        "covered": 18,
+        "skipped": 2,
+        "pct": 90
+      },
+      "branches": {
+        "total": 54,
+        "covered": 27,
+        "skipped": 27,
+        "pct": 50
+      }
+    },
+    "src/cli/daemon.js": {
+      "lines": {
+        "total": 115,
+        "covered": 107,
+        "skipped": 8,
+        "pct": 93.04
+      },
+      "functions": {
+        "total": 9,
+        "covered": 9,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 34,
+        "covered": 27,
+        "skipped": 7,
+        "pct": 79.41
+      }
+    },
+    "src/cli/index.js": {
+      "lines": {
+        "total": 429,
+        "covered": 197,
+        "skipped": 232,
+        "pct": 45.92
+      },
+      "functions": {
+        "total": 15,
+        "covered": 4,
+        "skipped": 11,
+        "pct": 26.67
+      },
+      "branches": {
+        "total": 62,
+        "covered": 38,
+        "skipped": 24,
+        "pct": 61.29
+      }
+    },
+    "src/config.js": {
+      "lines": {
+        "total": 62,
+        "covered": 62,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 2,
+        "covered": 2,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 10,
+        "covered": 8,
+        "skipped": 2,
+        "pct": 80
+      }
+    },
+    "src/mcp/server.js": {
+      "lines": {
+        "total": 298,
+        "covered": 228,
+        "skipped": 70,
+        "pct": 76.51
+      },
+      "functions": {
+        "total": 4,
+        "covered": 2,
+        "skipped": 2,
+        "pct": 50
+      },
+      "branches": {
+        "total": 26,
+        "covered": 8,
+        "skipped": 18,
+        "pct": 30.77
+      }
+    },
+    "src/server/http.js": {
+      "lines": {
+        "total": 491,
+        "covered": 347,
+        "skipped": 144,
+        "pct": 70.67
+      },
+      "functions": {
+        "total": 21,
+        "covered": 15,
+        "skipped": 6,
+        "pct": 71.43
+      },
+      "branches": {
+        "total": 131,
+        "covered": 89,
+        "skipped": 42,
+        "pct": 67.94
+      }
+    },
+    "src/services/analytics.js": {
+      "lines": {
+        "total": 144,
+        "covered": 102,
+        "skipped": 42,
+        "pct": 70.83
+      },
+      "functions": {
+        "total": 6,
+        "covered": 2,
+        "skipped": 4,
+        "pct": 33.33
+      },
+      "branches": {
+        "total": 14,
+        "covered": 3,
+        "skipped": 11,
+        "pct": 21.43
+      }
+    },
+    "src/services/capabilities.js": {
+      "lines": {
+        "total": 41,
+        "covered": 41,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 2,
+        "covered": 2,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 7,
+        "covered": 5,
+        "skipped": 2,
+        "pct": 71.43
+      }
+    },
+    "src/services/delivery-queue.js": {
+      "lines": {
+        "total": 180,
+        "covered": 126,
+        "skipped": 54,
+        "pct": 70
+      },
+      "functions": {
+        "total": 14,
+        "covered": 8,
+        "skipped": 6,
+        "pct": 57.14
+      },
+      "branches": {
+        "total": 29,
+        "covered": 11,
+        "skipped": 18,
+        "pct": 37.93
+      }
+    },
+    "src/services/integrations.js": {
+      "lines": {
+        "total": 81,
+        "covered": 39,
+        "skipped": 42,
+        "pct": 48.15
+      },
+      "functions": {
+        "total": 5,
+        "covered": 2,
+        "skipped": 3,
+        "pct": 40
+      },
+      "branches": {
+        "total": 10,
+        "covered": 3,
+        "skipped": 7,
+        "pct": 30
+      }
+    },
+    "src/services/search.js": {
+      "lines": {
+        "total": 80,
+        "covered": 58,
+        "skipped": 22,
+        "pct": 72.5
+      },
+      "functions": {
+        "total": 3,
+        "covered": 1,
+        "skipped": 2,
+        "pct": 33.33
+      },
+      "branches": {
+        "total": 20,
+        "covered": 7,
+        "skipped": 13,
+        "pct": 35
+      }
+    },
+    "src/services/session-index.js": {
+      "lines": {
+        "total": 401,
+        "covered": 373,
+        "skipped": 28,
+        "pct": 93.02
+      },
+      "functions": {
+        "total": 28,
+        "covered": 24,
+        "skipped": 4,
+        "pct": 85.71
+      },
+      "branches": {
+        "total": 95,
+        "covered": 64,
+        "skipped": 31,
+        "pct": 67.37
+      }
+    },
+    "src/state/store.js": {
+      "lines": {
+        "total": 290,
+        "covered": 231,
+        "skipped": 59,
+        "pct": 79.66
+      },
+      "functions": {
+        "total": 21,
+        "covered": 17,
+        "skipped": 4,
+        "pct": 80.95
+      },
+      "branches": {
+        "total": 77,
+        "covered": 52,
+        "skipped": 25,
+        "pct": 67.53
+      }
+    },
+    "test/claude-adapter.test.js": {
+      "lines": {
+        "total": 232,
+        "covered": 232,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 7,
+        "covered": 7,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 13,
+        "covered": 12,
+        "skipped": 1,
+        "pct": 92.31
+      }
+    },
+    "test/delivery-and-adapters.test.js": {
+      "lines": {
+        "total": 251,
+        "covered": 249,
+        "skipped": 2,
+        "pct": 99.2
+      },
+      "functions": {
+        "total": 23,
+        "covered": 21,
+        "skipped": 2,
+        "pct": 91.3
+      },
+      "branches": {
+        "total": 30,
+        "covered": 30,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "test/mcp-passkey-integrations.test.js": {
+      "lines": {
+        "total": 204,
+        "covered": 204,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 7,
+        "covered": 7,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 8,
+        "covered": 8,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "test/server-cli.test.js": {
+      "lines": {
+        "total": 213,
+        "covered": 211,
+        "skipped": 2,
+        "pct": 99.06
+      },
+      "functions": {
+        "total": 15,
+        "covered": 10,
+        "skipped": 5,
+        "pct": 66.67
+      },
+      "branches": {
+        "total": 11,
+        "covered": 11,
+        "skipped": 0,
+        "pct": 100
+      }
+    }
+  }
+}

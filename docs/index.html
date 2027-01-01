@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>ai-bro — 專為並行 AI 寫程式對話打造的通訊軟體</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-row">
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <nav class="nav-links">
+        <a href="./index.html" aria-current="page">產品介紹</a>
+        <a href="./app/">開啟 /app</a>
+        <a href="./architecture.html">技術架構</a>
+        <a href="./handbook.html">開發手冊</a>
+        <a href="./covpages/">測試覆蓋率</a>
+        <a href="./mcp.html">MCP Page</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <h1>一打開就知道，哪幾個 AI 正在等你。</h1>
+        <p class="lead">
+          <strong>ai-bro</strong> 是專為同時開著數十個 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 對話打造的本機優先通訊軟體。
+          左邊是專案與對話樹，有獨立的「狀態」與「未讀」標記；右邊直接回覆、回答選擇題、批准權限、排隊送訊與休眠喚醒，不需要在幾十個終端機分頁裡盲找。
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="./app/">開啟 Web Messenger（/app）</a>
+          <a class="btn" href="./mcp.html">MCP Pages（WebMCP）</a>
+          <a class="btn" href="./covpages/">查看測試覆蓋率</a>
+          <a class="btn" href="https://github.com/yongjhih/ai-bro">GitHub Repo</a>
+        </div>
+      </div>
+
+      <div class="media-frame">
+        <video controls autoplay muted loop playsinline poster="./assets/messenger.png">
+          <source src="./assets/demo.mp4" type="video/mp4" />
+          <img src="./assets/messenger.png" alt="ai-bro Messenger 介面截圖" />
+        </video>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>桌面版 vs 伺服器套件：我該裝哪一個？</h2>
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th>方案</th>
+            <th>適合對象</th>
+            <th>包含內容</th>
+            <th>啟動方式</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>桌面版（Desktop App）</strong></td>
+            <td>一般使用者：不想開終端機指令，希望雙擊就啟動並開始回覆對話。</td>
+            <td>內建零依賴本機 Server + 自動啟動視窗 + 驗證簽章（預留 macOS Developer ID codesign/notarize）。</td>
+            <td>打開 App 即自動啟動本機 Server 與介面。</td>
+          </tr>
+          <tr>
+            <td><strong>伺服器套件（Server Package）</strong></td>
+            <td>開發者與進階同事：想從本頁 <a href="./app/">/app</a> 經由 Passkey 連回本機，或搭配 CLI / MCP / Docker / <code>.devcontainer</code> 使用。</td>
+            <td>零執行期依賴 Node Server + CLI + 內建網頁 + 雙模式 MCP + SHA-256 &amp; GitHub Attestation 驗證。</td>
+            <td><code>ai-bro serve --daemon</code>（支援 macOS / Linux / Windows）。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section">
+      <h2>實機畫面截圖</h2>
+      <div class="two-col">
+        <figure class="media-frame" style="margin:0">
+          <img src="./assets/messenger.png" alt="ai-bro 左側專案樹與右側對話視窗" />
+        </figure>
+        <figure class="media-frame" style="margin:0">
+          <img src="./assets/usage.png" alt="ai-bro 用量與計費模式分析" />
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>核心設計與不可妥協的安全底線</h2>
+      <div class="two-col">
+        <div class="panel">
+          <h3>寧可不送，也不要送錯</h3>
+          <p>打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報，絕不盲目送鍵。忙碌時自動排隊，重啟 server 後佇列與草稿依然保留。</p>
+        </div>
+        <div class="panel">
+          <h3>對 <code>~/.claude</code> 嚴格唯讀、資料不離開本機</h3>
+          <p>所有可變狀態只寫入 <code>~/.ai-bro</code>。外部網站（如本頁 <code>/app</code>）連線本機前必須先在本機核准網域並完成 WebAuthn Passkey 登入。</p>
+        </div>
+        <div class="panel">
+          <h3>獨立三軸標記與無變形側欄</h3>
+          <p>「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；休眠省記憶體後，傳訊或一鍵喚醒可回到原本的終端分頁。中文輸入法選字時 Esc 與上下鍵絕不誤觸。</p>
+        </div>
+        <div class="panel">
+          <h3>多工具轉接器與雙模式 MCP</h3>
+          <p>內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <h2>快速安裝與簽章驗證</h2>
+      <pre><code># 啟動獨立背景伺服器（不依賴任何 npm 套件）
+node bin/ai-bro.js serve --daemon
+
+# 核准 GitHub Pages /app 連線本機（隨後在瀏覽器完成 Passkey 登入）
+node bin/ai-bro.js auth approve https://yongjhih.github.io
+
+# 驗證發佈包 SHA-256 與 GitHub Build Attestation
+shasum -a 256 -c SHA256SUMS.txt
+gh attestation verify ai-bro-server-*.tar.gz --owner yongjhih
+
+# 透過 ai-proxy 註冊本頁 MCP Pages
+npx ai-proxy add https://yongjhih.github.io/ai-bro/mcp.html</code></pre>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      MIT License · <a href="./architecture.html">技術架構</a> · <a href="./handbook.html">開發手冊</a> · <a href="./covpages/">covpages 覆蓋率</a> · <a href="./mcp.html">MCP Page</a>
+    </div>
+  </footer>
+</body>
+</html>

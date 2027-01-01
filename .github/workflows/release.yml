@@ -1,0 +1,40 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  package:
+    name: Build & Attest Server Package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Web UI
+        run: npm --prefix web ci && npm --prefix web run build
+      - name: Package Server tarball & SHA-256 checksums
+        run: node scripts/package-release.mjs
+      - name: Attest Build Provenance (GitHub Attestation / Sigstore)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/ai-bro-server-*.tar.gz
+            dist/SHA256SUMS.txt
+      - name: Upload Release Artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ai-bro-server-*.tar.gz
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

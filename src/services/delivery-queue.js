@@ -118,7 +118,8 @@ export class DeliveryQueueService {
 
       // Auto-wake hibernated sessions when sending a message
       if (session.hibernated) {
-        await adapter.controlSession(session, { type: 'wake', store: this.store });
+        // Clear hibernated mark and let direct resume deliver without racing two concurrent claude processes
+        this.store.updateSessionMeta(session.id, { hibernated: null });
       }
 
       this.store.updateQueueItem(item.id, { delivery: 'sending', error: null });
