@@ -378,17 +378,65 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(container.querySelectorAll('[data-testid="composer-inline-highlight"] span.bg-primary\\/15').length).toBe(2);
   });
 
-  it('exposes Stop Thinking button in LiveActivityFeed and calls onInterrupt', () => {
-    const onStop = vi.fn();
+  it('exposes a single Stop Thinking button beside composer Send while running and triggers interrupt', () => {
+    const onControl = vi.fn(async () => {});
+    const runningSession: SessionDetail = {
+      id: 'sess-run',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Running task',
+      defaultTitle: 'Running task',
+      isRenamed: false,
+      lastPreview: 'Thinking...',
+      startedAt: '2027-01-01T10:00:00Z',
+      lastActivityAt: '2027-01-01T10:01:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'running',
+      attentionAuto: 'running',
+      attentionOverridden: false,
+      attentionReason: 'running',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'iterm',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      liveActivity: { kind: 'thinking', thought: 'Planning refactor' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      messages: [],
+      timeline: [],
+      queue: [],
+    };
     render(
-      <LiveActivityFeed
+      <ConversationPane
+        session={runningSession}
+        loading={false}
         locale="zh-TW"
-        liveActivity={{ kind: 'thinking', thought: 'Working on plan' }}
-        onInterrupt={onStop}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={onControl}
       />,
     );
-    fireEvent.click(screen.getByTestId('stop-thinking-btn'));
-    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('stop-thinking-btn')).toBeNull();
+    fireEvent.click(screen.getByTestId('composer-stop-btn'));
+    expect(onControl).toHaveBeenCalledWith('sess-run', { type: 'interrupt' });
   });
 
   it('allows inline editing queued messages (preserving attachments), cancelling queued, and dismissing failed messages', async () => {
