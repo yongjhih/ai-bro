@@ -1,6 +1,6 @@
 import { type ClipboardEvent, type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react';
 import hljs from 'highlight.js/lib/common';
-import { hasCodeFence, renderHighlightedComposerHtml } from '@/lib/code-fence';
+import { hasCodeFence, hasCodeMarkdown, renderHighlightedComposerHtml } from '@/lib/code-fence';
 import { cn } from '@/lib/utils';
 
 function highlightForComposer(code: string, lang: string): string {
@@ -49,7 +49,8 @@ export function InlineCodeComposer({
   const [composing, setComposing] = useState(false);
 
   const hasFence = useMemo(() => hasCodeFence(value), [value]);
-  const showHighlightOverlay = hasFence && !composing;
+  const hasCode = useMemo(() => hasCodeMarkdown(value), [value]);
+  const showHighlightOverlay = hasCode && !composing;
 
   const highlightedHtml = useMemo(
     () => (showHighlightOverlay ? renderHighlightedComposerHtml(value, highlightForComposer) : ''),

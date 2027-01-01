@@ -15,8 +15,10 @@ import { parseMessageAttachments } from '@/lib/attachments';
 import {
   extractComposerCodeBlocks,
   handleFenceEnter,
+  hasInlineCode,
   insertCodeBlockSnippet,
   insertCodeIndent,
+  wrapSelectionWithBacktick,
 } from '@/lib/code-fence';
 import type { SessionDetail, SessionMessage, WorkspaceTree } from '@/lib/types';
 
@@ -348,6 +350,32 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(screen.queryByTestId('composer-inline-highlight')).toBeNull();
     fireEvent.compositionEnd(textarea);
     expect(screen.getByTestId('composer-inline-highlight')).toBeTruthy();
+  });
+
+  it('highlights single and double backtick inline code directly inside InlineCodeComposer and wraps selection on backtick', () => {
+    expect(hasInlineCode('Run `npm test` now')).toBe(true);
+    expect(hasInlineCode('Use ``a`b`` here')).toBe(true);
+    expect(hasInlineCode('plain text')).toBe(false);
+
+    const wrapped = wrapSelectionWithBacktick('Run npm test now', 4, 12);
+    expect(wrapped?.nextText).toBe('Run `npm test` now');
+    const wrappedDouble = wrapSelectionWithBacktick('Use a`b here', 4, 7);
+    expect(wrappedDouble?.nextText).toBe('Use ``a`b`` here');
+
+    const ref = { current: null as HTMLTextAreaElement | null };
+    const { container } = render(
+      <InlineCodeComposer
+        textareaRef={ref}
+        value="執行 `npm test` 與 ``a`b`` 檢查"
+        placeholder="Reply"
+        onChange={() => {}}
+        onPaste={() => {}}
+        onKeyDown={() => {}}
+      />,
+    );
+    const overlay = screen.getByTestId('composer-inline-highlight');
+    expect(overlay).toBeTruthy();
+    expect(container.querySelectorAll('[data-testid="composer-inline-highlight"] span.bg-primary\\/15').length).toBe(2);
   });
 
   it('exposes Stop Thinking button in LiveActivityFeed and calls onInterrupt', () => {
