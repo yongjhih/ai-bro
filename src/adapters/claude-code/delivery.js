@@ -22,8 +22,8 @@ export function classifyTerminalScreen(screenText) {
   const tail = nonEmpty.slice(-14).join('\n');
   const lastLine = nonEmpty[nonEmpty.length - 1].trim();
 
-  // 1. Busy / actively executing indicators
-  if (/(esc to interrupt|interrupt|thinking|working\.\.\.|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏])/i.test(tail)) {
+  // 1. Busy / actively executing indicators (including Claude Code thinking spinners)
+  if (/(esc to interrupt|ctrl\+c to interrupt|interrupt|thinking|working\.\.\.|brewing|pondering|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏✶✻✽✢])/i.test(tail)) {
     return { state: 'busy', reason: 'Claude Code is actively processing a turn' };
   }
 

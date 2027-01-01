@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 
 const previewCache = new Map<string, LinkPreviewData>();
 const CARD_WIDTH = 320;
-const HOVER_OPEN_DELAY_MS = 280;
-const HOVER_CLOSE_DELAY_MS = 140;
+const HOVER_OPEN_DELAY_MS = 260;
+const HOVER_CLOSE_DELAY_MS = 350;
 
 export function PrStatePill({ state, locale }: { state: string; locale: Locale }) {
   const t = getMessages(locale);
@@ -99,6 +99,8 @@ export function HoverPreviewLink({
   const linkRef = useRef<HTMLAnchorElement | null>(null);
   const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const overLinkRef = useRef(false);
+  const overCardRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ top: number; left: number; above: boolean } | null>(null);
   const [data, setData] = useState<LinkPreviewData | null>(() => previewCache.get(href) || null);
@@ -133,60 +135,87 @@ export function HoverPreviewLink({
     const estimatedH = 190;
     const showAbove = rect.bottom + estimatedH + 16 > viewportH && rect.top > estimatedH + 16;
     const left = Math.max(margin, Math.min(rect.left, viewportW - CARD_WIDTH - margin));
-    const top = showAbove ? rect.top - 8 : rect.bottom + 8;
+    const top = showAbove ? rect.top : rect.bottom;
     setPos({ top, left, above: showAbove });
   };
 
-  const triggerOpen = () => {
+  const openNow = () => {
+    computePosition();
+    setOpen(true);
+    const cached = previewCache.get(href);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    previewLoader(href)
+      .then((res) => {
+        previewCache.set(href, res);
+        setData(res);
+        setImgLoaded(false);
+        setImgFailed(false);
+      })
+      .catch(() => {
+        try {
+          const parsed = new URL(href);
+          setData({
+            kind: 'link',
+            url: href,
+            domain: parsed.host,
+            title: parsed.host,
+            description: parsed.pathname,
+            image: null,
+          });
+        } catch {
+          setData(null);
+        }
+      })
+      .finally(() => setLoading(false));
+  };
+
+  const handleLinkEnter = () => {
+    overLinkRef.current = true;
     clearTimers();
+    if (open) return;
     openTimerRef.current = window.setTimeout(() => {
-      computePosition();
-      setOpen(true);
-      const cached = previewCache.get(href);
-      if (cached) {
-        setData(cached);
-        setLoading(false);
-        return;
+      if (overLinkRef.current || overCardRef.current) {
+        openNow();
       }
-      setLoading(true);
-      previewLoader(href)
-        .then((res) => {
-          previewCache.set(href, res);
-          setData(res);
-          setImgLoaded(false);
-          setImgFailed(false);
-        })
-        .catch(() => {
-          try {
-            const parsed = new URL(href);
-            setData({
-              kind: 'link',
-              url: href,
-              domain: parsed.host,
-              title: parsed.host,
-              description: parsed.pathname,
-              image: null,
-            });
-          } catch {
-            setData(null);
-          }
-        })
-        .finally(() => setLoading(false));
     }, openDelayMs);
   };
 
-  const scheduleClose = () => {
-    clearTimers();
+  const scheduleCloseIfOutside = () => {
+    if (openTimerRef.current) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
+    if (closeTimerRef.current) {
+      window.clearTimeout(closeTimerRef.current);
+    }
     closeTimerRef.current = window.setTimeout(() => {
-      setOpen(false);
+      if (!overLinkRef.current && !overCardRef.current) {
+        setOpen(false);
+      }
     }, HOVER_CLOSE_DELAY_MS);
   };
 
-  const cancelClose = () => {
+  const handleLinkLeave = () => {
+    overLinkRef.current = false;
+    scheduleCloseIfOutside();
+  };
+
+  const handleCardEnter = () => {
+    overCardRef.current = true;
     if (closeTimerRef.current) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
+  };
+
+  const handleCardLeave = () => {
+    overCardRef.current = false;
+    scheduleCloseIfOutside();
   };
 
   return (
@@ -196,10 +225,8 @@ export function HoverPreviewLink({
         href={href}
         target="_blank"
         rel="noreferrer"
-        onMouseEnter={triggerOpen}
-        onMouseLeave={scheduleClose}
-        onFocus={triggerOpen}
-        onBlur={scheduleClose}
+        onMouseEnter={handleLinkEnter}
+        onMouseLeave={handleLinkLeave}
         className={className}
       >
         {children}
@@ -212,8 +239,8 @@ export function HoverPreviewLink({
           <div
             role="tooltip"
             data-testid="link-hover-preview"
-            onMouseEnter={cancelClose}
-            onMouseLeave={scheduleClose}
+            onMouseEnter={handleCardEnter}
+            onMouseLeave={handleCardLeave}
             style={{
               position: 'fixed',
               left: `${pos.left}px`,
@@ -221,8 +248,9 @@ export function HoverPreviewLink({
               width: `${CARD_WIDTH}px`,
               transform: pos.above ? 'translateY(-100%)' : 'none',
             }}
-            className="z-50 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg"
+            className={cn('z-50', pos.above ? 'pb-2' : 'pt-2')}
           >
+            <div className="overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-lg">
             {loading && !data ? (
               <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-muted-foreground">
                 <Globe className="size-3.5 shrink-0 animate-pulse" />
@@ -279,6 +307,7 @@ export function HoverPreviewLink({
                 </div>
               </a>
             ) : null}
+            </div>
           </div>,
           document.body,
         )}

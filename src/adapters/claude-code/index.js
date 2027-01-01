@@ -258,16 +258,26 @@ export class ClaudeCodeAdapter extends BaseAdapter {
             error: `Stopped before interrupting: terminal is "${cls.state}" (${cls.reason})`,
           };
         }
-        const ok = await sendItermControlChar(itermId, 3); // Ctrl+C
-        if (!ok) return { ok: false, error: 'Failed to send Ctrl+C to iTerm2 session.' };
+        // Prefer Escape (ASCII 27) first — Claude Code's native stop-thinking key (keeps session alive)
+        const escOk = await sendItermControlChar(itermId, 27);
+        if (escOk) {
+          await new Promise((r) => setTimeout(r, 300));
+          const screenAfterEsc = await readItermScreen(itermId);
+          if (screenAfterEsc !== screen) {
+            return { ok: true, data: { method: 'escape', screenChanged: true } };
+          }
+        }
+        // Fallback to Ctrl+C (ASCII 3) if Escape did not change screen
+        const ok = await sendItermControlChar(itermId, 3);
+        if (!ok) return { ok: false, error: 'Failed to send interrupt signal to iTerm2 session.' };
         await new Promise((r) => setTimeout(r, 300));
         const screenAfter = await readItermScreen(itermId);
-        return { ok: true, data: { screenChanged: screenAfter !== screen } };
+        return { ok: true, data: { method: 'ctrl_c', screenChanged: screenAfter !== screen } };
       }
       if (session.runtime?.pid) {
         try {
           process.kill(session.runtime.pid, 'SIGINT');
-          return { ok: true };
+          return { ok: true, data: { method: 'sigint' } };
         } catch (err) {
           return { ok: false, error: err.message };
         }

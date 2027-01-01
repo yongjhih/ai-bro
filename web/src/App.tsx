@@ -129,15 +129,15 @@ export default function App() {
     }
   }, []);
 
-  const refreshSession = useCallback(async (id: string) => {
-    setLoadingSession(true);
+  const refreshSession = useCallback(async (id: string, { silent = false } = {}) => {
+    if (!silent) setLoadingSession(true);
     try {
       const detail = await api.session(id);
       setActiveSession(detail);
     } catch {
-      setActiveSession(null);
+      if (!silent) setActiveSession(null);
     } finally {
-      setLoadingSession(false);
+      if (!silent) setLoadingSession(false);
     }
   }, []);
 
@@ -167,13 +167,13 @@ export default function App() {
       if (eventType === 'session.updated' && payload && typeof payload === 'object') {
         const sid = (payload as { sessionId?: string }).sessionId;
         if (sid && sid === activeSessionIdRef.current) {
-          refreshSession(sid);
+          refreshSession(sid, { silent: true });
           refreshTree();
         }
         return;
       }
       refreshTree();
-      if (activeSessionIdRef.current) refreshSession(activeSessionIdRef.current);
+      if (activeSessionIdRef.current) refreshSession(activeSessionIdRef.current, { silent: true });
     });
     return close;
   }, [remoteConnected, refreshTree, refreshSession, navigate]);
@@ -200,7 +200,7 @@ export default function App() {
   useEffect(() => {
     if (!remoteConnected || !activeSessionId || activeSession?.attention !== 'running') return;
     const timer = window.setInterval(() => {
-      refreshSession(activeSessionId);
+      refreshSession(activeSessionId, { silent: true });
     }, 1000);
     return () => window.clearInterval(timer);
   }, [remoteConnected, activeSessionId, activeSession?.attention, refreshSession]);

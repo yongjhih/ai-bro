@@ -1,4 +1,4 @@
-import { Check, ListChecks } from 'lucide-react';
+import { Check, ListChecks, Square } from 'lucide-react';
 import { getMessages, type Locale } from '@/lib/i18n';
 import type { LiveActivity } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -8,19 +8,38 @@ import { cn } from '@/lib/utils';
  * - Shows latest thought summary
  * - Grouped tool execution steps (Explored N files, Edited, Ran, Checked task)
  * - Live checklist (update_steps / TodoWrite) with done / in_progress / pending icons
+ * - One-click Stop Thinking / Interrupt button
  */
 export function LiveActivityFeed({
   liveActivity,
   locale,
+  onInterrupt,
+  interrupting = false,
 }: {
   liveActivity?: LiveActivity | null;
   locale: Locale;
+  onInterrupt?: () => void;
+  interrupting?: boolean;
 }) {
   const t = getMessages(locale);
   const actions = liveActivity?.actions || [];
   const steps = liveActivity?.steps || [];
   const thought = liveActivity?.thought || null;
   const hasRichFeed = Boolean(thought || actions.length > 0 || steps.length > 0);
+
+  const stopButton = onInterrupt ? (
+    <button
+      type="button"
+      data-testid="stop-thinking-btn"
+      onClick={onInterrupt}
+      disabled={interrupting}
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 font-sans text-[11px] font-medium text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-50"
+      title={t.stopThinking}
+    >
+      <Square className="size-2.5 fill-current" />
+      <span>{interrupting ? t.stoppingThinking : t.stopThinking}</span>
+    </button>
+  ) : null;
 
   if (!hasRichFeed) {
     return (
@@ -43,6 +62,7 @@ export function LiveActivityFeed({
               {liveActivity.detail}
             </span>
           )}
+          {stopButton}
         </div>
       </div>
     );
@@ -58,20 +78,23 @@ export function LiveActivityFeed({
       className="flex flex-col items-start gap-1"
     >
       <div className="flex w-full max-w-[min(88%,78ch)] flex-col gap-1.5 rounded-2xl rounded-bl-sm border bg-card/95 px-3.5 py-2.5 font-mono text-xs text-card-foreground">
-        {/* Live status header */}
-        <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1" aria-hidden="true">
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-          </span>
-          <span className="font-sans font-medium text-foreground">
-            {liveActivity?.kind === 'tool' && liveActivity.toolName
-              ? t.liveRunningTool(liveActivity.toolName)
-              : liveActivity?.kind === 'replying'
-                ? t.liveReplying
-                : t.liveThinking}
-          </span>
+        {/* Live status header + one-click Stop Thinking button */}
+        <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1" aria-hidden="true">
+              <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+              <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+              <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            </span>
+            <span className="font-sans font-medium text-foreground">
+              {liveActivity?.kind === 'tool' && liveActivity.toolName
+                ? t.liveRunningTool(liveActivity.toolName)
+                : liveActivity?.kind === 'replying'
+                  ? t.liveReplying
+                  : t.liveThinking}
+            </span>
+          </div>
+          {stopButton}
         </div>
 
         {/* Thought summary */}

@@ -167,3 +167,67 @@ export function insertCodeIndent(
     nextCursor: selectionStart + 2,
   };
 }
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Renders the full composer draft as pixel-aligned HTML where ` ```lang ... ``` `
+ * fenced code blocks are syntax-highlighted in-place via the provided highlight function.
+ * Character count & newline positions are strictly preserved 1:1 with the raw `<textarea>` text!
+ */
+export function renderHighlightedComposerHtml(
+  text: string,
+  highlightFn: (code: string, lang: string) => string,
+): string {
+  if (!text) return '';
+  const lines = text.split('\n');
+  const htmlParts: string[] = [];
+
+  let inFence = false;
+  let fenceLang = '';
+  let fenceLines: string[] = [];
+
+  const flushFenceCode = () => {
+    if (fenceLines.length === 0) return;
+    const rawCode = fenceLines.join('\n');
+    const highlighted = highlightFn(rawCode, fenceLang);
+    htmlParts.push(`<span class="hljs ai-bro-inline-code-block">${highlighted}</span>`);
+    fenceLines = [];
+  };
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const fenceMatch = line.match(FENCE_LINE_RE);
+    const nl = i < lines.length - 1 ? '\n' : '';
+
+    if (fenceMatch) {
+      if (!inFence) {
+        inFence = true;
+        fenceLang = fenceMatch[1] || '';
+        htmlParts.push(`<span class="text-muted-foreground opacity-70">${escapeHtml(line)}</span>${nl}`);
+      } else {
+        flushFenceCode();
+        if (fenceLines.length === 0 && htmlParts.length > 0 && !htmlParts[htmlParts.length - 1].endsWith('\n')) {
+          htmlParts.push('\n');
+        }
+        inFence = false;
+        fenceLang = '';
+        htmlParts.push(`<span class="text-muted-foreground opacity-70">${escapeHtml(line)}</span>${nl}`);
+      }
+    } else if (inFence) {
+      fenceLines.push(line);
+    } else {
+      htmlParts.push(`${escapeHtml(line)}${nl}`);
+    }
+  }
+
+  if (inFence && fenceLines.length > 0) {
+    flushFenceCode();
+  }
+
+  // Keep trailing empty newline visible in the backdrop so scrollHeight matches <textarea> 1:1
+  const joined = htmlParts.join('');
+  return text.endsWith('\n') ? `${joined} ` : joined;
+}

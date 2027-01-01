@@ -9,7 +9,7 @@ import { RichMessageContent } from '@/components/RichMessageContent';
 import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
 import { ConversationPane } from '@/components/ConversationPane';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
-import { ComposerCodePreview } from '@/components/ComposerCodePreview';
+import { InlineCodeComposer } from '@/components/InlineCodeComposer';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
   extractComposerCodeBlocks,
@@ -321,24 +321,45 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(wrapped.nextText).toBe('```ts\nconst a = 1;\n```');
   });
 
-  it('extracts live unclosed code blocks and renders syntax-highlighted preview tokens', () => {
-    const draft = 'Check this:\n```ts\nconst answer: number = 42;\n';
+  it('renders in-input syntax-highlighted backdrop for ``` code blocks and hides it during IME composition', () => {
+    const draft = 'Check this:\n```ts\nconst answer: number = 42;\n```';
     const blocks = extractComposerCodeBlocks(draft);
     expect(blocks.length).toBe(1);
     expect(blocks[0].language).toBe('ts');
-    expect(blocks[0].closed).toBe(false);
 
-    const onReplace = vi.fn();
+    const ref = { current: null as HTMLTextAreaElement | null };
     const { container } = render(
-      <ComposerCodePreview draft={draft} locale="zh-TW" onReplaceDraft={onReplace} />,
+      <InlineCodeComposer
+        textareaRef={ref}
+        value={draft}
+        placeholder="Reply"
+        onChange={() => {}}
+        onPaste={() => {}}
+        onKeyDown={() => {}}
+      />,
     );
-    expect(screen.getByTestId('composer-code-preview')).toBeTruthy();
-    // highlight.js marks `const` with hljs-keyword
+    expect(screen.getByTestId('composer-inline-highlight')).toBeTruthy();
     expect(container.querySelector('.hljs-keyword')?.textContent).toBe('const');
 
-    // Clicking a quick language chip updates the fence language cleanly
-    fireEvent.click(screen.getByText('json'));
-    expect(onReplace).toHaveBeenCalledWith('Check this:\n```json\nconst answer: number = 42;\n');
+    // During CJK IME composition, overlay yields so native IME text stays 100% visible
+    const textarea = screen.getByPlaceholderText('Reply');
+    fireEvent.compositionStart(textarea);
+    expect(screen.queryByTestId('composer-inline-highlight')).toBeNull();
+    fireEvent.compositionEnd(textarea);
+    expect(screen.getByTestId('composer-inline-highlight')).toBeTruthy();
+  });
+
+  it('exposes Stop Thinking button in LiveActivityFeed and calls onInterrupt', () => {
+    const onStop = vi.fn();
+    render(
+      <LiveActivityFeed
+        locale="zh-TW"
+        liveActivity={{ kind: 'thinking', thought: 'Working on plan' }}
+        onInterrupt={onStop}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('stop-thinking-btn'));
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it('allows inline editing queued messages (preserving attachments), cancelling queued, and dismissing failed messages', async () => {
