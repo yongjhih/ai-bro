@@ -690,23 +690,42 @@ export function ConversationPane({
     const attachmentLines = attachments.map((a) => `[Attachment: ${a.localPath}]`);
     const combinedText = [textPart, ...attachmentLines].filter(Boolean).join('\n');
     if (!combinedText || sending || uploading) return;
+
+    // Cancel any pending debounced draft PATCH so it never races with send!
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+
     setSending(true);
     setActionNotice(null);
+    const prevDraft = draft;
     const currentQuote = quoteId;
     const currentAttachments = attachments;
+
+    // Optimistically clear input, but restore if a network/5xx error prevented server persistence!
     setDraft('');
     setQuoteId(null);
     setAttachments([]);
-    window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
     try {
-      await onPatchSession(session.id, { draft: '', draftQuoteId: null });
       await onSendMessage(session.id, {
         text: combinedText,
         quoteId: currentQuote,
         kind: 'reply',
         payload: currentAttachments.length > 0 ? { attachments: currentAttachments } : undefined,
       });
+      window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
     } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status && status >= 400 && status < 500) {
+        // Server persisted the queue item (e.g. HTTP 409 delivery failed) -> safe to clear local draft
+        window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
+      } else {
+        // Network failure / server restarting -> restore draft & attachments so NOTHING is ever lost!
+        setDraft(prevDraft);
+        setQuoteId(currentQuote);
+        setAttachments(currentAttachments);
+      }
       setActionNotice(err instanceof Error ? err.message : String(err));
     } finally {
       setSending(false);

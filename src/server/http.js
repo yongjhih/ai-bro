@@ -126,12 +126,19 @@ function serveStaticWeb(config, pathname, res) {
 }
 
 function openLocalBrowser(url) {
+  const onDone = (err) => {
+    if (err) {
+      console.error(`[ai-chat] Failed to auto-open local browser for ${url}: ${err.message}`);
+    }
+  };
   if (process.platform === 'win32') {
-    execFile('cmd', ['/c', 'start', '', url], () => {});
+    execFile('cmd', ['/c', 'start', '', url], onDone);
   } else if (process.platform === 'darwin') {
-    execFile('open', [url], () => {});
+    // Always invoke macOS's native /usr/bin/open directly so terminal PATH shims (e.g. cmux) never hijack it
+    const openBin = fs.existsSync('/usr/bin/open') ? '/usr/bin/open' : 'open';
+    execFile(openBin, [url], onDone);
   } else {
-    execFile('xdg-open', [url], () => {});
+    execFile('xdg-open', [url], onDone);
   }
 }
 
@@ -254,19 +261,23 @@ export async function createApp(overrides = {}) {
         const targetOrigin = origin || body.origin;
         if (!targetOrigin) return sendJson(res, 400, { error: 'Origin is required' }, corsHeaders);
         const result = auth.requestOriginAccess(targetOrigin);
+        let authorizeUrl = null;
         if (result.status === 'pending') {
+          const addr = server.address();
+          const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
+          authorizeUrl = `http://${config.host}:${boundPort}/authorize?origin=${encodeURIComponent(result.origin)}&code=${encodeURIComponent(result.code)}`;
           broadcast('auth.origin_requested', result);
           const now = Date.now();
           const lastPopup = lastAuthPopupByOrigin.get(result.origin) || 0;
-          if (autoOpenAuth && (result.isNewRequest || now - lastPopup > 15_000)) {
+          if (
+            autoOpenAuth &&
+            (result.isNewRequest || body.forceOpen === true || now - lastPopup > 5_000)
+          ) {
             lastAuthPopupByOrigin.set(result.origin, now);
-            const addr = server.address();
-            const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
-            const authUrl = `http://${config.host}:${boundPort}/authorize?origin=${encodeURIComponent(result.origin)}&code=${encodeURIComponent(result.code)}`;
-            openAuthPrompt(authUrl, result);
+            openAuthPrompt(authorizeUrl, result);
           }
         }
-        return sendJson(res, 200, result, corsHeaders);
+        return sendJson(res, 200, { ...result, authorizeUrl }, corsHeaders);
       }
 
       if (pathname === '/api/auth/origin-approve' && req.method === 'POST') {
@@ -670,6 +681,10 @@ export async function createApp(overrides = {}) {
           kind: body.kind || 'reply',
           payload: body.payload || null,
         });
+        // Atomically clear persisted draft once the message is safely stored in the queue
+        if (body.clearDraft !== false) {
+          store.updateSessionMeta(sessionId, { draft: '', draftQuoteId: null });
+        }
         return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
       }
 

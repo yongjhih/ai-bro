@@ -107,6 +107,7 @@ export interface SessionSummary {
   } | null;
   hasDraft: boolean;
   pendingQueueCount: number;
+  failedQueueCount?: number;
 }
 
 export interface MessageBlock {

@@ -61,8 +61,17 @@ test('Cross-origin access enforces automatic local popup + WebAuthn ES256 Passke
     ).json();
     assert.equal(reqRes.status, 'pending');
     assert.match(reqRes.code, /^\d{6}$/);
+    assert.match(reqRes.authorizeUrl || '', /\/authorize\?origin=https%3A%2F%2Fyongjhih\.github\.io&code=\d{6}/);
     assert.equal(openedAuthUrls.length, 1);
     assert.match(openedAuthUrls[0], /\/authorize\?origin=https%3A%2F%2Fyongjhih\.github\.io&code=\d{6}/);
+
+    // 2b. Re-requesting with forceOpen: true immediately re-triggers local browser open
+    await fetch(`${base}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceOpen: true }),
+    });
+    assert.equal(openedAuthUrls.length, 2);
 
     // 2b. Remote client can poll origin-status cleanly
     const statusPending = await (

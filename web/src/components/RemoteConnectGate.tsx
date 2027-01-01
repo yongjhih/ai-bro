@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, KeyRound, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, ExternalLink, KeyRound, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { AiChatLogo } from '@/components/AiChatLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +40,7 @@ export function RemoteConnectGate({
   );
   const [step, setStep] = useState<'connecting' | 'waiting_local' | 'passkey' | 'offline'>('connecting');
   const [code, setCode] = useState<string | null>(null);
+  const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
   const [hasPasskey, setHasPasskey] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -176,7 +177,7 @@ export function RemoteConnectGate({
     }
   }, [base, origin, locale, onConnected]);
 
-  const initiateConnection = useCallback(async () => {
+  const initiateConnection = useCallback(async (forceOpen = false) => {
     setBusy(true);
     setErrorMsg(null);
     setStep('connecting');
@@ -186,7 +187,7 @@ export function RemoteConnectGate({
       const res = await fetch(`${base}/api/auth/origin-request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin }),
+        body: JSON.stringify({ origin, forceOpen }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -201,11 +202,15 @@ export function RemoteConnectGate({
         );
       } else {
         setCode(data.code);
+        setAuthorizeUrl(
+          data.authorizeUrl ||
+            `${base}/authorize?origin=${encodeURIComponent(origin)}&code=${encodeURIComponent(data.code || '')}`,
+        );
         setStep('waiting_local');
         setStatusMsg(
           locale === 'zh-TW'
-            ? '已自動在本機彈出授權確認視窗，點選「同意連線」後將自動啟用 Passkey。'
-            : 'An authorization window has opened locally. Click Approve there to trigger Passkey automatically.',
+            ? '已由本機 Server 自動開啟授權確認頁，點選「同意連線」後將自動啟用 Passkey。'
+            : 'Local server opened the authorization page. Click Approve there to trigger Passkey automatically.',
         );
       }
     } catch {
@@ -297,7 +302,7 @@ export function RemoteConnectGate({
                 onChange={(e) => setServerUrl(e.target.value)}
                 className="font-mono text-xs"
               />
-              <Button variant="outline" onClick={initiateConnection} disabled={busy} className="gap-1.5">
+              <Button variant="outline" onClick={() => initiateConnection(true)} disabled={busy} className="gap-1.5">
                 <RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
                 <span>{locale === 'zh-TW' ? '重新連線' : 'Reconnect'}</span>
               </Button>
@@ -327,11 +332,25 @@ export function RemoteConnectGate({
                   </span>
                 </div>
               )}
-              <p className="text-[11px] text-muted-foreground">
-                {locale === 'zh-TW'
-                  ? '若瀏覽器未自動切換到本機分頁，請檢查系統彈出的 localhost 授權分頁或本機 ai-chat 視窗。'
-                  : 'If the local approval tab opened in the background, switch to it and click Approve.'}
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-muted-foreground">
+                  {locale === 'zh-TW'
+                    ? '若瀏覽器未自動切換到本機分頁，可直接點右側按鈕開啟授權頁。'
+                    : 'If your browser did not switch to the local tab, open the authorization page directly.'}
+                </p>
+                {authorizeUrl && (
+                  <a
+                    href={authorizeUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="open-local-authorize-link"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+                  >
+                    <ExternalLink className="size-3" />
+                    <span>{locale === 'zh-TW' ? '開啟本機授權頁' : 'Open Local Auth Page'}</span>
+                  </a>
+                )}
+              </div>
             </div>
           )}
 

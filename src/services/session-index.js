@@ -241,6 +241,7 @@ export class SessionIndex extends EventEmitter {
     const snoozed = Boolean(meta.snoozedUntil && new Date(meta.snoozedUntil).getTime() > now);
     const queue = this.store.listQueue(summary.sessionId);
     const pendingQueueCount = queue.filter((q) => q.delivery === 'queued' || q.delivery === 'sending').length;
+    const failedQueueCount = queue.filter((q) => q.delivery === 'failed').length;
 
     const effectiveProjectPath =
       (!summary.projectPath || summary.projectPath === 'antigravity') && runtime?.cwd
@@ -285,6 +286,7 @@ export class SessionIndex extends EventEmitter {
       runtime,
       hasDraft: Boolean(meta.draft && meta.draft.trim()),
       pendingQueueCount,
+      failedQueueCount,
       fileSize: summary.size,
       mtimeMs: summary.mtimeMs,
     };
