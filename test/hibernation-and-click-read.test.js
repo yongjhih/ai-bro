@@ -193,3 +193,81 @@ test('SessionIndex._computeLiveActivity builds grouped CLI-style actions, though
   assert.equal(live.steps.length, 2);
   assert.equal(live.steps[1].status, 'in_progress');
 });
+
+test('Queue API supports editing queued messages, cancelling queued, and dismissing failed messages', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr19-queue-'));
+  const claudeDir = path.join(root, 'claude');
+  const dataDir = path.join(root, 'data');
+  const projDir = path.join(claudeDir, 'projects', '-Users-dev-qtest');
+  fs.mkdirSync(projDir, { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'sessions'), { recursive: true });
+  const sid = '88888888-8888-8888-8888-888888888888';
+  fs.writeFileSync(
+    path.join(projDir, `${sid}.jsonl`),
+    JSON.stringify({
+      type: 'user',
+      uuid: 'u1',
+      sessionId: sid,
+      cwd: '/Users/dev/qtest',
+      timestamp: '2026-01-01T10:00:00.000Z',
+      message: { role: 'user', content: 'Hello' },
+    }) + '\n',
+  );
+
+  const app = await createApp({
+    dataDir,
+    claudeDir,
+    port: 0,
+    pollIntervalMs: 0,
+    adapters: ['claude-code'],
+  });
+  const { host, port } = await app.listen();
+  const base = `http://${host}:${port}`;
+
+  try {
+    const q1 = app.store.enqueueMessage({ sessionId: sid, text: 'Initial queued text', delivery: 'queued' });
+    const q2 = app.store.enqueueMessage({ sessionId: sid, text: 'Failed msg 1', delivery: 'failed' });
+    const q3 = app.store.enqueueMessage({ sessionId: sid, text: 'Failed msg 2', delivery: 'failed' });
+    const q4 = app.store.enqueueMessage({ sessionId: sid, text: 'Delivered msg', delivery: 'delivered' });
+
+    // Edit queued item
+    const patchOk = await fetch(`${base}/api/queue/${q1.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Edited queued text' }),
+    });
+    assert.equal(patchOk.status, 200);
+    const patched = await patchOk.json();
+    assert.equal(patched.item.text, 'Edited queued text');
+
+    // Editing a delivered item returns 409
+    const patchDelivered = await fetch(`${base}/api/queue/${q4.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Too late' }),
+    });
+    assert.equal(patchDelivered.status, 409);
+
+    // Cancel queued item
+    const delQueued = await fetch(`${base}/api/queue/${q1.id}`, { method: 'DELETE' });
+    assert.equal(delQueued.status, 200);
+    assert.equal(app.store.listQueue(sid).some((x) => x.id === q1.id), false);
+
+    // Bulk clear all failed items for session (preserves delivered item)
+    const clearFailed = await fetch(`${base}/api/sessions/${sid}/queue?delivery=failed`, {
+      method: 'DELETE',
+    });
+    assert.equal(clearFailed.status, 200);
+    const cleared = await clearFailed.json();
+    assert.equal(cleared.removed, 2);
+    const remaining = app.store.listQueue(sid);
+    assert.deepEqual(
+      remaining.map((x) => x.id),
+      [q4.id],
+    );
+    assert.ok(q2.id && q3.id);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

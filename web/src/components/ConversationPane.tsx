@@ -25,6 +25,7 @@ import {
   Square,
   Sun,
   Terminal,
+  Trash2,
   Upload,
   Wrench,
   X,
@@ -63,6 +64,7 @@ import {
   insertCodeIndent,
   isCursorInsideCodeFence,
 } from '@/lib/code-fence';
+import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson } from '@/lib/rejson';
 import type {
@@ -112,6 +114,13 @@ interface ConversationPaneProps {
     },
   ) => Promise<void>;
   onControlSession: (id: string, action: Record<string, unknown>) => Promise<void>;
+  onPatchQueueItem?: (
+    sessionId: string,
+    queueId: string,
+    patch: { text?: string; retry?: boolean },
+  ) => Promise<void>;
+  onDeleteQueueItem?: (sessionId: string, queueId: string) => Promise<void>;
+  onClearFailedQueue?: (sessionId: string) => Promise<void>;
 }
 
 const ATTENTION_OPTIONS: AttentionState[] = [
@@ -189,6 +198,9 @@ export function ConversationPane({
   onPatchSession,
   onSendMessage,
   onControlSession,
+  onPatchQueueItem,
+  onDeleteQueueItem,
+  onClearFailedQueue,
 }: ConversationPaneProps) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
@@ -202,6 +214,10 @@ export function ConversationPane({
     return Number.isFinite(saved) && saved >= 260 && saved <= 520 ? saved : 320;
   });
   const [sending, setSending] = useState(false);
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
+  const [editingQueueText, setEditingQueueText] = useState('');
+  const [editingQueueSuffix, setEditingQueueSuffix] = useState('');
+  const [busyQueueId, setBusyQueueId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -263,6 +279,9 @@ export function ConversationPane({
     setQuoteId(session.draftQuoteId || null);
     setRenaming(false);
     setRenameValue(session.title);
+    setEditingQueueId(null);
+    setEditingQueueText('');
+    setEditingQueueSuffix('');
     setAttachments([]);
     setDragActive(false);
     dragDepthRef.current = 0;
@@ -872,23 +891,195 @@ export function ConversationPane({
                   );
                 })}
 
-                {/* Outbound Queued / Sending / Delivered / AI Read messages appear immediately on the right */}
+                {/* Bulk clear failed messages when >= 2 failed items exist */}
+                {session.queue.filter((q) => q.delivery === 'failed').length >= 2 &&
+                  onClearFailedQueue && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        data-testid="clear-all-failed-btn"
+                        onClick={() => onClearFailedQueue(session.id).catch(() => {})}
+                        className="inline-flex items-center gap-1 rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-destructive transition-colors hover:bg-destructive/15"
+                      >
+                        <Trash2 className="size-3" />
+                        <span>
+                          {t.clearAllFailed(
+                            session.queue.filter((q) => q.delivery === 'failed').length,
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                {/* Outbound Queued / Sending / Delivered / AI Read / Failed messages appear immediately on the right */}
                 {session.queue.map((q) => {
                   const explicitAtts = Array.isArray(q.payload?.attachments)
                     ? (q.payload.attachments as UploadedAttachment[])
                     : null;
+                  const canManage = q.delivery === 'queued' || q.delivery === 'failed';
+                  const isEditing = editingQueueId === q.id;
+                  const isBusy = busyQueueId === q.id;
+
+                  const startEditQueue = () => {
+                    const parsed = parseMessageAttachments(q.text, explicitAtts);
+                    const suffixLines = parsed.attachments.map((a) => `[Attachment: ${a.localPath}]`);
+                    setEditingQueueId(q.id);
+                    setEditingQueueText(parsed.cleanText);
+                    setEditingQueueSuffix(suffixLines.join('\n'));
+                  };
+
+                  const saveEditQueue = async (retryAfter = false) => {
+                    if (!onPatchQueueItem) return;
+                    const combined = [editingQueueText.trim(), editingQueueSuffix]
+                      .filter(Boolean)
+                      .join('\n');
+                    if (!combined) return;
+                    setBusyQueueId(q.id);
+                    try {
+                      await onPatchQueueItem(session.id, q.id, {
+                        text: combined,
+                        ...(retryAfter ? { retry: true } : {}),
+                      });
+                      setEditingQueueId(null);
+                    } catch (err) {
+                      setActionNotice(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setBusyQueueId(null);
+                    }
+                  };
+
+                  const handleDeleteQueue = async () => {
+                    if (!onDeleteQueueItem) return;
+                    setBusyQueueId(q.id);
+                    try {
+                      await onDeleteQueueItem(session.id, q.id);
+                      if (editingQueueId === q.id) setEditingQueueId(null);
+                    } catch (err) {
+                      setActionNotice(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setBusyQueueId(null);
+                    }
+                  };
+
+                  const handleRetryQueue = async () => {
+                    if (!onPatchQueueItem) return;
+                    setBusyQueueId(q.id);
+                    try {
+                      await onPatchQueueItem(session.id, q.id, { retry: true });
+                    } catch (err) {
+                      setActionNotice(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setBusyQueueId(null);
+                    }
+                  };
+
                   return (
-                    <div key={q.id} className="flex flex-col items-end gap-1">
+                    <div
+                      key={q.id}
+                      data-testid={`queue-item-${q.id}`}
+                      className="flex flex-col items-end gap-1"
+                    >
                       <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary/95 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
-                        <RichMessageContent
-                          text={q.text}
-                          variant="user"
-                          locale={locale}
-                          githubRepo={session.githubRepo}
-                          explicitAttachments={explicitAtts}
-                        />
-                        <div className="mt-1.5 flex items-center justify-end gap-2">
+                        {isEditing ? (
+                          <div className="flex min-w-64 flex-col gap-2">
+                            <Textarea
+                              value={editingQueueText}
+                              onChange={(e) => setEditingQueueText(e.target.value)}
+                              {...compositionProps}
+                              onKeyDown={(e) => {
+                                if (isComposingEvent(e)) return;
+                                if (e.key === 'Escape') {
+                                  e.stopPropagation();
+                                  setEditingQueueId(null);
+                                } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                  e.preventDefault();
+                                  saveEditQueue(false);
+                                }
+                              }}
+                              rows={3}
+                              className="min-h-[68px] resize-none bg-background text-sm text-foreground"
+                              autoFocus
+                            />
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                className="h-7 px-2.5 text-xs"
+                                onClick={() => setEditingQueueId(null)}
+                                disabled={isBusy}
+                              >
+                                {t.cancel}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 bg-background px-2.5 text-xs text-foreground hover:bg-accent"
+                                onClick={() => saveEditQueue(false)}
+                                disabled={isBusy || (!editingQueueText.trim() && !editingQueueSuffix)}
+                              >
+                                {t.save}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <RichMessageContent
+                            text={q.text}
+                            variant="user"
+                            locale={locale}
+                            githubRepo={session.githubRepo}
+                            explicitAttachments={explicitAtts}
+                          />
+                        )}
+                        <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2">
                           <DeliveryBadge delivery={q.delivery} locale={locale} error={q.error} />
+                          {canManage && !isEditing && (
+                            <div className="flex items-center gap-1">
+                              {onPatchQueueItem && (
+                                <button
+                                  type="button"
+                                  data-testid={`queue-edit-${q.id}`}
+                                  onClick={startEditQueue}
+                                  disabled={isBusy}
+                                  className="inline-flex items-center gap-1 rounded-full bg-primary-foreground/15 px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-foreground/25"
+                                >
+                                  <Pencil className="size-2.5" />
+                                  <span>{t.editQueued}</span>
+                                </button>
+                              )}
+                              {q.delivery === 'failed' && onPatchQueueItem && (
+                                <button
+                                  type="button"
+                                  data-testid={`queue-retry-${q.id}`}
+                                  onClick={handleRetryQueue}
+                                  disabled={isBusy}
+                                  className="inline-flex items-center gap-1 rounded-full bg-primary-foreground/15 px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-foreground/25"
+                                >
+                                  <RotateCcw className="size-2.5" />
+                                  <span>{t.retryFailed}</span>
+                                </button>
+                              )}
+                              {onDeleteQueueItem && (
+                                <button
+                                  type="button"
+                                  data-testid={`queue-delete-${q.id}`}
+                                  onClick={handleDeleteQueue}
+                                  disabled={isBusy}
+                                  className="inline-flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-background"
+                                >
+                                  {q.delivery === 'failed' ? (
+                                    <X className="size-2.5" />
+                                  ) : (
+                                    <Trash2 className="size-2.5" />
+                                  )}
+                                  <span>
+                                    {q.delivery === 'failed' ? t.dismissFailed : t.cancelQueued}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                       {q.error && (

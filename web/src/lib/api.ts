@@ -65,6 +65,18 @@ export const api = {
       `/api/sessions/${encodeURIComponent(id)}/control`,
       { method: 'POST', body: JSON.stringify(action) },
     ),
+  patchQueueItem: (id: string, patch: { text?: string; retry?: boolean }) =>
+    request<{ ok: boolean; item: unknown }>(`/api/queue/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
+  deleteQueueItem: (id: string) =>
+    request<{ ok: boolean }>(`/api/queue/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  clearFailedQueue: (sessionId: string) =>
+    request<{ ok: boolean; removed: number }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/queue?delivery=failed`,
+      { method: 'DELETE' },
+    ),
   search: (q: string, sessionId?: string | null) => {
     const params = new URLSearchParams({ q });
     if (sessionId) params.set('sessionId', sessionId);
