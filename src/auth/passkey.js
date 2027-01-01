@@ -12,11 +12,13 @@ function base64urlDecode(str) {
 
 function createDefaultAuthState() {
   return {
-    version: 1,
+    version: 2,
     secret: crypto.randomBytes(32).toString('hex'),
     originGrants: {}, // origin -> { origin, approvedAt, approvedBy }
     pendingRequests: {}, // origin -> { origin, code, createdAt }
     passkeys: {}, // credentialId -> { credentialId, origin, publicKeyPem, signCount, label, createdAt }
+    clientSessions: {}, // jti -> { id, origin, credentialId, label, userAgent, createdAt, lastUsedAt, expiresAt }
+    revokedBefore: 0, // epoch ms: any legacy token without jti issued before this is invalid
   };
 }
 
@@ -52,7 +54,10 @@ export class PasskeyAuthManager {
         originGrants: parsed.originGrants || {},
         pendingRequests: parsed.pendingRequests || {},
         passkeys: parsed.passkeys || {},
+        clientSessions: parsed.clientSessions || {},
+        revokedBefore: Number(parsed.revokedBefore || 0),
       };
+      this._pruneExpiredSessions();
     } catch {
       this.state = createDefaultAuthState();
       this.save();
@@ -80,11 +85,33 @@ export class PasskeyAuthManager {
     }
   }
 
+  _pruneExpiredSessions() {
+    const now = Date.now();
+    let changed = false;
+    for (const [id, sess] of Object.entries(this.state.clientSessions || {})) {
+      if (
+        !sess ||
+        new Date(sess.expiresAt).getTime() <= now ||
+        !this.state.originGrants[sess.origin] ||
+        !this.state.passkeys[sess.credentialId]
+      ) {
+        delete this.state.clientSessions[id];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   listOrigins() {
+    if (this._pruneExpiredSessions()) this.save();
+    const sessions = Object.values(this.state.clientSessions || {}).sort(
+      (a, b) => new Date(b.lastUsedAt || b.createdAt).getTime() - new Date(a.lastUsedAt || a.createdAt).getTime(),
+    );
     return {
       approved: Object.values(this.state.originGrants),
       pending: Object.values(this.state.pendingRequests),
       passkeys: Object.values(this.state.passkeys).map(({ publicKeyPem: _pk, ...rest }) => rest),
+      sessions,
     };
   }
 
@@ -169,14 +196,56 @@ export class PasskeyAuthManager {
 
   revokeOrigin(origin) {
     const norm = this.normalizeOrigin(origin);
-    const existed = Boolean(this.state.originGrants[norm] || this.state.pendingRequests[norm]);
+    const existed = Boolean(
+      this.state.originGrants[norm] ||
+        this.state.pendingRequests[norm] ||
+        Object.values(this.state.passkeys).some((pk) => pk.origin === norm) ||
+        Object.values(this.state.clientSessions || {}).some((s) => s.origin === norm),
+    );
     delete this.state.originGrants[norm];
     delete this.state.pendingRequests[norm];
     for (const [credId, pk] of Object.entries(this.state.passkeys)) {
       if (pk.origin === norm) delete this.state.passkeys[credId];
     }
+    for (const [sid, sess] of Object.entries(this.state.clientSessions || {})) {
+      if (sess.origin === norm) delete this.state.clientSessions[sid];
+    }
     this.save();
     return existed;
+  }
+
+  revokePasskey(credentialId) {
+    const id = String(credentialId || '');
+    const existed = Boolean(this.state.passkeys[id]);
+    delete this.state.passkeys[id];
+    for (const [sid, sess] of Object.entries(this.state.clientSessions || {})) {
+      if (sess.credentialId === id) delete this.state.clientSessions[sid];
+    }
+    if (existed) this.save();
+    return existed;
+  }
+
+  revokeClientSession(sessionId) {
+    const id = String(sessionId || '');
+    const existed = Boolean(this.state.clientSessions?.[id]);
+    if (this.state.clientSessions) delete this.state.clientSessions[id];
+    if (existed) this.save();
+    return existed;
+  }
+
+  revokeAll() {
+    const summary = {
+      origins: Object.keys(this.state.originGrants).length,
+      passkeys: Object.keys(this.state.passkeys).length,
+      sessions: Object.keys(this.state.clientSessions || {}).length,
+    };
+    this.state.originGrants = {};
+    this.state.pendingRequests = {};
+    this.state.passkeys = {};
+    this.state.clientSessions = {};
+    this.state.revokedBefore = Date.now();
+    this.save();
+    return summary;
   }
 
   createRegistrationOptions(origin) {
@@ -207,7 +276,7 @@ export class PasskeyAuthManager {
     };
   }
 
-  verifyRegistration({ origin, credentialId, publicKeySpkiBase64url, clientDataJSON, label = 'Passkey' }) {
+  verifyRegistration({ origin, credentialId, publicKeySpkiBase64url, clientDataJSON, label = 'Passkey', userAgent = '' }) {
     const norm = this.normalizeOrigin(origin);
     if (!this.state.originGrants[norm]) {
       throw Object.assign(new Error('Origin not approved'), { statusCode: 403 });
@@ -243,7 +312,7 @@ export class PasskeyAuthManager {
     this.state.passkeys[record.credentialId] = record;
     this.save();
 
-    const token = this.issueToken(norm, record.credentialId);
+    const token = this.issueToken(norm, record.credentialId, { userAgent, label: record.label });
     return { ok: true, credentialId: record.credentialId, token };
   }
 
@@ -274,7 +343,7 @@ export class PasskeyAuthManager {
     };
   }
 
-  verifyLogin({ origin, credentialId, clientDataJSON, authenticatorData, signature }) {
+  verifyLogin({ origin, credentialId, clientDataJSON, authenticatorData, signature, userAgent = '' }) {
     const norm = this.normalizeOrigin(origin);
     const cred = this.state.passkeys[credentialId];
     if (!cred || cred.origin !== norm || !this.state.originGrants[norm]) {
@@ -323,16 +392,38 @@ export class PasskeyAuthManager {
       this.save();
     }
 
-    const token = this.issueToken(norm, cred.credentialId);
+    const token = this.issueToken(norm, cred.credentialId, { userAgent, label: cred.label });
     return { ok: true, credentialId: cred.credentialId, token };
   }
 
-  issueToken(origin, credentialId, ttlMs = 12 * 60 * 60 * 1000) {
+  issueToken(origin, credentialId, opts = 12 * 60 * 60 * 1000) {
+    const ttlMs = typeof opts === 'number' ? opts : Number(opts?.ttlMs || 12 * 60 * 60 * 1000);
+    const userAgent = typeof opts === 'object' && opts?.userAgent ? String(opts.userAgent).slice(0, 240) : '';
+    const label = typeof opts === 'object' && opts?.label ? String(opts.label) : 'Passkey';
+    const now = Date.now();
+    const exp = now + ttlMs;
+    const jti = crypto.randomBytes(12).toString('base64url');
     const payload = {
+      jti,
       origin,
       credentialId,
-      exp: Date.now() + ttlMs,
+      iat: now,
+      exp,
     };
+    this.state.clientSessions = this.state.clientSessions || {};
+    this.state.clientSessions[jti] = {
+      id: jti,
+      origin,
+      credentialId,
+      label,
+      userAgent,
+      createdAt: new Date(now).toISOString(),
+      lastUsedAt: new Date(now).toISOString(),
+      expiresAt: new Date(exp).toISOString(),
+    };
+    this._pruneExpiredSessions();
+    this.save();
+
     const encoded = base64urlEncode(JSON.stringify(payload));
     const sig = crypto.createHmac('sha256', this.state.secret).update(encoded).digest('base64url');
     return `${encoded}.${sig}`;
@@ -350,9 +441,23 @@ export class PasskeyAuthManager {
     if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return null;
     try {
       const payload = JSON.parse(base64urlDecode(encoded).toString('utf8'));
-      if (payload.exp < Date.now()) return null;
+      const now = Date.now();
+      if (payload.exp < now) return null;
       if (expectedOrigin && payload.origin !== this.normalizeOrigin(expectedOrigin)) return null;
       if (!this.state.originGrants[payload.origin]) return null;
+      if (!this.state.passkeys[payload.credentialId]) return null;
+      if (this.state.revokedBefore && Number(payload.iat || 0) < this.state.revokedBefore) {
+        return null;
+      }
+      if (payload.jti) {
+        const sess = this.state.clientSessions?.[payload.jti];
+        if (!sess) return null;
+        const lastUsedMs = new Date(sess.lastUsedAt || sess.createdAt).getTime();
+        if (now - lastUsedMs > 60_000) {
+          sess.lastUsedAt = new Date(now).toISOString();
+          this.save();
+        }
+      }
       return payload;
     } catch {
       return null;

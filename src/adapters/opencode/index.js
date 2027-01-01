@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { BaseAdapter } from '../interface.js';
 
 /**
@@ -99,5 +100,28 @@ export class OpenCodeAdapter extends BaseAdapter {
       pendingChoice: null,
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 0, costUSD: 0, byModel: [] },
     };
+  }
+
+  async deliverMessage(session, item) {
+    const rawId = String(session.id || '').replace(/^opencode:/, '');
+    return new Promise((resolve) => {
+      const child = spawn('opencode', ['run', '--session', rawId, String(item.text || '')], {
+        cwd: session.projectPath || process.cwd(),
+        stdio: ['ignore', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
+      });
+      let stderr = '';
+      child.stderr?.on('data', (c) => {
+        stderr += c.toString('utf8');
+      });
+      child.on('error', (err) => resolve({ ok: false, error: `opencode CLI unavailable: ${err.message}` }));
+      child.on('close', (code) => {
+        if (code === 0) {
+          resolve({ ok: true, status: 'read_by_ai', deliveryMethod: 'headless', wokeIn: 'headless_delivery' });
+        } else {
+          resolve({ ok: false, error: stderr.trim().slice(0, 400) || `opencode exited with ${code}` });
+        }
+      });
+    });
   }
 }

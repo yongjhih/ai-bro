@@ -216,14 +216,15 @@ export class ClaudeCodeAdapter extends BaseAdapter {
   }
 
   async deliverMessage(session, queueItem) {
-    if (session.runtimeKind === 'iterm' && session.runtime?.iterm?.itermSessionId) {
+    if (!session.hibernated && session.runtimeKind === 'iterm' && session.runtime?.iterm?.itermSessionId) {
       return deliverToItermSession({
         itermSessionId: session.runtime.iterm.itermSessionId,
         item: queueItem,
       });
     }
 
-    // Background or ended session: resume cleanly via official `claude --resume`
+    // Hibernated, background, or ended session: attach headlessly via official `claude --resume -p`
+    // without needing to open a terminal window!
     if (queueItem.kind === 'approve' || queueItem.kind === 'deny') {
       return {
         ok: false,
@@ -233,7 +234,7 @@ export class ClaudeCodeAdapter extends BaseAdapter {
 
     return deliverViaClaudeResume({
       sessionId: session.id,
-      cwd: session.projectPath,
+      cwd: session.hibernated?.cwd || session.projectPath,
       text: queueItem.text,
       model: session.model,
       permissionMode: session.permissionMode,

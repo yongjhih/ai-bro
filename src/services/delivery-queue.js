@@ -141,7 +141,7 @@ export class DeliveryQueueService {
       // Only clear hibernated mark AFTER delivery actually succeeded
       if (session.hibernated) {
         this.store.updateSessionMeta(session.id, { hibernated: null });
-        this.store.markHibernationWoken(session.id, 'message_delivery');
+        this.store.markHibernationWoken(session.id, res.wokeIn || 'message_delivery');
       }
 
       const updated = this.store.updateQueueItem(item.id, {

@@ -367,6 +367,14 @@ export interface WorkspaceTree {
     idleRamMb?: number;
     todosOpen: number;
   };
+  usageSummary?: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheCreationTokens: number;
+    totalTokens: number;
+    costUSD: number;
+  };
   progress: {
     total: number;
     indexed: number;
@@ -387,6 +395,44 @@ export interface SearchResult {
   timestamp: string | null;
 }
 
+export interface AuthorizedOriginGrant {
+  origin: string;
+  approvedAt: string;
+  approvedBy: string;
+}
+
+export interface PendingOriginGrant {
+  origin: string;
+  code: string;
+  createdAt: string;
+}
+
+export interface AuthorizedPasskey {
+  credentialId: string;
+  origin: string;
+  signCount: number;
+  label: string;
+  createdAt: string;
+}
+
+export interface AuthorizedClientSession {
+  id: string;
+  origin: string;
+  credentialId: string;
+  label: string;
+  userAgent: string;
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+}
+
+export interface AuthOriginsResponse {
+  approved: AuthorizedOriginGrant[];
+  pending: PendingOriginGrant[];
+  passkeys: AuthorizedPasskey[];
+  sessions: AuthorizedClientSession[];
+}
+
 export interface HealthInfo {
   ok: boolean;
   name: string;
@@ -395,6 +441,12 @@ export interface HealthInfo {
   uptimeSec: number;
   runningSessions: number;
   billing: BillingInfo | null;
+  authSummary?: {
+    approvedOrigins: number;
+    pendingOrigins: number;
+    passkeys: number;
+    activeSessions: number;
+  };
   capabilities: {
     claude: boolean;
     iterm: boolean;

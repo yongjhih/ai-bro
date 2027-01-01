@@ -6,6 +6,8 @@ import { ResizeHandle } from '@/components/ResizeHandle';
 import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
 import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
+import { StatusBar } from '@/components/StatusBar';
+import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import {
   LocalAuthorizePage,
   LocalConsentDialog,
@@ -14,7 +16,7 @@ import {
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import type { Locale } from '@/lib/i18n';
-import type { SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+import type { HealthInfo, SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
 const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
 
@@ -54,6 +56,8 @@ export default function App() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
   const [tree, setTree] = useState<WorkspaceTree | null>(null);
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [clientsDialogOpen, setClientsDialogOpen] = useState(false);
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
@@ -122,6 +126,15 @@ export default function App() {
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const refreshHealth = useCallback(async () => {
+    try {
+      const h = await api.health();
+      setHealth(h);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const refreshTree = useCallback(async () => {
@@ -197,14 +210,32 @@ export default function App() {
   useEffect(() => {
     if (!remoteConnected) return;
     refreshTree();
+    refreshHealth();
+    const onAuthRevoked = () => {
+      if (!isRemoteHost()) return;
+      window.sessionStorage.removeItem('ai-chat:auth-token');
+      window.sessionStorage.removeItem('ai-bro:auth-token');
+      setRemoteConnected(false);
+    };
+    window.addEventListener('ai-chat:auth-revoked', onAuthRevoked);
     const close = api.openEvents((eventType, payload) => {
+      if (eventType === 'auth.revoked') {
+        onAuthRevoked();
+        return;
+      }
+      if (eventType === 'auth.clients_updated') {
+        refreshHealth();
+        return;
+      }
       if (eventType === 'auth.origin_requested' && !isRemoteHost() && payload && typeof payload === 'object') {
         const req = payload as PendingOriginRequest;
         if (req.origin) setPendingConsent(req);
+        refreshHealth();
         return;
       }
       if (eventType === 'auth.origin_approved' || eventType === 'auth.origin_denied') {
         setPendingConsent(null);
+        refreshHealth();
         return;
       }
       if (eventType === 'ui.navigate' && payload && typeof payload === 'object') {
@@ -228,8 +259,11 @@ export default function App() {
       refreshTree();
       if (activeSessionIdRef.current) refreshSession(activeSessionIdRef.current, { silent: true });
     });
-    return close;
-  }, [remoteConnected, refreshTree, refreshSession, navigate]);
+    return () => {
+      window.removeEventListener('ai-chat:auth-revoked', onAuthRevoked);
+      close();
+    };
+  }, [remoteConnected, refreshTree, refreshHealth, refreshSession, navigate]);
 
   // Select first session automatically on root load when available
   useEffect(() => {
@@ -482,7 +516,16 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
       <LocalConsentDialog
         request={pendingConsent}
         locale={locale}
-        onResolved={() => setPendingConsent(null)}
+        onResolved={() => {
+          setPendingConsent(null);
+          refreshHealth();
+        }}
+      />
+      <AuthorizedClientsDialog
+        open={clientsDialogOpen}
+        locale={locale}
+        onOpenChange={setClientsDialogOpen}
+        onChanged={refreshHealth}
       />
       <NewSessionDialog
         open={newSessionOpen}
@@ -495,8 +538,9 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           window.setTimeout(() => refreshTree(), 1800);
         }}
       />
-      <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
-        <SidebarTree
+      <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <SidebarTree
           open={sidebarOpen}
           width={sidebarWidth}
           resizing={sidebarResizing}
@@ -594,6 +638,15 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             onControlSession={handleControlSession}
           />
         )}
+        </div>
+        <StatusBar
+          tree={tree}
+          health={health}
+          locale={locale}
+          isRemote={isRemoteHost()}
+          onSelectView={handleSelectView}
+          onOpenClients={() => setClientsDialogOpen(true)}
+        />
       </div>
     </TooltipProvider>
   );

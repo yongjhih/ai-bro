@@ -12,6 +12,9 @@ import { SidebarTree } from '@/components/SidebarTree';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
 import { InlineCodeComposer } from '@/components/InlineCodeComposer';
 import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from '@/components/UsageCharts';
+import { StatusBar } from '@/components/StatusBar';
+import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
+import { api } from '@/lib/api';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
   extractComposerCodeBlocks,
@@ -1576,5 +1579,112 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.keyDown(ta, { key: 'Enter' });
     await waitFor(() => expect(sent).toEqual(['hello world foo']));
     expect(screen.queryByTestId('vim-mode-pill')).toBeNull();
+  });
+
+  it('renders StatusBar with total usage, session counts, and authorized clients button', () => {
+    const selectedViews: string[] = [];
+    let openedClients = 0;
+
+    render(
+      <StatusBar
+        locale="zh-TW"
+        isRemote={false}
+        tree={{
+          projects: [],
+          unassignedTodos: [],
+          counts: {
+            total: 12,
+            waiting: 2,
+            unread: 3,
+            running: 1,
+            pinned: 1,
+            snoozed: 0,
+            hibernated: 4,
+            todosOpen: 2,
+          },
+          usageSummary: {
+            inputTokens: 10_000,
+            outputTokens: 2_500,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            totalTokens: 12_500,
+            costUSD: 1.25,
+          },
+          progress: { total: 12, indexed: 12, complete: true, lastScanAt: null },
+        }}
+        health={{
+          ok: true,
+          name: 'ai-chat',
+          version: '0.1.0',
+          pid: 1,
+          uptimeSec: 10,
+          runningSessions: 1,
+          billing: { mode: 'api_key', provider: 'anthropic' },
+          authSummary: { approvedOrigins: 1, pendingOrigins: 0, passkeys: 1, activeSessions: 2 },
+          capabilities: { claude: true, iterm: true, gh: true, jira: false, docker: false, platform: 'darwin' },
+        }}
+        onSelectView={(v) => selectedViews.push(v)}
+        onOpenClients={() => {
+          openedClients += 1;
+        }}
+      />,
+    );
+
+    const bar = screen.getByTestId('app-status-bar');
+    expect(bar.textContent).toContain('2 等我處理');
+    expect(bar.textContent).toContain('1 執行中');
+    expect(bar.textContent).toContain('4 已休眠');
+    expect(screen.getByTestId('status-bar-usage').textContent).toContain('12.5K tok');
+    expect(screen.getByTestId('status-bar-usage').textContent).toContain('$1.25');
+    expect(screen.getByTestId('status-bar-clients').textContent).toContain('已授權裝置 (2)');
+
+    fireEvent.click(screen.getByTestId('status-bar-usage'));
+    expect(selectedViews).toEqual(['usage']);
+    fireEvent.click(screen.getByTestId('status-bar-clients'));
+    expect(openedClients).toBe(1);
+  });
+
+  it('lists authorized origins, sessions, and passkeys in AuthorizedClientsDialog and supports revocation', async () => {
+    const originsSpy = vi.spyOn(api, 'authOrigins').mockResolvedValue({
+      approved: [
+        { origin: 'https://yongjhih.github.io', approvedAt: '2027-01-02T01:00:00Z', approvedBy: 'local-web' },
+      ],
+      pending: [],
+      passkeys: [
+        { credentialId: 'cred-abc123456789', origin: 'https://yongjhih.github.io', signCount: 3, label: 'Touch ID', createdAt: '2027-01-02T01:00:00Z' },
+      ],
+      sessions: [
+        {
+          id: 'sess-tok-1',
+          origin: 'https://yongjhih.github.io',
+          credentialId: 'cred-abc123456789',
+          label: 'Touch ID',
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0 Safari/537.36',
+          createdAt: '2027-01-02T01:00:00Z',
+          lastUsedAt: '2027-01-02T01:10:00Z',
+          expiresAt: '2027-01-02T13:00:00Z',
+        },
+      ],
+    });
+    const revokeSessSpy = vi.spyOn(api, 'revokeClientSession').mockResolvedValue({ ok: true });
+    const revokeOriginSpy = vi.spyOn(api, 'revokeOrigin').mockResolvedValue({ ok: true });
+
+    render(<AuthorizedClientsDialog open={true} locale="zh-TW" onOpenChange={() => {}} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('authorized-origin-https://yongjhih.github.io')).toBeTruthy();
+      expect(screen.getByTestId('authorized-session-sess-tok-1')).toBeTruthy();
+      expect(screen.getByTestId('authorized-passkey-cred-abc123456789')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByTestId('revoke-session-sess-tok-1'));
+    await waitFor(() => expect(revokeSessSpy).toHaveBeenCalledWith('sess-tok-1'));
+
+    fireEvent.click(screen.getByTestId('revoke-origin-https://yongjhih.github.io'));
+    await waitFor(() => expect(revokeOriginSpy).toHaveBeenCalledWith('https://yongjhih.github.io'));
+
+    originsSpy.mockRestore();
+    revokeSessSpy.mockRestore();
+    revokeOriginSpy.mockRestore();
   });
 });

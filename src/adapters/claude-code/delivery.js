@@ -325,7 +325,13 @@ export async function deliverViaClaudeResume({
     });
     child.on('close', (code) => {
       if (code === 0) {
-        resolve({ ok: true, status: 'read_by_ai', output: stdout.slice(0, 4000) });
+        resolve({
+          ok: true,
+          status: 'read_by_ai',
+          deliveryMethod: 'headless',
+          wokeIn: 'headless_delivery',
+          output: stdout.slice(0, 4000),
+        });
       } else {
         resolve({
           ok: false,
