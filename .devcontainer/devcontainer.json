@@ -1,0 +1,30 @@
+{
+  "name": "ai-bro",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "forwardPorts": [3847, 5173],
+  "portsAttributes": {
+    "3847": {
+      "label": "ai-bro server",
+      "onAutoForward": "notify"
+    },
+    "5173": {
+      "label": "ai-bro web dev",
+      "onAutoForward": "silent"
+    }
+  },
+  "mounts": [
+    "source=${localEnv:HOME}${localEnv:USERPROFILE}/.claude,target=/home/node/.claude,type=bind,readonly,consistency=cached"
+  ],
+  "postCreateCommand": "npm run hooks:install && npm --prefix web ci",
+  "remoteUser": "node",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "bradlc.vscode-tailwindcss"
+      ]
+    }
+  }
+}

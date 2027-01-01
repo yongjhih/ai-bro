@@ -141,7 +141,11 @@ export async function createApp(overrides = {}) {
         );
       }
       const authHeader = String(req.headers.authorization || '');
-      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const bearer = authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : pathname === '/api/events'
+          ? String(reqUrl.searchParams.get('token') || '').trim()
+          : '';
       if (!auth.verifyToken(bearer, origin)) {
         return sendJson(
           res,

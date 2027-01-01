@@ -1,21 +1,38 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarTree, type AppView } from '@/components/SidebarTree';
 import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
+import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import type { Locale } from '@/lib/i18n';
 import type { SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
-function parseRoute(pathname: string): { view: AppView; sessionId: string | null } {
-  if (pathname.startsWith('/s/')) {
-    return { view: 'chat', sessionId: decodeURIComponent(pathname.slice(3)) };
+const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+
+function stripBase(pathname: string): string {
+  if (BASE_PATH && pathname.startsWith(BASE_PATH)) {
+    const rest = pathname.slice(BASE_PATH.length);
+    return rest.startsWith('/') ? rest : `/${rest}`;
   }
-  if (pathname === '/search') return { view: 'search', sessionId: null };
-  if (pathname === '/timeline') return { view: 'timeline', sessionId: null };
-  if (pathname === '/usage') return { view: 'usage', sessionId: null };
-  if (pathname === '/ai-chat') return { view: 'ai-chat', sessionId: null };
+  return pathname || '/';
+}
+
+function withBase(subpath: string): string {
+  const clean = subpath.startsWith('/') ? subpath : `/${subpath}`;
+  return `${BASE_PATH}${clean}` || '/';
+}
+
+function parseRoute(pathname: string): { view: AppView; sessionId: string | null } {
+  const rel = stripBase(pathname);
+  if (rel.startsWith('/s/')) {
+    return { view: 'chat', sessionId: decodeURIComponent(rel.slice(3)) };
+  }
+  if (rel === '/search') return { view: 'search', sessionId: null };
+  if (rel === '/timeline') return { view: 'timeline', sessionId: null };
+  if (rel === '/usage') return { view: 'usage', sessionId: null };
+  if (rel === '/ai-chat') return { view: 'ai-chat', sessionId: null };
   return { view: 'chat', sessionId: null };
 }
 
@@ -23,12 +40,18 @@ export default function App() {
   const initialRoute = parseRoute(window.location.pathname);
   const [view, setView] = useState<AppView>(initialRoute.view);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(initialRoute.sessionId);
+  const activeSessionIdRef = useRef<string | null>(activeSessionId);
+  activeSessionIdRef.current = activeSessionId;
   const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
   const [tree, setTree] = useState<WorkspaceTree | null>(null);
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [remoteConnected, setRemoteConnected] = useState<boolean>(() => {
+    if (!isRemoteHost()) return true;
+    return Boolean(window.sessionStorage.getItem('ai-bro:auth-token'));
+  });
   const [locale, setLocale] = useState<Locale>(() => {
     const saved = window.localStorage.getItem('ai-bro:locale');
     return saved === 'en' ? 'en' : 'zh-TW';
@@ -50,8 +73,9 @@ export default function App() {
   }, [locale]);
 
   const navigate = useCallback((nextPath: string, nextView: AppView, nextSessionId: string | null) => {
-    if (window.location.pathname !== nextPath) {
-      window.history.pushState({ view: nextView, sessionId: nextSessionId }, '', nextPath);
+    const full = withBase(nextPath);
+    if (window.location.pathname !== full) {
+      window.history.pushState({ view: nextView, sessionId: nextSessionId }, '', full);
     }
     setView(nextView);
     if (nextSessionId !== undefined) setActiveSessionId(nextSessionId);
@@ -90,6 +114,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!remoteConnected) return;
     refreshTree();
     const close = api.openEvents((eventType, payload) => {
       if (eventType === 'ui.navigate' && payload && typeof payload === 'object') {
@@ -98,15 +123,15 @@ export default function App() {
           setHighlightMessageId(nav.messageId || null);
           navigate(`/s/${encodeURIComponent(nav.sessionId)}`, 'chat', nav.sessionId);
         } else if (nav.view) {
-          navigate(nav.view === 'chat' ? '/' : `/${nav.view}`, nav.view, activeSessionId);
+          navigate(nav.view === 'chat' ? '/' : `/${nav.view}`, nav.view, activeSessionIdRef.current);
         }
         return;
       }
       refreshTree();
-      if (activeSessionId) refreshSession(activeSessionId);
+      if (activeSessionIdRef.current) refreshSession(activeSessionIdRef.current);
     });
     return close;
-  }, [refreshTree, refreshSession, activeSessionId, navigate]);
+  }, [remoteConnected, refreshTree, refreshSession, navigate]);
 
   // Select first session automatically on root load when available
   useEffect(() => {
@@ -200,6 +225,20 @@ export default function App() {
     await api.deleteTodo(id);
     await refreshTree();
   };
+
+  if (!remoteConnected) {
+    return (
+      <TooltipProvider>
+        <RemoteConnectGate
+          locale={locale}
+          onConnected={() => {
+            setRemoteConnected(true);
+            refreshTree();
+          }}
+        />
+      </TooltipProvider>
+    );
+  }
 
   return (
     <TooltipProvider>

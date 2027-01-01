@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <title>ai-bro — MCP Pages</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-row">
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <nav class="nav-links">
+        <a href="./index.html">Overview</a>
+        <a href="./app/">Open /app</a>
+        <a href="./architecture.html">Architecture</a>
+        <a href="./handbook.html">Handbook</a>
+        <a href="./covpages/">Coverage</a>
+        <a href="./mcp.html" aria-current="page">MCP Page</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container page-main">
+    <h1>ai-bro MCP Pages (WebMCP)</h1>
+    <p class="lead">
+      Register this page with <code>ai-proxy</code> so your local AI tools can inspect ai-bro documentation,
+      session status, and workspace to-dos through WebMCP without ever exposing credentials in shared browser storage.
+    </p>
+
+    <div class="callout">
+      <strong>Safety boundary:</strong> WebMCP tools on this page are strictly read-only or to-do management helpers.
+      AI agents can never submit conversation replies or approve permission prompts on your behalf.
+    </div>
+
+    <div id="mcp-catalog"></div>
+  </main>
+
+  <script type="module">
+    import { mountMcpPageUi } from './web/ui.mjs';
+
+    const DOCS_INDEX = [
+      {
+        slug: 'overview',
+        title: 'ai-bro Messenger Overview',
+        url: './index.html',
+        summary: 'Local-first messenger for concurrent Claude Code, Codex, Antigravity (agy), and opencode sessions.',
+      },
+      {
+        slug: 'app',
+        title: 'Live Messenger Web App (/app)',
+        url: './app/',
+        summary: 'Connect from GitHub Pages to local ai-bro serve via local origin approval and WebAuthn Passkey login.',
+      },
+      {
+        slug: 'architecture',
+        title: 'Technical Architecture',
+        url: './architecture.html',
+        summary: 'Pluggable adapter interface, strictly read-only ~/.claude ingestion, terminal screen verification, persistent queue, and Passkey auth.',
+      },
+      {
+        slug: 'handbook',
+        title: 'Developer Handbook',
+        url: './handbook.html',
+        summary: 'Zero-dependency Node server, shadcn/ui web app, Windows/macOS/Linux support, .devcontainer, .devsandbox, Docker, and signed releases.',
+      },
+      {
+        slug: 'coverage',
+        title: 'Unit Test Coverage (covpages)',
+        url: './covpages/',
+        summary: 'Interactive line, branch, and function test coverage report generated with covpages.',
+      },
+    ];
+
+    const tools = [
+      {
+        name: 'search_docs',
+        description: 'Search ai-bro documentation pages, installation guides, and architecture references.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: 'Keyword to search in ai-bro docs' },
+          },
+          required: ['query'],
+          additionalProperties: false,
+        },
+        annotations: {
+          title: 'Search ai-bro Docs',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+        async execute({ query }) {
+          const q = String(query || '').toLowerCase();
+          return {
+            query,
+            matches: DOCS_INDEX.filter(
+              (d) => d.title.toLowerCase().includes(q) || d.summary.toLowerCase().includes(q) || d.slug.includes(q),
+            ),
+          };
+        },
+      },
+      {
+        name: 'compare_installers',
+        description: 'Return the official comparison between the Desktop App and the Server Package so users pick the right installer.',
+        inputSchema: {
+          type: 'object',
+          properties: {},
+          additionalProperties: false,
+        },
+        annotations: {
+          title: 'Compare Desktop App vs Server Package',
+          readOnlyHint: true,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+        async execute() {
+          return {
+            desktop_app: {
+              audience: 'Everyday users who want a single double-click app that launches the local server and Messenger UI automatically.',
+              includes: ['Bundled zero-dep Node server', 'Automatic launcher', 'Verified checksums + macOS codesign script'],
+            },
+            server_package: {
+              audience: 'Developers who prefer using the hosted GitHub Pages /app (via Passkey), CLI, or MCP directly.',
+              includes: ['Zero-dependency Node server & CLI', 'Local Web UI', 'STDIO & HTTP MCP', 'SHA-256 + GitHub Build Attestation'],
+            },
+          };
+        },
+      },
+      {
+        name: 'open_app_route',
+        description: 'Open a specific view in the ai-bro /app Web UI (chat, search, timeline, usage, ai-chat). Invoke only when explicitly requested by the human user.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            view: { type: 'string', enum: ['chat', 'search', 'timeline', 'usage', 'ai-chat'] },
+          },
+          required: ['view'],
+          additionalProperties: false,
+        },
+        annotations: {
+          title: 'Open ai-bro /app View',
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+        async execute({ view }) {
+          const target = view === 'chat' ? './app/' : `./app/${view}`;
+          return { url: new URL(target, window.location.href).href, view };
+        },
+      },
+    ];
+
+    mountMcpPageUi({
+      container: document.getElementById('mcp-catalog'),
+      title: 'ai-bro WebMCP Tools',
+      tools,
+    });
+  </script>
+</body>
+</html>

@@ -232,7 +232,10 @@ export class ClaudeCodeAdapter extends BaseAdapter {
           };
         }
         const ok = await sendItermControlChar(itermId, 3); // Ctrl+C
-        return ok ? { ok: true } : { ok: false, error: 'Failed to send Ctrl+C to iTerm2 session.' };
+        if (!ok) return { ok: false, error: 'Failed to send Ctrl+C to iTerm2 session.' };
+        await new Promise((r) => setTimeout(r, 300));
+        const screenAfter = await readItermScreen(itermId);
+        return { ok: true, data: { screenChanged: screenAfter !== screen } };
       }
       if (session.runtime?.pid) {
         try {
@@ -256,7 +259,13 @@ export class ClaudeCodeAdapter extends BaseAdapter {
           };
         }
         const ok = await writeItermText(itermId, `/model ${action.model}`, { newline: true });
-        return ok ? { ok: true, data: { model: action.model } } : { ok: false, error: 'Failed to send /model command.' };
+        if (!ok) return { ok: false, error: 'Failed to send /model command.' };
+        await new Promise((r) => setTimeout(r, 300));
+        const screenAfter = await readItermScreen(itermId);
+        if (screenAfter === screen) {
+          return { ok: false, error: 'Terminal screen did not change after /model command.' };
+        }
+        return { ok: true, data: { model: action.model } };
       }
       return { ok: true, data: { model: action.model, appliesOnNextResume: true } };
     }
@@ -271,8 +280,14 @@ export class ClaudeCodeAdapter extends BaseAdapter {
             error: `Cannot switch permission mode while terminal is "${cls.state}" (${cls.reason})`,
           };
         }
-        const ok = await writeItermText(itermId, `/mode ${action.mode}`, { newline: true });
-        return ok ? { ok: true, data: { mode: action.mode } } : { ok: false, error: 'Failed to send /mode command.' };
+        const ok = await writeItermText(itermId, `/permissions ${action.mode}`, { newline: true });
+        if (!ok) return { ok: false, error: 'Failed to send permission mode command.' };
+        await new Promise((r) => setTimeout(r, 300));
+        const screenAfter = await readItermScreen(itermId);
+        if (screenAfter === screen) {
+          return { ok: false, error: 'Terminal screen did not change after permission mode command.' };
+        }
+        return { ok: true, data: { mode: action.mode } };
       }
       return { ok: true, data: { mode: action.mode, appliesOnNextResume: true } };
     }

@@ -240,8 +240,24 @@ export class PasskeyAuthManager {
     }
     this.challenges.delete(clientData.challenge);
 
-    // WebAuthn assertion verification: verify(authenticatorData || SHA256(clientDataJSON))
+    // WebAuthn assertion verification: rpIdHash + User Present flag + signature + monotonic signCount
     const authDataBuf = base64urlDecode(authenticatorData);
+    if (authDataBuf.length < 37) {
+      throw Object.assign(new Error('Invalid authenticatorData length'), { statusCode: 400 });
+    }
+    const expectedRpIdHash = crypto.createHash('sha256').update(new URL(norm).hostname).digest();
+    if (!crypto.timingSafeEqual(authDataBuf.subarray(0, 32), expectedRpIdHash)) {
+      throw Object.assign(new Error('WebAuthn rpIdHash mismatch'), { statusCode: 401 });
+    }
+    const flags = authDataBuf[32];
+    if ((flags & 0x01) === 0) {
+      throw Object.assign(new Error('WebAuthn User Present flag missing'), { statusCode: 401 });
+    }
+    const signCount = authDataBuf.readUInt32BE(33);
+    if (signCount > 0 && cred.signCount > 0 && signCount <= cred.signCount) {
+      throw Object.assign(new Error('WebAuthn signCount rollback detected'), { statusCode: 401 });
+    }
+
     const clientHash = crypto.createHash('sha256').update(clientDataBuf).digest();
     const signedPayload = Buffer.concat([authDataBuf, clientHash]);
     const sigBuf = base64urlDecode(signature);
@@ -249,6 +265,11 @@ export class PasskeyAuthManager {
     const verified = crypto.verify('sha256', signedPayload, cred.publicKeyPem, sigBuf);
     if (!verified) {
       throw Object.assign(new Error('Passkey signature verification failed'), { statusCode: 401 });
+    }
+
+    if (signCount > cred.signCount) {
+      cred.signCount = signCount;
+      this.save();
     }
 
     const token = this.issueToken(norm, cred.credentialId);

@@ -93,7 +93,12 @@ export const api = {
   deleteTodo: (id: string) =>
     request<{ ok: boolean }>(`/api/todos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   openEvents: (onEvent: (type: string, data: unknown) => void) => {
-    const es = new EventSource(`${getApiBase()}/api/events`);
+    const token =
+      typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-bro:auth-token') : null;
+    const url = token
+      ? `${getApiBase()}/api/events?token=${encodeURIComponent(token)}`
+      : `${getApiBase()}/api/events`;
+    const es = new EventSource(url);
     const types = ['connected', 'index.updated', 'index.progress', 'session.meta', 'queue.updated', 'todo.updated', 'ui.navigate'];
     for (const type of types) {
       es.addEventListener(type, (ev) => {

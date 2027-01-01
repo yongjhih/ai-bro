@@ -97,9 +97,12 @@ export async function inspectClaudeRuntimes({ claudeDir, platform = process.plat
     const proc = pid ? pidMap.get(pid) : null;
     if (!proc) continue; // process already exited
 
-    const normalizedTty = proc.tty && proc.tty !== '??' && proc.tty !== '?'
-      ? (proc.tty.startsWith('/dev/') ? proc.tty : `/dev/${proc.tty}`)
-      : null;
+    const normalizedTty =
+      platform !== 'win32' && proc.tty && proc.tty !== '??' && proc.tty !== '?'
+        ? proc.tty.startsWith('/dev/')
+          ? proc.tty
+          : `/dev/${proc.tty}`
+        : null;
 
     const iterm = normalizedTty ? itermByTty.get(normalizedTty) : null;
     const runtimeKind = iterm ? 'iterm' : 'background';

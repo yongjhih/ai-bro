@@ -289,6 +289,7 @@ export async function deliverViaClaudeResume({
       cwd: cwd || process.cwd(),
       stdio: ['ignore', 'pipe', 'pipe'],
       env: process.env,
+      shell: process.platform === 'win32',
     });
     let stdout = '';
     let stderr = '';
@@ -343,6 +344,19 @@ export async function hibernateClaudeSession({
     }
     if (cls.state === 'prompt_ready') {
       await writeText(info.itermSessionId, '/exit', { newline: true });
+      await new Promise((r) => setTimeout(r, 250));
+      const screenAfter = await readScreen(info.itermSessionId);
+      if (screenAfter === screen) {
+        return {
+          ok: false,
+          error: 'Terminal screen did not change after sending /exit; please check the iTerm2 tab.',
+        };
+      }
+    } else if (cls.state === 'ambiguous') {
+      return {
+        ok: false,
+        error: `Stopped before hibernating: terminal state is ambiguous (${cls.reason})`,
+      };
     }
   } else if (session.runtimeKind === 'background' && info.previousPid) {
     try {
@@ -374,8 +388,21 @@ export async function wakeClaudeSession({
     const screen = await readScreen(hib.itermSessionId);
     if (screen !== null) {
       const cls = classifyTerminalScreen(screen);
-      if (cls.state === 'shell_prompt' || cls.state === 'ambiguous') {
+      if (cls.state === 'shell_prompt') {
         await writeText(hib.itermSessionId, resumeCmd, { newline: true });
+        await new Promise((r) => setTimeout(r, 250));
+        const screenAfter = await readScreen(hib.itermSessionId);
+        if (screenAfter === screen) {
+          return {
+            ok: false,
+            error: 'Original iTerm2 tab did not respond to resume command; please verify it directly.',
+          };
+        }
+      } else if (cls.state !== 'prompt_ready') {
+        return {
+          ok: false,
+          error: `Stopped before waking in original iTerm2 tab: terminal state is "${cls.state}" (${cls.reason}).`,
+        };
       }
       await focusFn(hib.itermSessionId).catch(() => {});
       store.updateSessionMeta(session.id, { hibernated: null });
