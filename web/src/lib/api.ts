@@ -119,6 +119,7 @@ export const api = {
       'connected',
       'index.updated',
       'index.progress',
+      'session.updated',
       'session.meta',
       'queue.updated',
       'todo.updated',

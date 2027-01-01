@@ -126,7 +126,7 @@ export async function createApp(overrides = {}) {
   const index = new SessionIndex({
     registry,
     store,
-    pollIntervalMs: overrides.pollIntervalMs ?? 4000,
+    pollIntervalMs: overrides.pollIntervalMs ?? 2000,
   });
   const deliveryQueue = new DeliveryQueueService({
     store,
@@ -150,6 +150,7 @@ export async function createApp(overrides = {}) {
 
   index.on('index.updated', (p) => broadcast('index.updated', p));
   index.on('index.progress', (p) => broadcast('index.progress', p));
+  index.on('session.updated', (p) => broadcast('session.updated', p));
   store.on('session.meta', (p) => broadcast('session.meta', p));
   store.on('queue.updated', (p) => broadcast('queue.updated', p));
   store.on('todo.updated', (p) => broadcast('todo.updated', p));
@@ -466,6 +467,7 @@ export async function createApp(overrides = {}) {
         if (req.method === 'GET') {
           const detail = await index.getSessionDetail(sessionId);
           if (!detail) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
+          index.watchActiveSession(sessionId);
           return sendJson(res, 200, detail, corsHeaders);
         }
         if (req.method === 'PATCH') {
