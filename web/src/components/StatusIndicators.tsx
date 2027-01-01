@@ -154,10 +154,10 @@ export function DeliveryBadge({
       className={cn(
         'inline-flex items-center gap-1 text-[11px] font-medium',
         delivery === 'failed'
-          ? 'rounded-full bg-background/95 px-2 py-0.5 text-destructive'
+          ? 'rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-red-700 dark:border-red-800/70 dark:bg-red-950/90 dark:text-red-200'
           : delivery === 'read_by_ai'
-            ? 'text-primary-foreground/95'
-            : 'text-primary-foreground/80',
+            ? 'text-primary-foreground'
+            : 'text-primary-foreground/85',
       )}
       title={error || label}
     >
