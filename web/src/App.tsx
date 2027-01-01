@@ -17,7 +17,7 @@ import {
 } from '@/components/LocalConsentDialog';
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
-import type { Locale } from '@/lib/i18n';
+import { detectInitialLocale, isSupportedLocale, type Locale } from '@/lib/i18n';
 import type { AppSettings, HealthInfo, SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -29,6 +29,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lastUsedWorkdir: '',
   defaultModel: '',
   defaultPermissionMode: 'default',
+  sendShortcut: 'enter',
 };
 
 const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
@@ -101,10 +102,7 @@ export default function App() {
     return Boolean(window.sessionStorage.getItem('ai-chat:auth-token'));
   });
   const [revokedNotice, setRevokedNotice] = useState(false);
-  const [locale, setLocale] = useState<Locale>(() => {
-    const saved = window.localStorage.getItem('ai-chat:locale');
-    return saved === 'en' ? 'en' : 'zh-TW';
-  });
+  const [locale, setLocale] = useState<Locale>(() => detectInitialLocale());
   const [dark, setDark] = useState<boolean>(() => {
     const saved = window.localStorage.getItem('ai-chat:theme');
     if (saved) return saved === 'dark';
@@ -157,7 +155,11 @@ export default function App() {
     try {
       const res = await api.settings();
       if (res?.settings) {
-        setSettings({ ...DEFAULT_SETTINGS, ...res.settings });
+        const merged = { ...DEFAULT_SETTINGS, ...res.settings };
+        setSettings(merged);
+        if (isSupportedLocale(merged.locale) && !window.localStorage.getItem('ai-chat:locale')) {
+          setLocale(merged.locale);
+        }
       }
     } catch {
       // ignore
@@ -169,6 +171,12 @@ export default function App() {
     if (res?.settings) {
       setSettings({ ...DEFAULT_SETTINGS, ...res.settings });
     }
+  }, []);
+
+  const handleChangeLocale = useCallback((nextLocale: Locale) => {
+    setLocale(nextLocale);
+    window.localStorage.setItem('ai-chat:locale', nextLocale);
+    api.patchSettings({ locale: nextLocale }).catch(() => {});
   }, []);
 
   const refreshTree = useCallback(async () => {
@@ -580,7 +588,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         isRemote={isRemoteHost()}
         onOpenChange={setSettingsDialogOpen}
         onUpdateSettings={handleUpdateSettings}
-        onToggleLocale={() => setLocale((l) => (l === 'zh-TW' ? 'en' : 'zh-TW'))}
+        onChangeLocale={handleChangeLocale}
         onToggleTheme={() => setDark((d) => !d)}
         onOpenClients={() => setClientsDialogOpen(true)}
       />
@@ -598,7 +606,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           dark={dark}
           onSelectSession={(id) => handleSelectSession(id)}
           onSelectView={handleSelectView}
-          onToggleLocale={() => setLocale((l) => (l === 'zh-TW' ? 'en' : 'zh-TW'))}
+          onChangeLocale={handleChangeLocale}
           onToggleTheme={() => setDark((d) => !d)}
           onOpenSettings={() => setSettingsDialogOpen(true)}
           onNewSession={(preset) => {
@@ -629,6 +637,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             session={activeSession}
             loading={loadingSession}
             locale={locale}
+            sendShortcut={settings.sendShortcut || 'enter'}
             sidebarOpen={sidebarOpen}
             highlightMessageId={highlightMessageId}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}

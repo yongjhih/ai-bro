@@ -657,6 +657,8 @@ test('Settings API persists defaults, remembers lastUsedWorkdir, and AgyAdapter 
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          locale: 'ja',
+          sendShortcut: 'shift_enter',
           defaultAdapter: 'claude-code',
           defaultWorkdirMode: 'fixed',
           defaultWorkdirPath: workDir,
@@ -665,6 +667,8 @@ test('Settings API persists defaults, remembers lastUsedWorkdir, and AgyAdapter 
         }),
       })
     ).json();
+    assert.equal(patched.settings.locale, 'ja');
+    assert.equal(patched.settings.sendShortcut, 'shift_enter');
     assert.equal(patched.settings.defaultAdapter, 'claude-code');
     assert.equal(patched.settings.defaultWorkdirMode, 'fixed');
     assert.equal(patched.settings.defaultWorkdirPath, workDir);

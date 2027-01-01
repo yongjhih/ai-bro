@@ -463,8 +463,10 @@ export interface AuthOriginsResponse {
   events?: AuthAuditEvent[];
 }
 
+export type SendShortcut = 'enter' | 'shift_enter';
+
 export interface AppSettings {
-  locale: 'zh-TW' | 'en';
+  locale: 'zh-TW' | 'en' | 'ja' | 'ko';
   theme: 'light' | 'dark' | 'system';
   defaultAdapter: 'agy' | 'claude-code' | 'codex' | 'opencode';
   defaultWorkdirMode: 'last_used' | 'fixed';
@@ -472,7 +474,7 @@ export interface AppSettings {
   lastUsedWorkdir: string;
   defaultModel: string;
   defaultPermissionMode: string;
-  sendShortcut?: 'enter' | 'shift_enter';
+  sendShortcut?: SendShortcut;
 }
 
 export interface HealthInfo {

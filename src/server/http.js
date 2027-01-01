@@ -1045,9 +1045,12 @@ export async function createApp(overrides = {}) {
       if (pathname === '/api/settings' && req.method === 'PATCH') {
         const body = await readJsonBody(req);
         const allowed = {};
-        if (body.locale === 'zh-TW' || body.locale === 'en') allowed.locale = body.locale;
+        if (['zh-TW', 'en', 'ja', 'ko'].includes(body.locale)) allowed.locale = body.locale;
         if (body.theme === 'light' || body.theme === 'dark' || body.theme === 'system') {
           allowed.theme = body.theme;
+        }
+        if (body.sendShortcut === 'enter' || body.sendShortcut === 'shift_enter') {
+          allowed.sendShortcut = body.sendShortcut;
         }
         if (['agy', 'claude-code', 'codex', 'opencode'].includes(body.defaultAdapter)) {
           allowed.defaultAdapter = body.defaultAdapter;

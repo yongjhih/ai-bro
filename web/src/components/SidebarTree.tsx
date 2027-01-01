@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bot,
+  Check,
   ChevronDown,
   ChevronRight,
   CornerDownRight,
@@ -22,13 +23,19 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
 import { AiChatLogo } from './AiChatLogo';
 import type { NewSessionPreset } from './NewSessionDialog';
-import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
+import { formatRelativeTime, getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
@@ -47,7 +54,8 @@ interface SidebarTreeProps {
   dark: boolean;
   onSelectSession: (id: string) => void;
   onSelectView: (view: AppView) => void;
-  onToggleLocale: () => void;
+  onToggleLocale?: () => void;
+  onChangeLocale?: (locale: Locale) => void;
   onToggleTheme: () => void;
   onOpenSettings?: () => void;
   onNewSession?: (preset?: NewSessionPreset) => void;
@@ -82,6 +90,7 @@ export function SidebarTree({
   onSelectSession,
   onSelectView,
   onToggleLocale,
+  onChangeLocale,
   onToggleTheme,
   onOpenSettings,
   onNewSession,
@@ -244,16 +253,36 @@ export function SidebarTree({
                 <Settings className="size-3.5" />
               </Button>
             )}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={onToggleLocale}
-              title={locale === 'zh-TW' ? 'Switch to English' : '切換繁體中文'}
-              aria-label="Toggle language"
-            >
-              <Languages className="size-3.5" />
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  data-testid="sidebar-locale-btn"
+                  title={t.settingsLanguage}
+                  aria-label="Select language"
+                >
+                  <Languages className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-36">
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <DropdownMenuItem
+                    key={loc.id}
+                    data-testid={`locale-option-${loc.id}`}
+                    onClick={() => {
+                      if (onChangeLocale) onChangeLocale(loc.id);
+                      else onToggleLocale?.();
+                    }}
+                    className="flex items-center justify-between text-xs"
+                  >
+                    <span>{loc.label}</span>
+                    {locale === loc.id && <Check className="size-3.5 text-primary" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button
               variant="ghost"
               size="icon"
