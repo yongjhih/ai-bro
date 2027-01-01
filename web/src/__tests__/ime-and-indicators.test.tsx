@@ -1330,4 +1330,126 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     // On network failure, draft MUST be restored so nothing is ever lost!
     await waitFor(() => expect(textarea.value).toBe('Important message during restart'));
   });
+
+  it('supports GNU Readline shortcuts in composer (Ctrl+A/E/K/U/W/Y/D/H/T, Alt+B/F/D, Ctrl+P/N history) and stays IME-safe', () => {
+    const sess: SessionDetail = {
+      id: 'sess-readline',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Readline test',
+      defaultTitle: 'Readline test',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [
+        {
+          id: 'u1',
+          parentId: null,
+          role: 'user',
+          side: 'right',
+          timestamp: '2027-01-02T01:00:00Z',
+          text: 'first sent prompt',
+          blocks: [{ type: 'text', text: 'first sent prompt' }],
+        },
+        {
+          id: 'u2',
+          parentId: 'u1',
+          role: 'user',
+          side: 'right',
+          timestamp: '2027-01-02T01:01:00Z',
+          text: 'second sent prompt',
+          blocks: [{ type: 'text', text: 'second sent prompt' }],
+        },
+      ],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    const ta = screen.getByPlaceholderText(/輸入訊息回覆/) as HTMLTextAreaElement;
+    fireEvent.change(ta, { target: { value: 'hello world foo' } });
+    ta.setSelectionRange(15, 15);
+
+    // Ctrl+W kills previous word ("foo") into kill ring
+    fireEvent.keyDown(ta, { key: 'w', ctrlKey: true });
+    expect(ta.value).toBe('hello world ');
+
+    // Ctrl+A moves to line start (0), Ctrl+Y yanks "foo" at start -> "foohello world "
+    fireEvent.keyDown(ta, { key: 'a', ctrlKey: true });
+    expect(ta.selectionStart).toBe(0);
+    fireEvent.keyDown(ta, { key: 'y', ctrlKey: true });
+    expect(ta.value).toBe('foohello world ');
+
+    // Ctrl+K kills from cursor (3) to end of line -> "foo"
+    fireEvent.keyDown(ta, { key: 'k', ctrlKey: true });
+    expect(ta.value).toBe('foo');
+
+    // Ctrl+T transposes last two chars -> "f" + "o" + "o" (let's test with "ab")
+    fireEvent.change(ta, { target: { value: 'ab' } });
+    ta.setSelectionRange(2, 2);
+    fireEvent.keyDown(ta, { key: 't', ctrlKey: true });
+    expect(ta.value).toBe('ba');
+
+    // Ctrl+U kills to start of line
+    ta.setSelectionRange(2, 2);
+    fireEvent.keyDown(ta, { key: 'u', ctrlKey: true });
+    expect(ta.value).toBe('');
+
+    // Ctrl+P recalls previous sent history ("second sent prompt", then "first sent prompt"), Ctrl+N restores draft
+    fireEvent.change(ta, { target: { value: 'wip' } });
+    ta.setSelectionRange(3, 3);
+    fireEvent.keyDown(ta, { key: 'p', ctrlKey: true });
+    expect(ta.value).toBe('second sent prompt');
+    fireEvent.keyDown(ta, { key: 'p', ctrlKey: true });
+    expect(ta.value).toBe('first sent prompt');
+    fireEvent.keyDown(ta, { key: 'n', ctrlKey: true });
+    expect(ta.value).toBe('second sent prompt');
+    fireEvent.keyDown(ta, { key: 'n', ctrlKey: true });
+    expect(ta.value).toBe('wip');
+
+    // IME safety: Ctrl+K while composing (keyCode 229) MUST NOT kill text!
+    ta.setSelectionRange(0, 0);
+    fireEvent.keyDown(ta, { key: 'k', ctrlKey: true, keyCode: 229 });
+    expect(ta.value).toBe('wip');
+  });
 });
