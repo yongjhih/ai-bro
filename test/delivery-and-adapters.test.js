@@ -249,3 +249,48 @@ test('Codex, Antigravity (agy), and opencode adapters discover and parse read-on
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('SessionIndex nests subagent sessions under their primary parent session in getTree()', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-sub-'));
+  try {
+    const agyDir = path.join(root, 'agy');
+    const parentId = '11111111-2222-3333-4444-555555555555';
+    const childId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    fs.mkdirSync(path.join(agyDir, parentId, '.system_generated', 'logs'), { recursive: true });
+    fs.mkdirSync(path.join(agyDir, childId, '.system_generated', 'logs'), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(agyDir, parentId, '.system_generated', 'logs', 'transcript_full.jsonl'),
+      [
+        JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2027-01-01T01:00:00Z', content: 'Build ai-bro messenger' }),
+        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:00:05Z', status: 'DONE', tool_calls: [{ name: 'read_file', args: { Path: '/Users/dev/works/ai-bro/README.md' } }] }),
+      ].join('\n') + '\n',
+    );
+    fs.writeFileSync(
+      path.join(agyDir, childId, '.system_generated', 'logs', 'transcript_full.jsonl'),
+      [
+        JSON.stringify({ step_index: 1, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', created_at: '2027-01-01T01:01:00Z', content: `[Message] timestamp=2027-01-01T01:01:00Z sender=${parentId} priority=HIGH content=Run Standards code review on /Users/dev/works/ai-bro` }),
+        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:01:10Z', status: 'DONE', content: 'Standards review complete.' }),
+      ].join('\n') + '\n',
+    );
+
+    const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
+    const store = new StateStore(config);
+    const registry = new AdapterRegistry().register(new AgyAdapter({ agyBrainDir: agyDir }));
+    const index = new SessionIndex({ registry, store, pollIntervalMs: 0 });
+    await index.scan({ progressive: false });
+
+    const tree = index.getTree();
+    assert.equal(tree.projects.length, 1);
+    // Only the primary session sits at top level; subagent is nested underneath!
+    assert.equal(tree.projects[0].sessions.length, 1);
+    const primary = tree.projects[0].sessions[0];
+    assert.equal(primary.id, `agy:${parentId}`);
+    assert.equal(primary.subagents.length, 1);
+    assert.equal(primary.subagents[0].id, `agy:${childId}`);
+    assert.equal(primary.subagents[0].isSubagent, true);
+    assert.match(primary.subagents[0].title, /Run Standards code review/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -76,6 +76,7 @@ export class CodexAdapter extends BaseAdapter {
 
   async _parseFile(filePath, { full = false } = {}) {
     let rawId = null;
+    let parentSessionId = null;
     let cwd = null;
     let gitBranch = null;
     let model = null;
@@ -111,6 +112,11 @@ export class CodexAdapter extends BaseAdapter {
         cwd = obj.payload.cwd || cwd;
         gitBranch = obj.payload.git?.branch || gitBranch;
         model = obj.payload.model || model;
+        const parentRaw =
+          obj.payload.parent_thread_id ||
+          obj.payload.source?.subagent?.thread_spawn?.parent_thread_id ||
+          null;
+        if (parentRaw) parentSessionId = `codex:${parentRaw}`;
       } else if (obj.type === 'turn_context' && obj.payload) {
         cwd = obj.payload.cwd || cwd;
         model = obj.payload.model || model;
@@ -170,6 +176,7 @@ export class CodexAdapter extends BaseAdapter {
 
     return {
       rawId,
+      parentSessionId,
       cwd,
       gitBranch,
       model,
@@ -210,6 +217,8 @@ export class CodexAdapter extends BaseAdapter {
     const projectName = path.basename(projectPath.replace(/\/+$/, '')) || 'codex';
     return {
       sessionId: descriptor.sessionId,
+      parentSessionId: parsed.parentSessionId || null,
+      isSubagent: Boolean(parsed.parentSessionId),
       rawSessionId: parsed.rawId,
       adapterId: this.id,
       filePath: descriptor.filePath,

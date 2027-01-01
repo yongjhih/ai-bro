@@ -349,6 +349,8 @@ export async function scanClaudeSessionSummary(descriptor) {
 
   return {
     sessionId,
+    parentSessionId: descriptor.parentSessionId || null,
+    isSubagent: Boolean(descriptor.isSubagent || descriptor.parentSessionId),
     adapterId: 'claude-code',
     filePath,
     size,
