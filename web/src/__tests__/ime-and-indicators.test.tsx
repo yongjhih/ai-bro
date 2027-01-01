@@ -8,6 +8,7 @@ import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
 import { RichMessageContent } from '@/components/RichMessageContent';
 import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
 import { ConversationPane } from '@/components/ConversationPane';
+import { SidebarTree } from '@/components/SidebarTree';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
 import { InlineCodeComposer } from '@/components/InlineCodeComposer';
 import { parseMessageAttachments } from '@/lib/attachments';
@@ -17,7 +18,7 @@ import {
   insertCodeBlockSnippet,
   insertCodeIndent,
 } from '@/lib/code-fence';
-import type { SessionDetail, SessionMessage } from '@/lib/types';
+import type { SessionDetail, SessionMessage, WorkspaceTree } from '@/lib/types';
 
 describe('IME composition safety', () => {
   it('blocks shortcuts when isComposing is true or keyCode is 229', () => {
@@ -480,5 +481,128 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     // Clear all failed messages pill
     fireEvent.click(screen.getByTestId('clear-all-failed-btn'));
     expect(onClearFailed).toHaveBeenCalledWith('sess-q');
+  });
+
+  it('makes the entire sidebar session card clickable (including area right of subagent badge) without triggering on subagent toggle', () => {
+    const onSelect = vi.fn();
+    const tree: WorkspaceTree = {
+      projects: [
+        {
+          id: '/repo/app',
+          name: 'app',
+          path: '/repo/app',
+          unreadCount: 0,
+          waitingCount: 0,
+          runningCount: 0,
+          lastActivityAt: '2027-01-01T10:00:00Z',
+          todos: [],
+          sessions: [
+            {
+              id: 'parent-1',
+              adapterId: 'agy',
+              projectId: '/repo/app',
+              projectPath: '/repo/app',
+              projectName: 'app',
+              gitBranch: 'main',
+              title: 'Parent session',
+              defaultTitle: 'Parent session',
+              isRenamed: false,
+              lastPreview: 'Working...',
+              startedAt: '2027-01-01T09:00:00Z',
+              lastActivityAt: '2027-01-01T10:00:00Z',
+              model: 'gemini',
+              permissionMode: 'default',
+              usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+              attention: 'idle',
+              attentionAuto: 'idle',
+              attentionOverridden: false,
+              attentionReason: 'idle',
+              pendingPrompt: null,
+              unread: false,
+              hibernated: null,
+              pinned: false,
+              snoozed: false,
+              snoozedUntil: null,
+              runtimeKind: 'ended',
+              runtime: null,
+              hasDraft: false,
+              pendingQueueCount: 0,
+              subagents: [
+                {
+                  id: 'sub-1',
+                  parentSessionId: 'parent-1',
+                  isSubagent: true,
+                  adapterId: 'agy',
+                  projectId: '/repo/app',
+                  projectPath: '/repo/app',
+                  projectName: 'app',
+                  gitBranch: null,
+                  title: 'Subagent task',
+                  defaultTitle: 'Subagent task',
+                  isRenamed: false,
+                  lastPreview: '',
+                  startedAt: '2027-01-01T09:30:00Z',
+                  lastActivityAt: '2027-01-01T09:35:00Z',
+                  model: 'gemini',
+                  permissionMode: 'default',
+                  usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+                  attention: 'idle',
+                  attentionAuto: 'idle',
+                  attentionOverridden: false,
+                  attentionReason: 'idle',
+                  pendingPrompt: null,
+                  unread: false,
+                  hibernated: null,
+                  pinned: false,
+                  snoozed: false,
+                  snoozedUntil: null,
+                  runtimeKind: 'ended',
+                  runtime: null,
+                  hasDraft: false,
+                  pendingQueueCount: 0,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      unassignedTodos: [],
+      counts: { total: 1, waiting: 0, unread: 0, running: 0, pinned: 0, snoozed: 0, hibernated: 0, todosOpen: 0 },
+      progress: { total: 1, indexed: 1, complete: true, lastScanAt: '2027-01-01T10:00:00Z' },
+    };
+
+    render(
+      <SidebarTree
+        open={true}
+        width={312}
+        tree={tree}
+        loading={false}
+        activeSessionId={null}
+        activeView="chat"
+        locale="zh-TW"
+        dark={true}
+        onSelectSession={onSelect}
+        onSelectView={() => {}}
+        onToggleLocale={() => {}}
+        onToggleTheme={() => {}}
+        onAddTodo={async () => {}}
+        onToggleTodo={async () => {}}
+        onDeleteTodo={async () => {}}
+      />,
+    );
+
+    // Clicking the bottom badge row (area next to subagent toggle) selects the parent session
+    fireEvent.click(screen.getByTestId('session-card-meta-parent-1'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('parent-1');
+
+    // Clicking the subagent toggle expands subagents WITHOUT selecting parent again
+    onSelect.mockClear();
+    fireEvent.click(screen.getByText('1 個子代理'));
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Clicking the expanded subagent selects the subagent session
+    fireEvent.click(screen.getByText('Subagent task'));
+    expect(onSelect).toHaveBeenCalledWith('sub-1');
   });
 });

@@ -429,8 +429,10 @@ export function SidebarTree({
                   return (
                     <div key={s.id} className="flex flex-col gap-0.5">
                       <div
+                        data-testid={`session-card-${s.id}`}
+                        onClick={() => onSelectSession(s.id)}
                         className={cn(
-                          'flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
+                          'flex w-full cursor-pointer flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
                           selected
                             ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                             : 'hover:bg-sidebar-accent/55',
@@ -438,8 +440,11 @@ export function SidebarTree({
                       >
                         <button
                           type="button"
-                          onClick={() => onSelectSession(s.id)}
-                          className="flex w-full flex-col gap-1 text-left"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectSession(s.id);
+                          }}
+                          className="flex w-full cursor-pointer flex-col gap-1 text-left"
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <div className="flex min-w-0 items-center gap-1.5">
@@ -466,7 +471,10 @@ export function SidebarTree({
                           )}
                         </button>
 
-                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <div
+                          data-testid={`session-card-meta-${s.id}`}
+                          className="flex flex-wrap items-center gap-1 pt-0.5"
+                        >
                           <AttentionBadge attention={s.attention} locale={locale} compact />
                           <HibernatedTag hibernated={s.hibernated} locale={locale} />
                           <span className="inline-flex max-w-28 items-center gap-0.5 truncate rounded-full bg-muted/70 px-1.5 py-0.5 text-[10px] text-muted-foreground">
@@ -527,7 +535,7 @@ export function SidebarTree({
                                 type="button"
                                 onClick={() => onSelectSession(sub.id)}
                                 className={cn(
-                                  'flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors',
+                                  'flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors',
                                   subSelected
                                     ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                                     : 'hover:bg-sidebar-accent/45',
@@ -775,8 +783,10 @@ export function SidebarTree({
                         return (
                           <div key={s.id} className="flex flex-col gap-0.5">
                             <div
+                              data-testid={`session-card-${s.id}`}
+                              onClick={() => onSelectSession(s.id)}
                               className={cn(
-                                'flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
+                                'flex w-full cursor-pointer flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
                                 selected
                                   ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                                   : 'hover:bg-sidebar-accent/55',
@@ -784,8 +794,11 @@ export function SidebarTree({
                             >
                               <button
                                 type="button"
-                                onClick={() => onSelectSession(s.id)}
-                                className="flex w-full flex-col gap-1 text-left"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectSession(s.id);
+                                }}
+                                className="flex w-full cursor-pointer flex-col gap-1 text-left"
                               >
                                 <div className="flex items-center justify-between gap-1.5">
                                   <div className="flex min-w-0 items-center gap-1.5">
@@ -871,7 +884,7 @@ export function SidebarTree({
                                       type="button"
                                       onClick={() => onSelectSession(sub.id)}
                                       className={cn(
-                                        'flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors',
+                                        'flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors',
                                         subSelected
                                           ? 'bg-sidebar-accent text-sidebar-accent-foreground'
                                           : 'hover:bg-sidebar-accent/45',
