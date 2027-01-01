@@ -33,6 +33,19 @@ export function resolveConfig(overrides = {}) {
   );
   const host = overrides.host || process.env.AI_BRO_HOST || DEFAULT_HOST;
   const port = Number(overrides.port ?? process.env.AI_BRO_PORT ?? DEFAULT_PORT);
+  const rawWebPort =
+    overrides.webPort !== undefined
+      ? overrides.webPort
+      : process.env.AI_BRO_WEB_PORT !== undefined
+        ? Number(process.env.AI_BRO_WEB_PORT)
+        : null;
+  const webPort = rawWebPort !== null && rawWebPort !== '' && !Number.isNaN(Number(rawWebPort))
+    ? Number(rawWebPort)
+    : null;
+  const serveWeb =
+    overrides.serveWeb !== undefined
+      ? Boolean(overrides.serveWeb)
+      : process.env.AI_BRO_NO_WEB !== '1';
   const webDistDir = path.resolve(
     overrides.webDistDir || fileURLToPath(new URL('../web/dist', import.meta.url)),
   );
@@ -47,6 +60,8 @@ export function resolveConfig(overrides = {}) {
     claudeDir,
     host,
     port,
+    webPort,
+    serveWeb,
     webDistDir,
     version: '0.1.0',
   });

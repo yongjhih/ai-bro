@@ -73,6 +73,14 @@ src/
         <li>Token 僅存於分頁隔離的 <code>sessionStorage</code>，絕不寫入跨 GitHub Pages 共用的 <code>localStorage</code>。</li>
       </ol>
     </section>
+    <section class="section">
+      <h2>4. 啟動模式與埠號分離設計</h2>
+      <ul>
+        <li><strong>整合模式（預設）</strong>：單一埠號（預設 <code>3847</code>）同時提供 API、SSE、MCP 與本機 WebApp，並在啟動時自動開啟瀏覽器（可加 <code>--no-open</code> 關閉）。</li>
+        <li><strong>獨立 WebApp 埠號（<code>--web-port &lt;port&gt;</code>）</strong>：API 服務監聽 <code>--port</code>，獨立靜態 WebApp 伺服器監聽 <code>--web-port</code> 並以零依賴 <code>node:http</code> 透明代理 <code>/api/*</code>（含 SSE）與 <code>/mcp</code>。</li>
+        <li><strong>純服務模式（<code>--no-web</code> / <code>--api-only</code>）</strong>：不提供靜態前端且不自動開啟網頁，但保留輕量零依賴 <code>/authorize</code> 授權確認頁，讓 GitHub Pages <code>/app</code> 的全自動本機授權與 Passkey 登入依然開箱即用。</li>
+      </ul>
+    </section>
   </main>
 </body>
 </html>

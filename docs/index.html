@@ -44,6 +44,46 @@
       </div>
     </section>
 
+    <section class="section" id="tools">
+      <h2>跨工具統一收斂：不只 Claude Code，也支援 agy、Codex 與 opencode</h2>
+      <table class="compare-table">
+        <thead>
+          <tr>
+            <th>工具</th>
+            <th>唯讀資料來源</th>
+            <th>即時功能</th>
+            <th>互動與回覆</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Claude Code</strong></td>
+            <td><code>~/.claude/projects</code>、<code>~/.claude/sessions</code></td>
+            <td>iTerm2／背景／已結束自動辨識、選擇題與權限批准偵測、自動計費偵測</td>
+            <td>送前送後畫面驗證、持久化排隊、<code>claude --resume</code>、一鍵跳分頁、休眠與喚醒回原分頁</td>
+          </tr>
+          <tr>
+            <td><strong>Antigravity（<code>agy</code>）</strong></td>
+            <td><code>~/.gemini/antigravity-cli/brain</code></td>
+            <td>自動歸類專案、執行中／等待回覆／閒置狀態判斷、工具呼叫紀錄與全文搜尋</td>
+            <td>統一 Messenger 對話視圖、重新命名、釘選、擱置、待辦整合與 MCP 查詢</td>
+          </tr>
+          <tr>
+            <td><strong>Codex</strong></td>
+            <td><code>~/.codex/sessions</code></td>
+            <td>專案與 Git 分支、對話歷史、Token 統計、搜尋與時間軸</td>
+            <td>透過 <code>codex exec resume</code> 延續對話</td>
+          </tr>
+          <tr>
+            <td><strong>opencode</strong></td>
+            <td><code>~/.local/share/opencode</code></td>
+            <td>有安裝自動偵測，未安裝零干擾優雅降級</td>
+            <td>統一專案樹整理、搜尋與待辦關聯</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
     <section class="section" id="install">
       <h2>桌面版 vs 伺服器套件：我該裝哪一個？</h2>
       <table class="compare-table">
@@ -92,8 +132,8 @@
           <p>打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報，絕不盲目送鍵。忙碌時自動排隊，重啟 server 後佇列與草稿依然保留。</p>
         </div>
         <div class="panel">
-          <h3>對 <code>~/.claude</code> 嚴格唯讀、資料不離開本機</h3>
-          <p>所有可變狀態只寫入 <code>~/.ai-bro</code>。外部網站（如本頁 <code>/app</code>）連線本機前必須先在本機核准網域並完成 WebAuthn Passkey 登入。</p>
+          <h3>對對話紀錄目錄嚴格唯讀、資料不離開本機</h3>
+          <p>對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-bro</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey。</p>
         </div>
         <div class="panel">
           <h3>獨立三軸標記與無變形側欄</h3>
@@ -107,18 +147,19 @@
     </section>
 
     <section class="section">
-      <h2>快速安裝與簽章驗證</h2>
-      <pre><code># 啟動獨立背景伺服器（不依賴任何 npm 套件）
+      <h2>快速啟動與啟動模式</h2>
+      <pre><code># 預設模式：啟動本機服務並自動開啟本機 WebApp（port 3847）
 node bin/ai-bro.js serve --daemon
 
-# 接著直接打開 /app，本機會自動彈出授權確認畫面並引導 Passkey 登入（無需手動輸入授權指令）
+# 獨立指定 WebApp 埠號（API 跑 3847、WebApp 跑 3848 並自動代理 API/SSE）
+node bin/ai-bro.js serve --daemon --port 3847 --web-port 3848
+
+# 純服務模式（不啟動本機 WebApp，搭配本頁 /app、CLI 或 MCP 使用；本機 Passkey 授權彈窗仍自動支援）
+node bin/ai-bro.js serve --daemon --no-web
 
 # 驗證發佈包 SHA-256 與 GitHub Build Attestation
 shasum -a 256 -c SHA256SUMS.txt
-gh attestation verify ai-bro-server-*.tar.gz --owner yongjhih
-
-# 透過 ai-proxy 註冊本頁 MCP Pages
-npx ai-proxy add https://yongjhih.github.io/ai-bro/mcp.html</code></pre>
+gh attestation verify ai-bro-server-*.tar.gz --owner yongjhih</code></pre>
     </section>
   </main>
 

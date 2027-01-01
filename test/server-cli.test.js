@@ -211,3 +211,65 @@ test('detached daemon starts, reports healthy status, and stops cleanly', async 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('serve supports --no-web (api-only with built-in /authorize) and split --web-port proxy', async () => {
+  const { root, claudeDir, dataDir } = createFixtureWorkspace();
+  const fakeWebDist = path.join(root, 'fake-web-dist');
+  fs.mkdirSync(fakeWebDist, { recursive: true });
+  fs.writeFileSync(path.join(fakeWebDist, 'index.html'), '<!doctype html><html><body>FAKE_WEBAPP</body></html>', 'utf8');
+
+  // 1. API-only mode (--no-web)
+  const apiOnly = await createApp({
+    dataDir,
+    claudeDir,
+    port: 0,
+    serveWeb: false,
+    webDistDir: fakeWebDist,
+    pollIntervalMs: 0,
+    adapters: ['claude-code'],
+  });
+  const addr1 = await apiOnly.listen();
+  try {
+    assert.equal(addr1.webUrl, null);
+    const rootJson = await (await fetch(`${addr1.apiUrl}/`)).json();
+    assert.equal(rootJson.mode, 'api-only');
+    const health = await (await fetch(`${addr1.apiUrl}/api/health`)).json();
+    assert.equal(health.mode, 'api-only');
+    assert.equal(health.serveWeb, false);
+
+    // /authorize STILL works in --no-web mode so GitHub Pages /app auto-popup works!
+    const authHtml = await (
+      await fetch(`${addr1.apiUrl}/authorize?origin=https%3A%2F%2Fyongjhih.github.io&code=123456`)
+    ).text();
+    assert.match(authHtml, /123456/);
+    assert.match(authHtml, /https:\/\/yongjhih\.github\.io/);
+  } finally {
+    await apiOnly.close();
+  }
+
+  // 2. Split-port mode (--port + --web-port)
+  const splitApp = await createApp({
+    dataDir,
+    claudeDir,
+    port: 0,
+    webPort: 0,
+    serveWeb: true,
+    webDistDir: fakeWebDist,
+    pollIntervalMs: 0,
+    adapters: ['claude-code'],
+  });
+  const addr2 = await splitApp.listen();
+  try {
+    assert.ok(addr2.webPort && addr2.webPort !== addr2.port);
+    const webHtml = await (await fetch(`${addr2.webUrl}/`)).text();
+    assert.match(webHtml, /FAKE_WEBAPP/);
+    // Proxied API request via webPort hits API server cleanly
+    const proxiedHealth = await (await fetch(`${addr2.webUrl}/api/health`)).json();
+    assert.equal(proxiedHealth.ok, true);
+    assert.equal(proxiedHealth.mode, 'split');
+    assert.equal(proxiedHealth.webUrl, addr2.webUrl);
+  } finally {
+    await splitApp.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
