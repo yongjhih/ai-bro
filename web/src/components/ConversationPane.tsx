@@ -67,6 +67,7 @@ import {
   isCursorInsideCodeFence,
   wrapSelectionWithBacktick,
 } from '@/lib/code-fence';
+import { applyReadlineKey, type ReadlineHistoryState } from '@/lib/readline';
 import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
 import { findConversationMatches } from '@/lib/session-search';
@@ -265,6 +266,8 @@ export function ConversationPane({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pendingCursorRef = useRef<number | null>(null);
+  const killRingRef = useRef<string>('');
+  const readlineHistoryRef = useRef<ReadlineHistoryState>({ index: -1, savedDraft: '' });
   const dragDepthRef = useRef(0);
   const markReadPendingRef = useRef(false);
 
@@ -278,6 +281,20 @@ export function ConversationPane({
       el.setSelectionRange(pos, pos);
     }
   }, [draft]);
+
+  const sentHistory = useMemo(() => {
+    if (!session) return [];
+    const items: string[] = [];
+    for (const m of session.messages) {
+      if ((m.side === 'right' || m.role === 'user') && m.text?.trim()) {
+        items.push(m.text.trim());
+      }
+    }
+    for (const q of session.queue) {
+      if (q.text?.trim()) items.push(q.text.trim());
+    }
+    return items;
+  }, [session?.messages, session?.queue]);
 
   const applyDraftWithCursor = (nextText: string, nextCursor: number) => {
     pendingCursorRef.current = nextCursor;
@@ -549,6 +566,7 @@ export function ConversationPane({
     setRenderedCount(INITIAL_RENDER_ITEMS);
     setUnseenNewCount(0);
     isNearBottomRef.current = true;
+    readlineHistoryRef.current = { index: -1, savedDraft: '' };
     setEditingQueueId(null);
     setEditingQueueText('');
     setEditingQueueSuffix('');
@@ -1759,7 +1777,10 @@ export function ConversationPane({
                     textareaRef={textareaRef}
                     value={draft}
                     placeholder={t.composerPlaceholder}
-                    onChange={handleDraftChange}
+                    onChange={(next) => {
+                      readlineHistoryRef.current = { index: -1, savedDraft: '' };
+                      handleDraftChange(next);
+                    }}
                     onPaste={(e) => {
                       const files = e.clipboardData?.files;
                       if (files && files.length > 0) {
@@ -1799,6 +1820,29 @@ export function ConversationPane({
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                         e.preventDefault();
                         handleSend();
+                        return;
+                      }
+
+                      // GNU Readline / Emacs composer shortcuts (IME-safe)
+                      const rl = applyReadlineKey(e, currentText, start, end, {
+                        killRing: killRingRef.current,
+                        history: sentHistory,
+                        historyState: readlineHistoryRef.current,
+                      });
+                      if (rl?.handled) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (rl.killedText !== undefined) {
+                          killRingRef.current = rl.killedText;
+                        }
+                        if (rl.nextHistory) {
+                          readlineHistoryRef.current = rl.nextHistory;
+                        }
+                        if (rl.nextText !== undefined && rl.nextText !== currentText) {
+                          applyDraftWithCursor(rl.nextText, rl.nextCursor);
+                        } else {
+                          el.setSelectionRange(rl.nextCursor, rl.nextCursor);
+                        }
                         return;
                       }
 
