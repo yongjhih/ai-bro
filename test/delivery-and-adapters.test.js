@@ -1,0 +1,249 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { resolveConfig } from '../src/config.js';
+import { StateStore } from '../src/state/store.js';
+import { AdapterRegistry } from '../src/adapters/registry.js';
+import { BaseAdapter } from '../src/adapters/interface.js';
+import { SessionIndex } from '../src/services/session-index.js';
+import { DeliveryQueueService } from '../src/services/delivery-queue.js';
+import {
+  classifyTerminalScreen,
+  deliverToItermSession,
+  hibernateClaudeSession,
+  wakeClaudeSession,
+} from '../src/adapters/claude-code/delivery.js';
+import { CodexAdapter } from '../src/adapters/codex/index.js';
+import { AgyAdapter } from '../src/adapters/agy/index.js';
+import { OpenCodeAdapter } from '../src/adapters/opencode/index.js';
+
+test('classifyTerminalScreen detects prompt_ready, approval_menu, choice_menu, busy, shell, and ambiguous', () => {
+  assert.equal(classifyTerminalScreen('Claude Code\n❯ ').state, 'prompt_ready');
+  assert.equal(classifyTerminalScreen('Do you want to proceed? (y/n)').state, 'approval_menu');
+  assert.equal(classifyTerminalScreen('Pick one:\n❯ 1. Option A\n  2. Option B\nEnter to select').state, 'choice_menu');
+  assert.equal(classifyTerminalScreen('⠋ Thinking... (Esc to interrupt)').state, 'busy');
+  assert.equal(classifyTerminalScreen('yongjhih@mac ~/works/ai-bro %').state, 'shell_prompt');
+  assert.equal(classifyTerminalScreen('~ VIM INSERT MODE ~').state, 'ambiguous');
+  assert.equal(classifyTerminalScreen('').state, 'ambiguous');
+});
+
+test('deliverToItermSession refuses to type on ambiguous screen and verifies before/after on prompt_ready', async () => {
+  let typed = [];
+  const refused = await deliverToItermSession({
+    itermSessionId: 'tab-1',
+    item: { kind: 'reply', text: 'hello' },
+    readScreen: async () => 'unknown pager state --More--',
+    writeText: async (_id, t) => {
+      typed.push(t);
+      return true;
+    },
+    verifyDelayMs: 0,
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.ambiguous, true);
+  assert.equal(typed.length, 0);
+
+  // Busy screen asks queue manager to queue instead of failing
+  const queued = await deliverToItermSession({
+    itermSessionId: 'tab-1',
+    item: { kind: 'reply', text: 'next step' },
+    readScreen: async () => '⠙ Running tests (Esc to interrupt)',
+    writeText: async () => true,
+    verifyDelayMs: 0,
+  });
+  assert.equal(queued.ok, false);
+  assert.equal(queued.shouldQueue, true);
+
+  // Happy path: prompt_ready -> write -> screen changes to busy -> read_by_ai
+  let call = 0;
+  const delivered = await deliverToItermSession({
+    itermSessionId: 'tab-1',
+    item: { kind: 'reply', text: 'ship it' },
+    readScreen: async () => (call++ === 0 ? '╰─\n❯ ' : '❯ ship it\n⠋ Thinking...'),
+    writeText: async (_id, t) => {
+      typed.push(t);
+      return true;
+    },
+    verifyDelayMs: 0,
+  });
+  assert.equal(delivered.ok, true);
+  assert.equal(delivered.status, 'read_by_ai');
+  assert.deepEqual(typed, ['ship it']);
+});
+
+test('DeliveryQueueService queues while busy, persists across restart, and drains FIFO', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-q-'));
+  try {
+    const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
+    let busy = true;
+    const deliveredTexts = [];
+
+    class MockAdapter extends BaseAdapter {
+      constructor() {
+        super('mock', 'Mock');
+      }
+      async listSessionFiles() {
+        return [{ adapterId: 'mock', sessionId: 's1', filePath: 'mem', size: 10, mtimeMs: Date.now() }];
+      }
+      async readSessionSummary() {
+        return {
+          sessionId: 's1',
+          adapterId: 'mock',
+          projectId: '/p',
+          projectPath: '/p',
+          projectName: 'p',
+          defaultTitle: 'Test Session',
+          lastPreview: '',
+          startedAt: new Date().toISOString(),
+          lastActivityAt: new Date().toISOString(),
+          usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+        };
+      }
+      async readSessionDetail() {
+        return { messages: [], timeline: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 0, costUSD: 0, byModel: [] } };
+      }
+      classifyState() {
+        return { attention: busy ? 'running' : 'idle', pendingPrompt: null, reason: '' };
+      }
+      async deliverMessage(_session, item) {
+        deliveredTexts.push(item.text);
+        return { ok: true, status: 'delivered' };
+      }
+    }
+
+    const store1 = new StateStore(config);
+    const registry = new AdapterRegistry().register(new MockAdapter());
+    const index1 = new SessionIndex({ registry, store: store1, pollIntervalMs: 0 });
+    await index1.scan({ progressive: false });
+    const q1 = new DeliveryQueueService({ store: store1, index: index1, registry, drainIntervalMs: 0 });
+
+    const r1 = await q1.sendMessage('s1', { text: 'First queued msg' });
+    const r2 = await q1.sendMessage('s1', { text: 'Second queued msg' });
+    assert.equal(r1.item.delivery, 'queued');
+    assert.equal(r2.item.delivery, 'queued');
+
+    // Simulate full server restart with brand new StateStore + DeliveryQueueService
+    const store2 = new StateStore(config);
+    assert.equal(store2.listQueue('s1').length, 2);
+    const index2 = new SessionIndex({ registry, store: store2, pollIntervalMs: 0 });
+    await index2.scan({ progressive: false });
+    const q2 = new DeliveryQueueService({ store: store2, index: index2, registry, drainIntervalMs: 0 });
+
+    busy = false;
+    await q2.drainAll();
+    await q2.drainAll();
+    assert.deepEqual(deliveredTexts, ['First queued msg', 'Second queued msg']);
+    assert.ok(store2.listQueue('s1').every((q) => q.delivery === 'delivered'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('hibernate preserves orthogonal attention/unread and wake returns to original iTerm tab', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-hib-'));
+  try {
+    const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
+    const store = new StateStore(config);
+    store.updateSessionMeta('s-iterm', { unread: true, attentionOverride: 'needs_input' });
+
+    const writes = [];
+    let focused = null;
+    const session = {
+      id: 's-iterm',
+      projectPath: '/Users/dev/app',
+      runtimeKind: 'iterm',
+      runtime: { pid: 1234, tty: '/dev/ttys009', iterm: { itermSessionId: 'IT-99', windowId: '1', tabIndex: 2 } },
+    };
+
+    const hRes = await hibernateClaudeSession({
+      session,
+      store,
+      readScreen: async () => '❯ ',
+      writeText: async (id, text) => {
+        writes.push({ id, text });
+        return true;
+      },
+    });
+    assert.equal(hRes.ok, true);
+    assert.deepEqual(writes[0], { id: 'IT-99', text: '/exit' });
+
+    // Orthogonal check: unread and attentionOverride untouched!
+    const meta = store.getSessionMeta('s-iterm');
+    assert.equal(meta.unreadOverride, true);
+    assert.equal(meta.attentionOverride, 'needs_input');
+    assert.equal(meta.hibernated.itermSessionId, 'IT-99');
+
+    const wRes = await wakeClaudeSession({
+      session: { ...session, hibernated: meta.hibernated },
+      store,
+      readScreen: async () => 'user@mac ~/app %',
+      writeText: async (id, text) => {
+        writes.push({ id, text });
+        return true;
+      },
+      focusFn: async (id) => {
+        focused = id;
+        return true;
+      },
+    });
+    assert.equal(wRes.ok, true);
+    assert.equal(wRes.data.wokeIn, 'original_iterm_tab');
+    assert.equal(focused, 'IT-99');
+    assert.match(writes[1].text, /claude --resume 's-iterm'/);
+    assert.equal(store.getSessionMeta('s-iterm').hibernated, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Codex, Antigravity (agy), and opencode adapters discover and parse read-only transcripts', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-multi-'));
+  try {
+    // 1. Codex fixture
+    const codexDir = path.join(root, 'codex');
+    const codexDay = path.join(codexDir, 'sessions', '2027', '01', '01');
+    fs.mkdirSync(codexDay, { recursive: true });
+    fs.writeFileSync(
+      path.join(codexDay, 'rollout-2027-01-01-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.jsonl'),
+      [
+        JSON.stringify({ type: 'session_meta', timestamp: '2027-01-01T00:00:00Z', payload: { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', cwd: '/repo/codex-app', git: { branch: 'main' } } }),
+        JSON.stringify({ type: 'event_msg', timestamp: '2027-01-01T00:00:01Z', payload: { type: 'user_message', message: 'Fix auth token refresh' } }),
+        JSON.stringify({ type: 'event_msg', timestamp: '2027-01-01T00:00:05Z', payload: { type: 'agent_message', message: 'Should we rotate refresh tokens too?' } }),
+      ].join('\n') + '\n',
+    );
+
+    const codex = new CodexAdapter({ codexDir });
+    const cFiles = await codex.listSessionFiles();
+    assert.equal(cFiles.length, 1);
+    const cSummary = await codex.readSessionSummary(cFiles[0]);
+    assert.equal(cSummary.projectName, 'codex-app');
+    assert.equal(codex.classifyState(cSummary).attention, 'needs_input');
+
+    // 2. Antigravity (agy) fixture
+    const agyDir = path.join(root, 'agy');
+    const agyLogDir = path.join(agyDir, 'conv-123', '.system_generated', 'logs');
+    fs.mkdirSync(agyLogDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(agyLogDir, 'transcript_full.jsonl'),
+      [
+        JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2027-01-01T01:00:00Z', content: 'Build MCP page' }),
+        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:00:10Z', status: 'DONE', content: 'Ready to deploy?' }),
+      ].join('\n') + '\n',
+    );
+
+    const agy = new AgyAdapter({ agyBrainDir: agyDir });
+    const aFiles = await agy.listSessionFiles();
+    assert.equal(aFiles.length, 1);
+    const aSummary = await agy.readSessionSummary(aFiles[0]);
+    assert.equal(aSummary.defaultTitle, 'Build MCP page');
+    assert.equal(agy.classifyState(aSummary).attention, 'needs_input');
+
+    // 3. opencode missing dir degrades gracefully
+    const oc = new OpenCodeAdapter({ opencodeDir: path.join(root, 'missing-oc') });
+    assert.deepEqual(await oc.listSessionFiles(), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

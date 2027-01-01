@@ -1,0 +1,417 @@
+import { execFile, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Classifies the bottom lines of a live terminal screen so ai-bro NEVER types blindly.
+ * Returns one of: 'prompt_ready' | 'approval_menu' | 'choice_menu' | 'busy' | 'shell_prompt' | 'ambiguous'
+ */
+export function classifyTerminalScreen(screenText) {
+  if (!screenText || typeof screenText !== 'string') {
+    return { state: 'ambiguous', reason: 'Empty or unreadable terminal screen' };
+  }
+  const lines = screenText
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((l) => l.trimEnd());
+  const nonEmpty = lines.filter((l) => l.trim().length > 0);
+  if (nonEmpty.length === 0) {
+    return { state: 'ambiguous', reason: 'Terminal screen has no visible text' };
+  }
+  const tail = nonEmpty.slice(-14).join('\n');
+  const lastLine = nonEmpty[nonEmpty.length - 1].trim();
+
+  // 1. Busy / actively executing indicators
+  if (/(esc to interrupt|interrupt|thinking|working\.\.\.|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏])/i.test(tail)) {
+    return { state: 'busy', reason: 'Claude Code is actively processing a turn' };
+  }
+
+  // 2. Permission / approval prompt
+  if (
+    /(do you want to (proceed|allow|run|edit|create)|allow once|allow for this session|yes,\s*and don't ask|\(y\/n\)|approve\s*\/\s*deny)/i.test(
+      tail,
+    )
+  ) {
+    return { state: 'approval_menu', reason: 'Permission approval prompt detected' };
+  }
+
+  // 3. Multiple-choice menu (AskUserQuestion / interactive picker)
+  if (
+    /(enter to select|↑\/↓|arrow keys|select an option)/i.test(tail) ||
+    (/^\s*[❯>]\s*\d+\./m.test(tail) && /^\s*\d+\.\s+/m.test(tail))
+  ) {
+    return { state: 'choice_menu', reason: 'Interactive multiple-choice menu detected' };
+  }
+
+  // 4. Bare OS shell prompt (Claude exited)
+  if (/^([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+.*[%$#]|[\w~/-]+\s*[%$])\s*$/.test(lastLine)) {
+    return { state: 'shell_prompt', reason: 'Terminal is at a shell prompt, not Claude Code' };
+  }
+
+  // 5. Claude Code interactive prompt ready
+  if (
+    /^[❯>]\s*$/.test(lastLine) ||
+    /(shift\+tab|bypass permissions|accept edits|\? for shortcuts|╰─|─{8,})/i.test(tail)
+  ) {
+    return { state: 'prompt_ready', reason: 'Claude Code prompt is ready for input' };
+  }
+
+  return {
+    state: 'ambiguous',
+    reason: 'Unable to confirm terminal prompt state; refusing to inject input',
+  };
+}
+
+function escapeAppleScriptString(str) {
+  return String(str)
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n');
+}
+
+export async function readItermScreen(itermSessionId, runner = execFileAsync) {
+  const safeId = escapeAppleScriptString(itermSessionId);
+  const script = `
+    tell application "iTerm2"
+      repeat with w in windows
+        repeat with t in tabs of w
+          repeat with s in sessions of t
+            if (unique ID of s) is "${safeId}" then
+              return contents of s
+            end if
+          end repeat
+        end repeat
+      end repeat
+      return "__AI_BRO_SESSION_NOT_FOUND__"
+    end tell
+  `;
+  const { stdout } = await runner('osascript', ['-e', script], {
+    timeout: 3000,
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  if (stdout.trim() === '__AI_BRO_SESSION_NOT_FOUND__') {
+    return null;
+  }
+  return stdout;
+}
+
+export async function writeItermText(itermSessionId, text, { newline = true } = {}, runner = execFileAsync) {
+  const safeId = escapeAppleScriptString(itermSessionId);
+  const safeText = escapeAppleScriptString(text);
+  const nlClause = newline ? '' : ' newline NO';
+  const script = `
+    tell application "iTerm2"
+      repeat with w in windows
+        repeat with t in tabs of w
+          repeat with s in sessions of t
+            if (unique ID of s) is "${safeId}" then
+              tell s to write text "${safeText}"${nlClause}
+              return "OK"
+            end if
+          end repeat
+        end repeat
+      end repeat
+      return "NOT_FOUND"
+    end tell
+  `;
+  const { stdout } = await runner('osascript', ['-e', script], { timeout: 3000 });
+  return stdout.trim() === 'OK';
+}
+
+export async function sendItermControlChar(itermSessionId, asciiCode, runner = execFileAsync) {
+  const safeId = escapeAppleScriptString(itermSessionId);
+  const script = `
+    tell application "iTerm2"
+      repeat with w in windows
+        repeat with t in tabs of w
+          repeat with s in sessions of t
+            if (unique ID of s) is "${safeId}" then
+              tell s to write text (ASCII character ${Number(asciiCode)}) newline NO
+              return "OK"
+            end if
+          end repeat
+        end repeat
+      end repeat
+      return "NOT_FOUND"
+    end tell
+  `;
+  const { stdout } = await runner('osascript', ['-e', script], { timeout: 3000 });
+  return stdout.trim() === 'OK';
+}
+
+export async function focusItermSession(itermSessionId, runner = execFileAsync) {
+  const safeId = escapeAppleScriptString(itermSessionId);
+  const script = `
+    tell application "iTerm2"
+      activate
+      repeat with w in windows
+        repeat with t in tabs of w
+          repeat with s in sessions of t
+            if (unique ID of s) is "${safeId}" then
+              select t
+              select s
+              set index of w to 1
+              return "OK"
+            end if
+          end repeat
+        end repeat
+      end repeat
+      return "NOT_FOUND"
+    end tell
+  `;
+  const { stdout } = await runner('osascript', ['-e', script], { timeout: 3000 });
+  return stdout.trim() === 'OK';
+}
+
+function shellQuote(arg) {
+  return `'${String(arg).replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Safe delivery to a live iTerm2 Claude Code tab:
+ * 1. Inspects screen BEFORE typing.
+ * 2. Validates expected prompt state (queues if busy, STOPS if ambiguous/mismatched).
+ * 3. Sends input to exact iTerm2 session unique ID.
+ * 4. Inspects screen AFTER typing to verify acceptance.
+ */
+export async function deliverToItermSession({
+  itermSessionId,
+  item,
+  readScreen = readItermScreen,
+  writeText = writeItermText,
+  verifyDelayMs = 450,
+}) {
+  const screenBefore = await readScreen(itermSessionId);
+  if (screenBefore === null) {
+    return {
+      ok: false,
+      error: 'Target iTerm2 tab/session no longer exists; cannot inject input safely.',
+    };
+  }
+
+  const beforeClass = classifyTerminalScreen(screenBefore);
+
+  if (item.kind === 'reply') {
+    if (beforeClass.state === 'busy') {
+      return { ok: false, shouldQueue: true, screenBefore, reason: beforeClass.reason };
+    }
+    if (beforeClass.state !== 'prompt_ready') {
+      return {
+        ok: false,
+        ambiguous: true,
+        screenBefore,
+        error: `Stopped before sending reply: terminal state is "${beforeClass.state}" (${beforeClass.reason})`,
+      };
+    }
+  } else if (item.kind === 'approve' || item.kind === 'deny') {
+    if (beforeClass.state !== 'approval_menu') {
+      return {
+        ok: false,
+        ambiguous: true,
+        screenBefore,
+        error: `Stopped before ${item.kind}: expected approval menu, saw "${beforeClass.state}" (${beforeClass.reason})`,
+      };
+    }
+  } else if (item.kind === 'choice') {
+    if (beforeClass.state !== 'choice_menu' && beforeClass.state !== 'prompt_ready') {
+      return {
+        ok: false,
+        ambiguous: true,
+        screenBefore,
+        error: `Stopped before selecting option: expected choice menu, saw "${beforeClass.state}" (${beforeClass.reason})`,
+      };
+    }
+  }
+
+  let toSend = item.text;
+  if (item.kind === 'approve') toSend = 'y';
+  else if (item.kind === 'deny') toSend = 'n';
+  else if (item.kind === 'choice' && item.payload?.optionIndex) {
+    toSend = String(item.payload.optionIndex);
+  }
+
+  const wrote = await writeText(itermSessionId, toSend, { newline: true });
+  if (!wrote) {
+    return {
+      ok: false,
+      screenBefore,
+      error: 'iTerm2 failed to accept input for target session.',
+    };
+  }
+
+  if (verifyDelayMs > 0) {
+    await new Promise((r) => setTimeout(r, verifyDelayMs));
+  }
+
+  const screenAfter = await readScreen(itermSessionId);
+  const changed = screenAfter !== null && screenAfter !== screenBefore;
+  const afterClass = classifyTerminalScreen(screenAfter || '');
+
+  if (!changed) {
+    return {
+      ok: false,
+      ambiguous: true,
+      screenBefore,
+      screenAfter,
+      error: 'Terminal screen did not change after sending; please verify the iTerm2 tab directly.',
+    };
+  }
+
+  return {
+    ok: true,
+    status: afterClass.state === 'busy' ? 'read_by_ai' : 'delivered',
+    screenBefore,
+    screenAfter,
+  };
+}
+
+/**
+ * Resumes an ended or background Claude Code session using official `claude --resume <id> -p <text>`.
+ * Strictly never mutates ~/.claude directly — Claude Code CLI owns its own session state.
+ */
+export async function deliverViaClaudeResume({
+  sessionId,
+  cwd,
+  text,
+  model = null,
+  permissionMode = null,
+  spawnFn = spawn,
+}) {
+  const args = ['--resume', sessionId, '-p', text, '--output-format', 'json'];
+  if (model) args.push('--model', model);
+  if (permissionMode && permissionMode !== 'default') {
+    args.push('--permission-mode', permissionMode);
+  }
+
+  return new Promise((resolve) => {
+    const child = spawnFn('claude', args, {
+      cwd: cwd || process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: process.env,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      resolve({ ok: false, error: `Failed to invoke claude CLI: ${err.message}` });
+    });
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve({ ok: true, status: 'read_by_ai', output: stdout.slice(0, 4000) });
+      } else {
+        resolve({
+          ok: false,
+          error: (stderr || stdout || `claude --resume exited with code ${code}`).trim().slice(0, 500),
+        });
+      }
+    });
+  });
+}
+
+export async function hibernateClaudeSession({
+  session,
+  store,
+  readScreen = readItermScreen,
+  writeText = writeItermText,
+  killFn = (pid, sig) => process.kill(pid, sig),
+}) {
+  const info = {
+    at: new Date().toISOString(),
+    cwd: session.projectPath,
+    runtimeKind: session.runtimeKind,
+    previousPid: session.runtime?.pid || null,
+    itermSessionId: session.runtime?.iterm?.itermSessionId || null,
+    itermWindowId: session.runtime?.iterm?.windowId || null,
+    itermTabIndex: session.runtime?.iterm?.tabIndex || null,
+    tty: session.runtime?.tty || null,
+  };
+
+  if (session.runtimeKind === 'iterm' && info.itermSessionId) {
+    const screen = await readScreen(info.itermSessionId);
+    const cls = classifyTerminalScreen(screen || '');
+    if (cls.state === 'busy') {
+      return {
+        ok: false,
+        error: 'Session is currently busy; interrupt or wait for it to finish before hibernating.',
+      };
+    }
+    if (cls.state === 'prompt_ready') {
+      await writeText(info.itermSessionId, '/exit', { newline: true });
+    }
+  } else if (session.runtimeKind === 'background' && info.previousPid) {
+    try {
+      killFn(info.previousPid, 'SIGTERM');
+    } catch {
+      // process already exited
+    }
+  }
+
+  // Orthogonal flag: preserves attention and unread untouched!
+  store.updateSessionMeta(session.id, { hibernated: info });
+  return { ok: true, data: { hibernated: info } };
+}
+
+export async function wakeClaudeSession({
+  session,
+  store,
+  readScreen = readItermScreen,
+  writeText = writeItermText,
+  focusFn = focusItermSession,
+  runner = execFileAsync,
+}) {
+  const hib = session.hibernated;
+  const cwd = hib?.cwd || session.projectPath || process.cwd();
+  const resumeCmd = `cd ${shellQuote(cwd)} && claude --resume ${shellQuote(session.id)}`;
+
+  // Prefer waking right inside the original iTerm2 tab if it still exists
+  if (hib?.itermSessionId) {
+    const screen = await readScreen(hib.itermSessionId);
+    if (screen !== null) {
+      const cls = classifyTerminalScreen(screen);
+      if (cls.state === 'shell_prompt' || cls.state === 'ambiguous') {
+        await writeText(hib.itermSessionId, resumeCmd, { newline: true });
+      }
+      await focusFn(hib.itermSessionId).catch(() => {});
+      store.updateSessionMeta(session.id, { hibernated: null });
+      return { ok: true, data: { wokeIn: 'original_iterm_tab', itermSessionId: hib.itermSessionId } };
+    }
+  }
+
+  // Otherwise open a new iTerm2 tab on macOS if iTerm2 is running
+  if (process.platform === 'darwin') {
+    try {
+      const safeCmd = escapeAppleScriptString(resumeCmd);
+      const script = `
+        if application "iTerm2" is running then
+          tell application "iTerm2"
+            activate
+            if (count of windows) = 0 then
+              create window with default profile
+            else
+              tell current window to create tab with default profile
+            end if
+            tell current session of current window to write text "${safeCmd}"
+            return "OK"
+          end tell
+        end if
+        return "NO_ITERM"
+      `;
+      const { stdout } = await runner('osascript', ['-e', script], { timeout: 3000 });
+      if (stdout.trim() === 'OK') {
+        store.updateSessionMeta(session.id, { hibernated: null });
+        return { ok: true, data: { wokeIn: 'new_iterm_tab' } };
+      }
+    } catch {
+      // fall through to clearing hibernation flag for CLI resume
+    }
+  }
+
+  store.updateSessionMeta(session.id, { hibernated: null });
+  return { ok: true, data: { wokeIn: 'resume_on_send' } };
+}

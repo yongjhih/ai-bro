@@ -50,7 +50,7 @@ function createFixtureWorkspace() {
 
 test('HTTP API serves tree, session detail, mutations, search, timeline, usage, and todos', async () => {
   const { root, claudeDir, dataDir, sid } = createFixtureWorkspace();
-  const app = await createApp({ dataDir, claudeDir, port: 0, pollIntervalMs: 0 });
+  const app = await createApp({ dataDir, claudeDir, port: 0, pollIntervalMs: 0, adapters: ['claude-code'] });
   const { host, port } = await app.listen();
   const base = `http://${host}:${port}`;
 

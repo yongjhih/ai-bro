@@ -4,9 +4,9 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { resolveConfig } from '../config.js';
 import { StateStore } from '../state/store.js';
-import { AdapterRegistry } from '../adapters/registry.js';
-import { ClaudeCodeAdapter } from '../adapters/claude-code/index.js';
+import { createDefaultRegistry } from '../adapters/default-registry.js';
 import { SessionIndex } from '../services/session-index.js';
+import { DeliveryQueueService } from '../services/delivery-queue.js';
 import { searchWorkspace } from '../services/search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
 import { detectCapabilities } from '../services/capabilities.js';
@@ -67,13 +67,18 @@ function isLocalOrigin(origin) {
 export async function createApp(overrides = {}) {
   const config = resolveConfig(overrides);
   const store = new StateStore(config);
-  const registry = new AdapterRegistry();
-  registry.register(new ClaudeCodeAdapter(config));
+  const registry = overrides.registry || createDefaultRegistry(config, overrides);
 
   const index = new SessionIndex({
     registry,
     store,
     pollIntervalMs: overrides.pollIntervalMs ?? 4000,
+  });
+  const deliveryQueue = new DeliveryQueueService({
+    store,
+    index,
+    registry,
+    drainIntervalMs: overrides.drainIntervalMs ?? 2500,
   });
   const capabilities = await detectCapabilities();
   const sseClients = new Set();
@@ -200,6 +205,37 @@ export async function createApp(overrides = {}) {
         }
       }
 
+      const sendMsgMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/messages$/);
+      if (sendMsgMatch && req.method === 'POST') {
+        const sessionId = decodeURIComponent(sendMsgMatch[1]);
+        const body = await readJsonBody(req);
+        const result = await deliveryQueue.sendMessage(sessionId, {
+          text: body.text ?? '',
+          quoteId: body.quoteId || null,
+          kind: body.kind || 'reply',
+          payload: body.payload || null,
+        });
+        return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
+      }
+
+      const controlMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/control$/);
+      if (controlMatch && req.method === 'POST') {
+        const sessionId = decodeURIComponent(controlMatch[1]);
+        const detail = await index.getSessionDetail(sessionId);
+        if (!detail) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
+        const adapter = registry.get(detail.adapterId);
+        if (!adapter) return sendJson(res, 400, { error: 'Adapter unavailable' }, corsHeaders);
+        const body = await readJsonBody(req);
+        const result = await adapter.controlSession(detail, { ...body, store });
+        return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
+      }
+
+      const queueDelMatch = pathname.match(/^\/api\/queue\/([^/]+)$/);
+      if (queueDelMatch && req.method === 'DELETE') {
+        const ok = store.removeQueueItem(decodeURIComponent(queueDelMatch[1]));
+        return sendJson(res, ok ? 200 : 404, { ok }, corsHeaders);
+      }
+
       if (pathname === '/api/search' && req.method === 'GET') {
         const q = reqUrl.searchParams.get('q') || '';
         const sessionId = reqUrl.searchParams.get('sessionId') || null;
@@ -286,12 +322,14 @@ export async function createApp(overrides = {}) {
   });
 
   await index.start();
+  deliveryQueue.start();
 
   return {
     config,
     store,
     registry,
     index,
+    deliveryQueue,
     server,
     async listen() {
       await new Promise((resolve, reject) => {
@@ -308,6 +346,7 @@ export async function createApp(overrides = {}) {
       };
     },
     async close() {
+      deliveryQueue.stop();
       index.stop();
       for (const res of sseClients) {
         try {
