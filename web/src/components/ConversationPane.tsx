@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -236,6 +237,8 @@ export function ConversationPane({
   const [serverSearchHasMore, setServerSearchHasMore] = useState(false);
   const [serverSearchLoading, setServerSearchLoading] = useState(false);
   const [renderedCount, setRenderedCount] = useState(INITIAL_RENDER_ITEMS);
+  const [unseenNewCount, setUnseenNewCount] = useState(0);
+  const isNearBottomRef = useRef(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem('ai-chat:inspector-width'));
@@ -544,6 +547,8 @@ export function ConversationPane({
     setActiveSearchTarget(null);
     setPendingScrollElementId(null);
     setRenderedCount(INITIAL_RENDER_ITEMS);
+    setUnseenNewCount(0);
+    isNearBottomRef.current = true;
     setEditingQueueId(null);
     setEditingQueueText('');
     setEditingQueueSuffix('');
@@ -572,33 +577,59 @@ export function ConversationPane({
     }
     const isNewSession = prevSessionIdRef.current !== session.id;
     const lastMsgId = session.messages[session.messages.length - 1]?.id || null;
-    const hasNewTailMsg = Boolean(lastMsgId && lastMsgId !== prevLastMsgIdRef.current);
+    const prevLastId = prevLastMsgIdRef.current;
+    const hasNewTailMsg = Boolean(lastMsgId && prevLastId && lastMsgId !== prevLastId);
     prevSessionIdRef.current = session.id;
     prevLastMsgIdRef.current = lastMsgId;
 
-    // Only auto-scroll to bottom on initial session open or when a genuinely new tail message arrives
-    // (NEVER when prepending older history or jumping to a search hit!)
-    if (
-      (isNewSession || (hasNewTailMsg && scrollRestoreRef.current === null)) &&
-      !pendingScrollElementId &&
-      !activeSearchTarget
-    ) {
+    // 1. Switching to a different session always opens at the bottom
+    if (isNewSession) {
+      isNearBottomRef.current = true;
+      setUnseenNewCount(0);
       endRef.current?.scrollIntoView?.({ behavior: 'auto' });
+      return;
+    }
+
+    // 2. When a new message arrives at the tail:
+    //    - If the user is already near the bottom, follow along smoothly.
+    //    - If the user is scrolled up reading history, NEVER jump away — show a floating "New messages" pill!
+    if (hasNewTailMsg && scrollRestoreRef.current === null) {
+      if (isNearBottomRef.current && !pendingScrollElementId && !activeSearchTarget) {
+        endRef.current?.scrollIntoView?.({ behavior: 'auto' });
+      } else {
+        const prevIdx = prevLastId ? session.messages.findIndex((m) => m.id === prevLastId) : -1;
+        const addedCount =
+          prevIdx >= 0 ? Math.max(1, session.messages.length - 1 - prevIdx) : 1;
+        setUnseenNewCount((c) => c + addedCount);
+      }
     }
   }, [
     session?.id,
     session?.messages,
-    session?.queue.length,
-    session?.attention,
-    session?.liveActivity?.kind,
-    session?.liveActivity?.actions?.length,
-    session?.liveActivity?.thought,
     highlightMessageId,
     groupedStream,
     renderedCount,
     pendingScrollElementId,
     activeSearchTarget,
   ]);
+
+  const handleMessageListScroll = useCallback(() => {
+    const el = messageScrollRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distFromBottom <= 96;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setUnseenNewCount(0);
+    }
+  }, []);
+
+  const handleJumpToLatest = useCallback(() => {
+    setUnseenNewCount(0);
+    setActiveSearchTarget(null);
+    isNearBottomRef.current = true;
+    endRef.current?.scrollIntoView?.({ behavior: 'smooth' });
+  }, []);
 
   const quotedMessage = useMemo(() => {
     if (!session || !quoteId) return null;
@@ -820,7 +851,11 @@ export function ConversationPane({
         {session && (
           <div className="flex shrink-0 items-center gap-1.5">
             {/* Session files, mentioned PRs, issues, repos, and links viewer */}
-            <SessionResourcesPopover resources={effectiveResources} locale={locale} />
+            <SessionResourcesPopover
+              resources={effectiveResources}
+              sessionId={session.id}
+              locale={locale}
+            />
 
             {/* Attention dropdown (manual override supported!) */}
             <DropdownMenu>
@@ -910,16 +945,18 @@ export function ConversationPane({
               <Pin className="size-4" />
             </Button>
 
-            {/* Jump to iTerm tab */}
-            {session.runtimeKind === 'iterm' && (
+            {/* Jump to live terminal (supports cmux, iTerm2, and Terminal.app across Claude Code & agy) */}
+            {session.runtimeKind !== 'ended' && !session.hibernated && (
               <Button
                 variant="outline"
                 size="sm"
-                className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex"
-                onClick={() => triggerControl({ type: 'focus_iterm' })}
+                data-testid="jump-to-terminal-btn"
+                className="h-7 gap-1 px-2 text-xs"
+                onClick={() => triggerControl({ type: 'jump_to_terminal' })}
+                title={t.jumpTerminal}
               >
                 <Terminal className="size-3.5" />
-                <span>{t.jumpIterm}</span>
+                <span className="hidden sm:inline">{t.jumpTerminal}</span>
               </Button>
             )}
 
@@ -1138,7 +1175,12 @@ export function ConversationPane({
             )}
 
             {/* Message Stream — full-width Messenger lane with incremental loading & rendering */}
-            <div ref={messageScrollRef} className="flex-1 overflow-y-auto px-5 py-4">
+            <div
+              ref={messageScrollRef}
+              data-testid="message-scroll-container"
+              onScroll={handleMessageListScroll}
+              className="flex-1 overflow-y-auto px-5 py-4"
+            >
               <div className="flex w-full flex-col gap-3">
                 {totalHiddenOlder > 0 && (
                   <div ref={topSentinelRef} className="flex items-center justify-center py-1">
@@ -1506,6 +1548,21 @@ export function ConversationPane({
               </div>
             </div>
 
+            {/* Floating "New messages" pill when user is scrolled up and new replies arrive */}
+            {unseenNewCount > 0 && (
+              <div className="pointer-events-none relative z-20 flex h-0 justify-center">
+                <button
+                  type="button"
+                  data-testid="new-messages-pill"
+                  onClick={handleJumpToLatest}
+                  className="pointer-events-auto -translate-y-11 inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/10 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                >
+                  <ArrowDown className="size-3.5" />
+                  <span className="tabular-nums">{t.newMessagesBelow(unseenNewCount)}</span>
+                </button>
+              </div>
+            )}
+
             {/* Interactive Pending Prompt Bar (AskUserQuestion multiple-choice OR Tool Approval) */}
             {session.pendingPrompt && (
               <div className="border-t bg-muted/40 px-5 py-3">
@@ -1806,7 +1863,12 @@ export function ConversationPane({
                 </div>
 
                 <TabsContent value="resources" className="mt-0 flex-1 overflow-y-auto p-3">
-                  <SessionResourcesPanel resources={effectiveResources} locale={locale} active={inspectorOpen} />
+                  <SessionResourcesPanel
+                    resources={effectiveResources}
+                    sessionId={session.id}
+                    locale={locale}
+                    active={inspectorOpen}
+                  />
                 </TabsContent>
 
                 <TabsContent value="usage" className="mt-0 flex-1 overflow-y-auto p-3">

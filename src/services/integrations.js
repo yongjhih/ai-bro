@@ -91,7 +91,7 @@ function cleanTrailingUrlPunctuation(raw) {
 
 /**
  * Auto-detects all resources referenced across a conversation's messages (and queued items):
- * - attachments: uploaded files/images (`[Attachment: ...]`) & `file://` links
+ * - attachments: explicitly attached files/images (`[Attachment: ...]`) ONLY (not every `file://` mention)
  * - prs: GitHub Pull Request URLs & shorthand `PR #N`
  * - issues: GitHub Issue URLs, shorthand `issue #N` / `fixes #N`, Jira URLs & keys (`PROJ-123`)
  * - repos: Project GitHub repo + mentioned GitHub/GitLab/Bitbucket repo links
@@ -100,7 +100,7 @@ function cleanTrailingUrlPunctuation(raw) {
 export function extractSessionResources(
   messages = [],
   projectPath = null,
-  { queue = [], jiraBaseUrl = process.env.JIRA_BASE_URL || null, uploadsDir = null } = {},
+  { queue = [], jiraBaseUrl = process.env.JIRA_BASE_URL || null, uploadsDir = null, sessionId = null } = {},
 ) {
   const defaultRepo = detectGithubRepoFromPath(projectPath);
   const normalizedJiraBase = jiraBaseUrl ? String(jiraBaseUrl).replace(/\/+$/, '') : null;
@@ -132,46 +132,22 @@ export function extractSessionResources(
     const text = entry.text;
     if (!text) continue;
 
-    // 1. Explicit `[Attachment: /abs/path]` tags
+    // 1. Explicit `[Attachment: /abs/path]` tags only (never dilute with every `file://` link)
     for (const match of text.matchAll(/\[Attachment:\s*([^\]]+)\]/g)) {
       const rawPath = match[1].trim();
       if (!rawPath) continue;
       if (!attachmentsMap.has(rawPath)) {
         const name = path.basename(rawPath);
-        const resolvedRaw = path.resolve(rawPath);
-        const isUpload =
-          /[\\/]\.ai-(?:chat|bro)[\\/]uploads[\\/]/.test(rawPath) ||
-          Boolean(normalizedUploadsDir && resolvedRaw.startsWith(normalizedUploadsDir + path.sep));
+        const previewUrl = `/api/attachments/preview?${new URLSearchParams({
+          ...(sessionId ? { sessionId } : {}),
+          path: rawPath,
+        }).toString()}`;
         attachmentsMap.set(rawPath, {
           path: rawPath,
           name,
           kind: IMAGE_EXT_RE.test(name) ? 'image' : 'file',
           source: 'attachment',
-          previewUrl: isUpload ? `/api/uploads/${encodeURIComponent(name)}` : null,
-          timestamp: entry.timestamp,
-        });
-      }
-    }
-
-    // 2. `file:///abs/path` references
-    for (const match of text.matchAll(/file:\/\/(\/[^\s)\]`"'>]+)/g)) {
-      const rawWithAnchor = cleanTrailingUrlPunctuation(match[1]);
-      const rawPath = rawWithAnchor.replace(/#.*$/, '');
-      if (!rawPath) continue;
-      let decodedPath = rawPath;
-      try {
-        decodedPath = decodeURIComponent(rawPath);
-      } catch {
-        // keep raw
-      }
-      if (!attachmentsMap.has(decodedPath)) {
-        const name = path.basename(decodedPath);
-        attachmentsMap.set(decodedPath, {
-          path: decodedPath,
-          name,
-          kind: IMAGE_EXT_RE.test(name) ? 'image' : 'file',
-          source: 'file_link',
-          previewUrl: null,
+          previewUrl,
           timestamp: entry.timestamp,
         });
       }

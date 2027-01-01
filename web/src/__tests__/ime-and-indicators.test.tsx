@@ -1042,5 +1042,129 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(screen.getByText('acme/payments#18')).toBeTruthy();
     expect(screen.getByText('acme/payments')).toBeTruthy();
     expect(screen.getByText('docs.example.com')).toBeTruthy();
+
+    // Clicking preview button opens in-app Attachment Preview Dialog
+    fireEvent.click(screen.getByTestId('preview-attachment-btn-shot.png'));
+    expect(screen.getByTestId('attachment-preview-dialog')).toBeTruthy();
+  });
+
+  it('keeps scroll position when new messages arrive while scrolled up (shows floating pill) and exposes universal Jump to Terminal button', () => {
+    const controlActions: Array<Record<string, unknown>> = [];
+    const baseSession: SessionDetail = {
+      id: 'agy:live-scroll-test',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'payments',
+      gitBranch: 'main',
+      title: 'Live agy session',
+      defaultTitle: 'Live agy session',
+      isRenamed: false,
+      lastPreview: 'Msg 1',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'antigravity',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'background',
+      runtime: { pid: 5555, tty: '/dev/ttys007' },
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [
+        {
+          id: 's1',
+          parentId: null,
+          role: 'user',
+          side: 'right',
+          timestamp: '2027-01-02T01:00:00Z',
+          text: 'Initial message',
+          blocks: [{ type: 'text', text: 'Initial message' }],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <ConversationPane
+        session={baseSession}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async (_id, act) => {
+          controlActions.push(act);
+        }}
+      />,
+    );
+
+    // Universal Jump to Terminal button renders even for background/cmux agy sessions!
+    fireEvent.click(screen.getByTestId('jump-to-terminal-btn'));
+    expect(controlActions).toEqual([{ type: 'jump_to_terminal' }]);
+
+    // Simulate user scrolled UP far from the bottom
+    const scroller = screen.getByTestId('message-scroll-container');
+    Object.defineProperty(scroller, 'scrollHeight', { value: 2000, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 500, configurable: true });
+    Object.defineProperty(scroller, 'scrollTop', { value: 200, configurable: true });
+    fireEvent.scroll(scroller);
+
+    // New AI reply arrives while user is scrolled up -> floating pill appears!
+    rerender(
+      <ConversationPane
+        session={{
+          ...baseSession,
+          messages: [
+            ...baseSession.messages,
+            {
+              id: 's2',
+              parentId: 's1',
+              role: 'assistant',
+              side: 'left',
+              timestamp: '2027-01-02T01:01:00Z',
+              text: 'Brand new reply arrived while scrolled up!',
+              blocks: [{ type: 'text', text: 'Brand new reply arrived while scrolled up!' }],
+            },
+          ],
+        }}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async (_id, act) => {
+          controlActions.push(act);
+        }}
+      />,
+    );
+
+    const pill = screen.getByTestId('new-messages-pill');
+    expect(pill.textContent).toContain('1');
+    // Clicking the floating pill clears it and scrolls to latest
+    fireEvent.click(pill);
+    expect(screen.queryByTestId('new-messages-pill')).toBeNull();
   });
 });

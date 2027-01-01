@@ -312,7 +312,7 @@ export class AgyAdapter extends BaseAdapter {
     if (action.type === 'wake') {
       return wakeAgySession({ session, store: action.store });
     }
-    if (action.type === 'jump_to_terminal') {
+    if (action.type === 'jump_to_terminal' || action.type === 'focus_iterm') {
       return focusAgyTerminal({ session });
     }
     if (action.type === 'interrupt') {

@@ -160,3 +160,148 @@ export async function launchInTerminal({
     error: 'No supported interactive terminal emulator detected; run the command directly in your terminal.',
   };
 }
+
+/**
+ * Parses `cmux tree --all` output into a Map<shortTty, { windowRef, workspaceRef, paneRef, surfaceRef }>.
+ * Strictly read-only.
+ */
+export function parseCmuxTree(stdout) {
+  const byTty = new Map();
+  let curWindow = null;
+  let curWorkspace = null;
+  let curPane = null;
+
+  for (const rawLine of String(stdout || '').split('\n')) {
+    const winM = rawLine.match(/\bwindow\s+(window:\S+)/);
+    if (winM) {
+      curWindow = winM[1];
+      curWorkspace = null;
+      curPane = null;
+      continue;
+    }
+    const wsM = rawLine.match(/\bworkspace\s+(workspace:\S+)/);
+    if (wsM) {
+      curWorkspace = wsM[1];
+      curPane = null;
+      continue;
+    }
+    const paneM = rawLine.match(/\bpane\s+(pane:\S+)/);
+    if (paneM) {
+      curPane = paneM[1];
+      continue;
+    }
+    const surfM = rawLine.match(/\bsurface\s+(surface:\S+)/);
+    const ttyM = rawLine.match(/\btty=([^\s]+)/);
+    if (surfM && ttyM) {
+      const shortTty = ttyM[1].replace(/^\/dev\//, '');
+      if (!byTty.has(shortTty)) {
+        byTty.set(shortTty, {
+          windowRef: curWindow,
+          workspaceRef: curWorkspace,
+          paneRef: curPane,
+          surfaceRef: surfM[1],
+        });
+      }
+    }
+  }
+  return byTty;
+}
+
+/**
+ * Jumps directly to the exact live terminal tab/surface for a session:
+ * 1. Exact iTerm2 tab when `itermSessionId` is provided
+ * 2. Exact cmux workspace & surface matching `tty` when cmux is running
+ * 3. Exact Apple Terminal.app tab matching `tty` on macOS
+ */
+export async function focusTerminalByTty({
+  tty = null,
+  itermSessionId = null,
+  platform = process.platform,
+  runner = execFileAsync,
+  focusItermFn = null,
+} = {}) {
+  // 1. iTerm2 exact session focus
+  if (itermSessionId && focusItermFn) {
+    try {
+      const ok = await focusItermFn(itermSessionId, runner);
+      if (ok) return { ok: true, data: { focused: 'iterm2', itermSessionId } };
+    } catch {
+      // fall through
+    }
+  }
+
+  const normalizedTty = tty ? (tty.startsWith('/dev/') ? tty : `/dev/${tty}`) : null;
+  const shortTty = normalizedTty ? normalizedTty.replace(/^\/dev\//, '') : null;
+
+  if (platform === 'darwin') {
+    // 2. cmux exact workspace & surface focus by TTY
+    const cmuxBin = findCmuxBin();
+    if (cmuxBin && (await isProcessRunning('cmux', runner))) {
+      try {
+        if (shortTty) {
+          const { stdout } = await runner(cmuxBin, ['tree', '--all'], { timeout: 3000 });
+          const map = parseCmuxTree(stdout);
+          const match = map.get(shortTty);
+          if (match) {
+            if (match.windowRef) {
+              await runner(cmuxBin, ['focus-window', '--window', match.windowRef], { timeout: 2000 }).catch(() => {});
+            }
+            if (match.workspaceRef) {
+              const wsArgs = ['select-workspace', '--workspace', match.workspaceRef];
+              if (match.windowRef) wsArgs.push('--window', match.windowRef);
+              await runner(cmuxBin, wsArgs, { timeout: 2000 }).catch(() => {});
+            }
+            if (match.surfaceRef) {
+              const sfArgs = ['focus-panel', '--panel', match.surfaceRef];
+              if (match.workspaceRef) sfArgs.push('--workspace', match.workspaceRef);
+              if (match.windowRef) sfArgs.push('--window', match.windowRef);
+              await runner(cmuxBin, sfArgs, { timeout: 2000 }).catch(() => {});
+            }
+            await runner('osascript', ['-e', 'tell application "cmux" to activate'], { timeout: 2000 }).catch(() => {});
+            return { ok: true, data: { focused: 'cmux', ...match } };
+          }
+        }
+      } catch {
+        // fall through
+      }
+    }
+
+    // 3. Apple Terminal.app exact tab focus by TTY
+    if (normalizedTty) {
+      try {
+        const safeTty = escapeAppleScriptString(normalizedTty);
+        const script = `
+          if application "Terminal" is running then
+            tell application "Terminal"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  if (tty of t) is "${safeTty}" then
+                    set selected of t to true
+                    set index of w to 1
+                    activate
+                    return "OK"
+                  end if
+                end repeat
+              end repeat
+            end tell
+          end if
+          return "NOT_FOUND"
+        `;
+        const { stdout } = await runner('osascript', ['-e', script], { timeout: 3000 });
+        if (String(stdout || '').trim() === 'OK') {
+          return { ok: true, data: { focused: 'terminal_app', tty: normalizedTty } };
+        }
+      } catch {
+        // fall through
+      }
+    }
+
+    // 4. Last-resort macOS fallback: activate cmux if it's running
+    if (cmuxBin && (await isProcessRunning('cmux', runner))) {
+      await runner('osascript', ['-e', 'tell application "cmux" to activate'], { timeout: 2000 }).catch(() => {});
+      return { ok: true, data: { focused: 'cmux' } };
+    }
+  }
+
+  return { ok: false, error: 'Cannot focus terminal: no matching iTerm2, cmux, or Terminal.app tab found.' };
+}

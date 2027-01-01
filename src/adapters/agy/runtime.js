@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { inspectItermTabs } from '../claude-code/runtime.js';
 import { closeItermSession, focusItermSession } from '../claude-code/delivery.js';
-import { launchInTerminal, shellQuote } from '../../services/terminal-launcher.js';
+import { focusTerminalByTty, launchInTerminal, shellQuote } from '../../services/terminal-launcher.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -268,19 +268,10 @@ export async function wakeAgySession({ session, store, runner = execFileAsync })
 }
 
 export async function focusAgyTerminal({ session, runner = execFileAsync }) {
-  if (session.runtime?.iterm?.itermSessionId) {
-    const ok = await focusItermSession(session.runtime.iterm.itermSessionId, runner);
-    if (ok) return { ok: true, data: { focused: 'iterm2' } };
-  }
-  if (process.platform === 'darwin') {
-    try {
-      await runner('osascript', ['-e', 'if application "cmux" is running then tell application "cmux" to activate'], {
-        timeout: 2000,
-      });
-      return { ok: true, data: { focused: 'cmux' } };
-    } catch {
-      // fall through
-    }
-  }
-  return { ok: false, error: 'Cannot focus terminal: no matching iTerm2 or cmux window found.' };
+  return focusTerminalByTty({
+    tty: session.runtime?.tty || null,
+    itermSessionId: session.runtime?.iterm?.itermSessionId || null,
+    runner,
+    focusItermFn: focusItermSession,
+  });
 }
