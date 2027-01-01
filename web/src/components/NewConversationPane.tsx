@@ -196,31 +196,69 @@ export function NewConversationPane({
     }
   };
 
+  const isFileDrag = (dt: DataTransfer | null | undefined) => {
+    if (!dt) return false;
+    if (dt.files && dt.files.length > 0) return true;
+    const types = Array.from(dt.types || []);
+    return types.includes('Files') || types.includes('application/x-moz-file');
+  };
+
+  useEffect(() => {
+    const preventNav = (e: globalThis.DragEvent) => {
+      if (isFileDrag(e.dataTransfer)) e.preventDefault();
+    };
+    window.addEventListener('dragover', preventNav);
+    window.addEventListener('drop', preventNav);
+    return () => {
+      window.removeEventListener('dragover', preventNav);
+      window.removeEventListener('drop', preventNav);
+    };
+  }, []);
+
+  const extractDroppedFiles = (dt: DataTransfer | null | undefined): File[] => {
+    if (!dt) return [];
+    if (dt.files && dt.files.length > 0) return Array.from(dt.files);
+    if (dt.items && dt.items.length > 0) {
+      const out: File[] = [];
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) out.push(f);
+        }
+      }
+      return out;
+    }
+    return [];
+  };
+
   const onDragEnter = (e: DragEvent) => {
-    if (!e.dataTransfer?.types?.includes('Files')) return;
+    if (!isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     dragDepthRef.current += 1;
     setDragActive(true);
   };
 
   const onDragOver = (e: DragEvent) => {
-    if (!e.dataTransfer?.types?.includes('Files')) return;
+    if (!isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
   };
 
   const onDragLeave = (e: DragEvent) => {
-    if (!e.dataTransfer?.types?.includes('Files')) return;
+    if (!isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
     if (dragDepthRef.current === 0) setDragActive(false);
   };
 
   const onDrop = (e: DragEvent) => {
+    if (!isFileDrag(e.dataTransfer)) return;
     e.preventDefault();
+    e.stopPropagation();
     dragDepthRef.current = 0;
     setDragActive(false);
-    if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files);
+    const files = extractDroppedFiles(e.dataTransfer);
+    if (files.length > 0) handleFiles(files);
   };
 
   const handleSend = async () => {
@@ -600,8 +638,8 @@ export function NewConversationPane({
               setDraft(next);
             }}
             onPaste={(e) => {
-              const files = e.clipboardData?.files;
-              if (files && files.length > 0) {
+              const files = extractDroppedFiles(e.clipboardData);
+              if (files.length > 0) {
                 e.preventDefault();
                 handleFiles(files);
               }
