@@ -214,15 +214,21 @@ export async function createApp(overrides = {}) {
       pathname === '/api/auth/origin-status' ||
       pathname.startsWith('/api/auth/passkey/');
     const corsHeaders = {};
+    const authErrorCorsHeaders = origin
+      ? {
+          'Access-Control-Allow-Origin': origin,
+          'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          Vary: 'Origin',
+        }
+      : {};
     if (origin && (localOrigin || approvedExternalOrigin || isAuthHandshakeRoute)) {
-      corsHeaders['Access-Control-Allow-Origin'] = origin;
-      corsHeaders['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS';
-      corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
-      corsHeaders['Vary'] = 'Origin';
+      Object.assign(corsHeaders, authErrorCorsHeaders);
     }
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, corsHeaders);
+      // Always respond cleanly to CORS preflight so revoked origins can read the 401/403 status instead of seeing an opaque CORS network error!
+      res.writeHead(204, authErrorCorsHeaders);
       res.end();
       return;
     }
@@ -232,11 +238,18 @@ export async function createApp(overrides = {}) {
     let verifiedToken = null;
     if (origin && !localOrigin && !isAuthHandshakeRoute) {
       if (!approvedExternalOrigin) {
+        const cooldown = auth.getOriginCooldown(origin);
         return sendJson(
           res,
           403,
-          { error: `Origin "${origin}" requires local approval first (POST /api/auth/origin-request).` },
-          corsHeaders,
+          {
+            error: `Origin "${origin}" requires local approval first (POST /api/auth/origin-request).`,
+            code: cooldown ? 'ORIGIN_COOLDOWN' : 'ORIGIN_NOT_APPROVED',
+            ...(cooldown
+              ? { cooldownUntil: cooldown.cooldownUntil, retryAfterSec: cooldown.retryAfterSec }
+              : {}),
+          },
+          authErrorCorsHeaders,
         );
       }
       const authHeader = String(req.headers.authorization || '');
@@ -252,8 +265,11 @@ export async function createApp(overrides = {}) {
         return sendJson(
           res,
           401,
-          { error: 'Passkey login required for cross-origin access.' },
-          corsHeaders,
+          {
+            error: 'Passkey login required for cross-origin access.',
+            code: 'AUTH_REQUIRED',
+          },
+          authErrorCorsHeaders,
         );
       }
     }
@@ -278,6 +294,18 @@ export async function createApp(overrides = {}) {
         const targetOrigin = origin || body.origin;
         if (!targetOrigin) return sendJson(res, 400, { error: 'Origin is required' }, corsHeaders);
         const result = auth.requestOriginAccess(targetOrigin);
+        if (result.status === 'cooldown') {
+          // Strict anti-spam lockout: NEVER open a local browser popup or emit consent toast during cooldown!
+          return sendJson(
+            res,
+            429,
+            {
+              ...result,
+              error: `Origin "${result.origin}" was recently revoked or denied. Please wait ${result.retryAfterSec}s before requesting access again.`,
+            },
+            { ...corsHeaders, 'Retry-After': String(result.retryAfterSec) },
+          );
+        }
         let authorizeUrl = null;
         if (result.status === 'pending') {
           const addr = server.address();
@@ -368,6 +396,16 @@ export async function createApp(overrides = {}) {
         disconnectSseClients((m) => Boolean(m.origin && !isLocalOrigin(m.origin)));
         broadcast('auth.clients_updated', { type: 'revoked_all', summary });
         return sendJson(res, 200, { ok: true, ...summary }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/cooldown-clear' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Cooldown management MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        auth.clearCooldown(body.origin || null);
+        broadcast('auth.clients_updated', { type: 'cooldown_cleared', origin: body.origin || null });
+        return sendJson(res, 200, { ok: true }, corsHeaders);
       }
 
       if (pathname === '/api/auth/passkey/register/options' && req.method === 'POST') {

@@ -16,6 +16,7 @@ import { StatusBar } from '@/components/StatusBar';
 import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { NewConversationPane } from '@/components/NewConversationPane';
 import { SettingsDialog } from '@/components/SettingsDialog';
+import { RemoteConnectGate } from '@/components/RemoteConnectGate';
 import { api } from '@/lib/api';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
@@ -1892,5 +1893,58 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         defaultWorkdirMode: 'last_used',
       }),
     );
+  });
+
+  it('displays anti-spam cooldown countdown on RemoteConnectGate after revocation and auto-retries when cooldown ends', async () => {
+    let callCount = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/auth/origin-request')) {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Response(
+            JSON.stringify({
+              status: 'cooldown',
+              retryAfterSec: 1,
+              cooldownUntil: new Date(Date.now() + 1000).toISOString(),
+            }),
+            { status: 429, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            status: 'pending',
+            code: '654321',
+            authorizeUrl: 'http://127.0.0.1:3847/authorize?origin=test&code=654321',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ status: 'pending', code: '654321' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      render(<RemoteConnectGate locale="zh-TW" revoked={true} onConnected={() => {}} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('remote-cooldown-card')).toBeTruthy();
+        expect(screen.getByTestId('remote-cooldown-seconds').textContent).toBe('1s');
+      });
+
+      // After 1s cooldown ticks to 0, RemoteConnectGate automatically re-requests authorization once!
+      await waitFor(
+        () => {
+          expect(screen.getByText('654321')).toBeTruthy();
+        },
+        { timeout: 3000 },
+      );
+      expect(callCount).toBe(2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

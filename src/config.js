@@ -57,6 +57,11 @@ export function resolveConfig(overrides = {}) {
   const webDistDir = path.resolve(
     overrides.webDistDir || fileURLToPath(new URL('../web/dist', import.meta.url)),
   );
+  const rawCooldown =
+    overrides.authRevokeCooldownMs ?? process.env.AI_CHAT_AUTH_COOLDOWN_MS ?? 60_000;
+  const authRevokeCooldownMs = Number.isFinite(Number(rawCooldown))
+    ? Math.max(0, Number(rawCooldown))
+    : 60_000;
 
   return Object.freeze({
     dataDir,
@@ -73,6 +78,7 @@ export function resolveConfig(overrides = {}) {
     webPort,
     serveWeb,
     webDistDir,
+    authRevokeCooldownMs,
     version: '0.1.0',
   });
 }

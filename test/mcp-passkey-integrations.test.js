@@ -234,7 +234,8 @@ test('Cross-origin access enforces automatic local popup + WebAuthn ES256 Passke
     });
     assert.equal(afterPkRevoke.status, 401);
 
-    // 11. Revoke-all clears all origins, passkeys, and active sessions
+    // 11. Revoke-all clears all origins, passkeys, and active sessions, AND activates anti-spam cooldown!
+    const popupsBeforeRevoke = openedAuthUrls.length;
     const revAll = await (
       await fetch(`${base}/api/auth/revoke-all`, {
         method: 'POST',
@@ -247,6 +248,56 @@ test('Cross-origin access enforces automatic local popup + WebAuthn ES256 Passke
     assert.equal(afterAll.approved.length, 0);
     assert.equal(afterAll.passkeys.length, 0);
     assert.equal(afterAll.sessions.length, 0);
+    assert.equal(afterAll.cooldowns.length, 1);
+
+    // 12. Revoked origin gets 403 WITH CORS header (so remote browser detects revocation instead of blank page!)
+    const preflight = await fetch(`${base}/api/tree`, {
+      method: 'OPTIONS',
+      headers: { Origin: externalOrigin },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), externalOrigin);
+
+    const revokedTree = await fetch(`${base}/api/tree`, {
+      headers: { Origin: externalOrigin, Authorization: `Bearer ${loginVerify.token}` },
+    });
+    assert.equal(revokedTree.status, 403);
+    assert.equal(revokedTree.headers.get('access-control-allow-origin'), externalOrigin);
+    const revokedBody = await revokedTree.json();
+    assert.equal(revokedBody.code, 'ORIGIN_COOLDOWN');
+    assert.ok(revokedBody.retryAfterSec >= 1);
+
+    // 13. Anti-spam cooldown blocks re-request (429 + Retry-After) and MUST NOT trigger local popup!
+    const blockedReq = await fetch(`${base}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceOpen: true }),
+    });
+    assert.equal(blockedReq.status, 429);
+    assert.ok(Number(blockedReq.headers.get('retry-after')) >= 1);
+    const blockedBody = await blockedReq.json();
+    assert.equal(blockedBody.status, 'cooldown');
+    assert.equal(openedAuthUrls.length, popupsBeforeRevoke); // Zero popup spam!
+
+    // 14. Local owner clearing cooldown allows remote client to cleanly request authorization again
+    const clearCd = await (
+      await fetch(`${base}/api/auth/cooldown-clear`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin: externalOrigin }),
+      })
+    ).json();
+    assert.equal(clearCd.ok, true);
+
+    const reReq = await fetch(`${base}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(reReq.status, 200);
+    const reReqBody = await reReq.json();
+    assert.equal(reReqBody.status, 'pending');
+    assert.equal(openedAuthUrls.length, popupsBeforeRevoke + 1);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

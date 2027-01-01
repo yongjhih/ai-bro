@@ -18,6 +18,8 @@ function createDefaultAuthState() {
     pendingRequests: {}, // origin -> { origin, code, createdAt }
     passkeys: {}, // credentialId -> { credentialId, origin, publicKeyPem, signCount, label, createdAt }
     clientSessions: {}, // jti -> { id, origin, credentialId, label, userAgent, createdAt, lastUsedAt, expiresAt }
+    revokedCooldowns: {}, // origin -> { origin, until, reason }
+    globalCooldownUntil: 0,
     revokedBefore: 0, // epoch ms: any legacy token without jti issued before this is invalid
   };
 }
@@ -34,6 +36,9 @@ function createDefaultAuthState() {
 export class PasskeyAuthManager {
   constructor(config) {
     this.config = config;
+    this.cooldownMs = Number.isFinite(config.authRevokeCooldownMs)
+      ? Math.max(0, Number(config.authRevokeCooldownMs))
+      : 60_000;
     this.state = createDefaultAuthState();
     this.challenges = new Map(); // challenge -> { origin, type, expiresAt }
     this.deniedOrigins = new Map(); // origin -> expiresAt
@@ -55,9 +60,12 @@ export class PasskeyAuthManager {
         pendingRequests: parsed.pendingRequests || {},
         passkeys: parsed.passkeys || {},
         clientSessions: parsed.clientSessions || {},
+        revokedCooldowns: parsed.revokedCooldowns || {},
+        globalCooldownUntil: Number(parsed.globalCooldownUntil || 0),
         revokedBefore: Number(parsed.revokedBefore || 0),
       };
       this._pruneExpiredSessions();
+      this._pruneExpiredCooldowns();
     } catch {
       this.state = createDefaultAuthState();
       this.save();
@@ -102,16 +110,81 @@ export class PasskeyAuthManager {
     return changed;
   }
 
+  _pruneExpiredCooldowns() {
+    const now = Date.now();
+    let changed = false;
+    for (const [orig, entry] of Object.entries(this.state.revokedCooldowns || {})) {
+      if (!entry || Number(entry.until || 0) <= now) {
+        delete this.state.revokedCooldowns[orig];
+        changed = true;
+      }
+    }
+    if (this.state.globalCooldownUntil && this.state.globalCooldownUntil <= now) {
+      this.state.globalCooldownUntil = 0;
+      changed = true;
+    }
+    return changed;
+  }
+
+  getOriginCooldown(origin) {
+    const norm = this.normalizeOrigin(origin);
+    const now = Date.now();
+    const entry = this.state.revokedCooldowns?.[norm];
+    const specificUntil = entry && Number(entry.until) > now ? Number(entry.until) : 0;
+    const globalUntil = Number(this.state.globalCooldownUntil || 0) > now ? Number(this.state.globalCooldownUntil) : 0;
+    const until = Math.max(specificUntil, globalUntil);
+    if (until <= now) {
+      if (entry) {
+        delete this.state.revokedCooldowns[norm];
+        this.save();
+      }
+      return null;
+    }
+    return {
+      origin: norm,
+      until,
+      cooldownUntil: new Date(until).toISOString(),
+      retryAfterSec: Math.max(1, Math.ceil((until - now) / 1000)),
+      reason: specificUntil >= globalUntil ? entry?.reason || 'revoked' : 'revoked_all',
+    };
+  }
+
+  clearCooldown(origin = null) {
+    if (origin) {
+      const norm = this.normalizeOrigin(origin);
+      delete this.state.revokedCooldowns?.[norm];
+      this.deniedOrigins.delete(norm);
+    } else {
+      this.state.revokedCooldowns = {};
+      this.deniedOrigins.clear();
+    }
+    this.state.globalCooldownUntil = 0;
+    this.save();
+    return true;
+  }
+
   listOrigins() {
-    if (this._pruneExpiredSessions()) this.save();
+    const prunedSess = this._pruneExpiredSessions();
+    const prunedCd = this._pruneExpiredCooldowns();
+    if (prunedSess || prunedCd) this.save();
+    const now = Date.now();
     const sessions = Object.values(this.state.clientSessions || {}).sort(
       (a, b) => new Date(b.lastUsedAt || b.createdAt).getTime() - new Date(a.lastUsedAt || a.createdAt).getTime(),
     );
+    const cooldowns = Object.values(this.state.revokedCooldowns || {})
+      .filter((c) => Number(c.until) > now)
+      .map((c) => ({
+        origin: c.origin,
+        reason: c.reason || 'revoked',
+        cooldownUntil: new Date(c.until).toISOString(),
+        retryAfterSec: Math.max(1, Math.ceil((Number(c.until) - now) / 1000)),
+      }));
     return {
       approved: Object.values(this.state.originGrants),
       pending: Object.values(this.state.pendingRequests),
       passkeys: Object.values(this.state.passkeys).map(({ publicKeyPem: _pk, ...rest }) => rest),
       sessions,
+      cooldowns,
     };
   }
 
@@ -127,6 +200,17 @@ export class PasskeyAuthManager {
         status: 'approved',
         origin: norm,
         hasPasskey: this.hasPasskeyForOrigin(norm),
+      };
+    }
+    const cd = this.getOriginCooldown(norm);
+    if (cd) {
+      return {
+        status: 'cooldown',
+        origin: norm,
+        cooldownUntil: cd.cooldownUntil,
+        retryAfterSec: cd.retryAfterSec,
+        reason: cd.reason,
+        hasPasskey: false,
       };
     }
     const deniedUntil = this.deniedOrigins.get(norm);
@@ -148,8 +232,8 @@ export class PasskeyAuthManager {
 
   requestOriginAccess(origin) {
     const norm = this.normalizeOrigin(origin);
-    this.deniedOrigins.delete(norm);
     if (this.state.originGrants[norm]) {
+      this.deniedOrigins.delete(norm);
       return {
         status: 'approved',
         origin: norm,
@@ -157,6 +241,20 @@ export class PasskeyAuthManager {
         isNewRequest: false,
       };
     }
+    // Enforce anti-spam lockout cooldown after revocation or denial
+    const cd = this.getOriginCooldown(norm);
+    if (cd) {
+      return {
+        status: 'cooldown',
+        origin: norm,
+        cooldownUntil: cd.cooldownUntil,
+        retryAfterSec: cd.retryAfterSec,
+        reason: cd.reason,
+        hasPasskey: false,
+        isNewRequest: false,
+      };
+    }
+    this.deniedOrigins.delete(norm);
     const existing = this.state.pendingRequests[norm];
     if (existing && Date.now() - new Date(existing.createdAt).getTime() < 5 * 60 * 1000) {
       return { status: 'pending', ...existing, hasPasskey: false, isNewRequest: false };
@@ -175,6 +273,7 @@ export class PasskeyAuthManager {
   approveOrigin(origin, approvedBy = 'local-user') {
     const norm = this.normalizeOrigin(origin);
     this.deniedOrigins.delete(norm);
+    delete this.state.revokedCooldowns?.[norm];
     delete this.state.pendingRequests[norm];
     const grant = {
       origin: norm,
@@ -189,9 +288,19 @@ export class PasskeyAuthManager {
   denyOrigin(origin) {
     const norm = this.normalizeOrigin(origin);
     delete this.state.pendingRequests[norm];
-    this.deniedOrigins.set(norm, Date.now() + 2 * 60 * 1000);
+    const until = Date.now() + this.cooldownMs;
+    this.deniedOrigins.set(norm, until);
+    if (this.cooldownMs > 0) {
+      this.state.revokedCooldowns = this.state.revokedCooldowns || {};
+      this.state.revokedCooldowns[norm] = { origin: norm, until, reason: 'denied' };
+    }
     this.save();
-    return { status: 'denied', origin: norm };
+    return {
+      status: 'denied',
+      origin: norm,
+      cooldownUntil: this.cooldownMs > 0 ? new Date(until).toISOString() : null,
+      retryAfterSec: this.cooldownMs > 0 ? Math.max(1, Math.ceil(this.cooldownMs / 1000)) : 0,
+    };
   }
 
   revokeOrigin(origin) {
@@ -209,6 +318,14 @@ export class PasskeyAuthManager {
     }
     for (const [sid, sess] of Object.entries(this.state.clientSessions || {})) {
       if (sess.origin === norm) delete this.state.clientSessions[sid];
+    }
+    if (existed && this.cooldownMs > 0) {
+      this.state.revokedCooldowns = this.state.revokedCooldowns || {};
+      this.state.revokedCooldowns[norm] = {
+        origin: norm,
+        until: Date.now() + this.cooldownMs,
+        reason: 'revoked',
+      };
     }
     this.save();
     return existed;
@@ -234,16 +351,31 @@ export class PasskeyAuthManager {
   }
 
   revokeAll() {
+    const existingOrigins = new Set([
+      ...Object.keys(this.state.originGrants),
+      ...Object.keys(this.state.pendingRequests),
+      ...Object.values(this.state.passkeys).map((pk) => pk.origin),
+      ...Object.values(this.state.clientSessions || {}).map((s) => s.origin),
+    ]);
     const summary = {
       origins: Object.keys(this.state.originGrants).length,
       passkeys: Object.keys(this.state.passkeys).length,
       sessions: Object.keys(this.state.clientSessions || {}).length,
     };
+    const now = Date.now();
     this.state.originGrants = {};
     this.state.pendingRequests = {};
     this.state.passkeys = {};
     this.state.clientSessions = {};
-    this.state.revokedBefore = Date.now();
+    this.state.revokedBefore = now;
+    if (this.cooldownMs > 0 && existingOrigins.size > 0) {
+      const until = now + this.cooldownMs;
+      this.state.revokedCooldowns = this.state.revokedCooldowns || {};
+      for (const orig of existingOrigins) {
+        this.state.revokedCooldowns[orig] = { origin: orig, until, reason: 'revoked' };
+      }
+      this.state.globalCooldownUntil = until;
+    }
     this.save();
     return summary;
   }

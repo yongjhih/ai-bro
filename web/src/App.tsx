@@ -100,6 +100,7 @@ export default function App() {
     if (!isRemoteHost()) return true;
     return Boolean(window.sessionStorage.getItem('ai-chat:auth-token'));
   });
+  const [revokedNotice, setRevokedNotice] = useState(false);
   const [locale, setLocale] = useState<Locale>(() => {
     const saved = window.localStorage.getItem('ai-chat:locale');
     return saved === 'en' ? 'en' : 'zh-TW';
@@ -249,6 +250,9 @@ export default function App() {
       if (!isRemoteHost()) return;
       window.sessionStorage.removeItem('ai-chat:auth-token');
       window.sessionStorage.removeItem('ai-bro:auth-token');
+      setTree(null);
+      setActiveSession(null);
+      setRevokedNotice(true);
       setRemoteConnected(false);
     };
     window.addEventListener('ai-chat:auth-revoked', onAuthRevoked);
@@ -540,7 +544,9 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
       <TooltipProvider>
         <RemoteConnectGate
           locale={locale}
+          revoked={revokedNotice}
           onConnected={() => {
+            setRevokedNotice(false);
             setRemoteConnected(true);
             refreshTree();
           }}
