@@ -201,7 +201,7 @@ export default function App() {
     if (!remoteConnected || !activeSessionId || activeSession?.attention !== 'running') return;
     const timer = window.setInterval(() => {
       refreshSession(activeSessionId);
-    }, 1500);
+    }, 1000);
     return () => window.clearInterval(timer);
   }, [remoteConnected, activeSessionId, activeSession?.attention, refreshSession]);
 

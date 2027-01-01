@@ -50,6 +50,7 @@ import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
 import { MentionedPrsPopover } from './MentionedPrsPopover';
+import { LiveActivityFeed } from './LiveActivityFeed';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
@@ -251,7 +252,16 @@ export function ConversationPane({
       }
     }
     endRef.current?.scrollIntoView?.({ behavior: 'auto' });
-  }, [session?.id, session?.messages.length, session?.queue.length, session?.attention, session?.liveActivity?.kind, highlightMessageId]);
+  }, [
+    session?.id,
+    session?.messages.length,
+    session?.queue.length,
+    session?.attention,
+    session?.liveActivity?.kind,
+    session?.liveActivity?.actions?.length,
+    session?.liveActivity?.thought,
+    highlightMessageId,
+  ]);
 
   const quotedMessage = useMemo(() => {
     if (!session || !quoteId) return null;
@@ -315,13 +325,19 @@ export function ConversationPane({
     setSending(true);
     setActionNotice(null);
     const currentQuote = quoteId;
+    const currentAttachments = attachments;
     setDraft('');
     setQuoteId(null);
     setAttachments([]);
     window.localStorage.removeItem(`ai-bro:draft:${session.id}`);
     try {
       await onPatchSession(session.id, { draft: '', draftQuoteId: null });
-      await onSendMessage(session.id, { text: combinedText, quoteId: currentQuote, kind: 'reply' });
+      await onSendMessage(session.id, {
+        text: combinedText,
+        quoteId: currentQuote,
+        kind: 'reply',
+        payload: currentAttachments.length > 0 ? { attachments: currentAttachments } : undefined,
+      });
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -772,6 +788,7 @@ export function ConversationPane({
                             text={msg.text}
                             variant={isUser ? 'user' : 'assistant'}
                             locale={locale}
+                            githubRepo={session.githubRepo}
                           />
                         )}
 
@@ -828,46 +845,33 @@ export function ConversationPane({
                 })}
 
                 {/* Outbound Queued / Sending / Delivered / AI Read messages appear immediately on the right */}
-                {session.queue.map((q) => (
-                  <div key={q.id} className="flex flex-col items-end gap-1">
-                    <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary/90 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
-                      <div className="whitespace-pre-wrap break-words">{q.text}</div>
-                      <div className="mt-1.5 flex items-center justify-end gap-2">
-                        <DeliveryBadge delivery={q.delivery} locale={locale} error={q.error} />
+                {session.queue.map((q) => {
+                  const explicitAtts = Array.isArray(q.payload?.attachments)
+                    ? (q.payload.attachments as UploadedAttachment[])
+                    : null;
+                  return (
+                    <div key={q.id} className="flex flex-col items-end gap-1">
+                      <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary/95 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
+                        <RichMessageContent
+                          text={q.text}
+                          variant="user"
+                          locale={locale}
+                          githubRepo={session.githubRepo}
+                          explicitAttachments={explicitAtts}
+                        />
+                        <div className="mt-1.5 flex items-center justify-end gap-2">
+                          <DeliveryBadge delivery={q.delivery} locale={locale} error={q.error} />
+                        </div>
                       </div>
-                    </div>
-                    {q.error && (
-                      <div className="max-w-[min(82%,72ch)] text-[11px] text-destructive">{q.error}</div>
-                    )}
-                  </div>
-                ))}
-                {/* Live real-time AI thinking / tool / typing bubble */}
-                {(session.attention === 'running' || sending) && (
-                  <div
-                    className="flex flex-col items-start gap-1"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    <div className="inline-flex max-w-[min(82%,72ch)] items-center gap-2.5 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1" aria-hidden="true">
-                        <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-                        <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-                        <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-                      </span>
-                      <span className="font-medium text-foreground">
-                        {session.liveActivity?.kind === 'tool' && session.liveActivity.toolName
-                          ? t.liveRunningTool(session.liveActivity.toolName)
-                          : session.liveActivity?.kind === 'replying'
-                            ? t.liveReplying
-                            : t.liveThinking}
-                      </span>
-                      {session.liveActivity?.detail && (
-                        <span className="hidden max-w-md truncate text-[11px] text-muted-foreground sm:inline">
-                          {session.liveActivity.detail}
-                        </span>
+                      {q.error && (
+                        <div className="max-w-[min(82%,72ch)] text-[11px] text-destructive">{q.error}</div>
                       )}
                     </div>
-                  </div>
+                  );
+                })}
+                {/* Live real-time CLI-style AI thinking / tool actions / steps feed */}
+                {(session.attention === 'running' || sending) && (
+                  <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
                 )}
                 <div ref={endRef} />
               </div>

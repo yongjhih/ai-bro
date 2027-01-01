@@ -155,3 +155,41 @@ test('Hibernate saves resumeCommand for guaranteed recovery and wake restores cl
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('SessionIndex._computeLiveActivity builds grouped CLI-style actions, thought, and checklist steps', async () => {
+  const { SessionIndex } = await import('../src/services/session-index.js');
+  const dummyIndex = Object.create(SessionIndex.prototype);
+  const messages = [
+    { role: 'user', text: 'Ship feature', blocks: [{ type: 'text', text: 'Ship feature' }] },
+    {
+      role: 'assistant',
+      text: '',
+      blocks: [
+        { type: 'thinking', text: 'Inspecting App.tsx and store.js first' },
+        { type: 'tool_use', name: 'read_file', input: { Path: '/repo/web/src/App.tsx' } },
+        { type: 'tool_use', name: 'read_file', input: { Path: '/repo/src/state/store.js' } },
+        {
+          type: 'tool_use',
+          name: 'update_steps',
+          input: {
+            steps: [
+              { title: 'Read files', status: 'done' },
+              { title: 'Run tests', status: 'in_progress' },
+            ],
+          },
+        },
+        { type: 'tool_use', name: 'run_command', input: { CommandLine: 'npm test', toolSummary: 'Run unit tests' } },
+      ],
+    },
+  ];
+  const live = dummyIndex._computeLiveActivity('running', messages);
+  assert.equal(live.kind, 'tool');
+  assert.equal(live.thought, 'Inspecting App.tsx and store.js first');
+  assert.equal(live.actions.length, 2);
+  assert.equal(live.actions[0].label, 'Explored 2 files');
+  assert.equal(live.actions[0].detail, 'App.tsx, store.js');
+  assert.equal(live.actions[1].label, 'Ran');
+  assert.equal(live.actions[1].status, 'running');
+  assert.equal(live.steps.length, 2);
+  assert.equal(live.steps[1].status, 'in_progress');
+});

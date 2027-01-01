@@ -78,6 +78,7 @@ export class AgyAdapter extends BaseAdapter {
     let lastConversationAt = null;
     let lastRole = null;
     let lastStatus = null;
+    let lastEventHasToolCalls = false;
     let workspaceHint = null;
     let parentSessionId = null;
     let inputTokens = 0;
@@ -134,6 +135,7 @@ export class AgyAdapter extends BaseAdapter {
         if (!firstPrompt) firstPrompt = text;
         lastPreview = text.slice(0, 140);
         lastRole = 'user';
+        lastEventHasToolCalls = false;
         if (ts) lastConversationAt = ts;
         if (full) {
           messages.push({
@@ -181,6 +183,7 @@ export class AgyAdapter extends BaseAdapter {
           lastRole = 'assistant';
           if (ts) lastConversationAt = ts;
         }
+        lastEventHasToolCalls = Array.isArray(obj.tool_calls) && obj.tool_calls.length > 0;
         if (full && (text || blocks.length > 0)) {
           messages.push({
             id: `agy-a-${obj.step_index ?? idx}`,
@@ -203,6 +206,7 @@ export class AgyAdapter extends BaseAdapter {
       lastActivityAt: lastConversationAt || lastActivityAt,
       lastRole,
       lastStatus,
+      lastEventHasToolCalls,
       workspaceHint,
       parentSessionId,
       model,
@@ -248,6 +252,7 @@ export class AgyAdapter extends BaseAdapter {
       usage: parsed.usage,
       lastEventRole: parsed.lastRole,
       lastStatus: parsed.lastStatus,
+      lastEventHasToolCalls: parsed.lastEventHasToolCalls,
       pendingTools: [],
       pendingChoice: null,
     };
@@ -270,7 +275,10 @@ export class AgyAdapter extends BaseAdapter {
 
   classifyState(summary) {
     const ageMs = Date.now() - (summary.mtimeMs || 0);
-    if (ageMs < 15_000 && (summary.lastStatus === 'RUNNING' || summary.lastEventRole === 'user')) {
+    if (
+      (ageMs < 90_000 && summary.lastEventHasToolCalls) ||
+      (ageMs < 20_000 && (summary.lastStatus === 'RUNNING' || summary.lastEventRole === 'user'))
+    ) {
       return { attention: 'running', pendingPrompt: null, reason: 'Antigravity turn active' };
     }
     if (summary.lastEventRole === 'assistant' && /[?？]\s*$/.test(summary.lastPreview || '')) {
