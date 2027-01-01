@@ -1,0 +1,44 @@
+{
+  "name": "ai-bro",
+  "version": "0.1.0",
+  "description": "A messenger-style local companion for managing concurrent AI coding sessions (Claude Code and beyond)",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "ai-bro": "./bin/ai-bro.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/",
+    "web/dist/",
+    "README.md",
+    "GLOSSARY.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/ai-bro.js serve",
+    "test": "node --test test/**/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-reporter=spec test/**/*.test.js",
+    "lint:secrets": "gitleaks detect --no-git --redact --config .gitleaks.toml",
+    "hooks:install": "git config core.hooksPath .githooks && chmod +x .githooks/pre-commit",
+    "web:dev": "npm --prefix web run dev",
+    "web:build": "npm --prefix web run build",
+    "web:test": "npm --prefix web run test"
+  },
+  "keywords": [
+    "claude-code",
+    "ai-coding",
+    "messenger",
+    "mcp",
+    "cli",
+    "local-first"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yongjhih/ai-bro.git"
+  }
+}

@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: --config .gitleaks.toml --redact
+
+  server-tests:
+    name: Server & CLI tests (zero-dep Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify zero runtime dependencies
+        run: |
+          node -e '
+            const pkg = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
+            if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+              console.error("Server/CLI package.json must have zero runtime dependencies!");
+              process.exit(1);
+            }
+          '
+      - name: Run Node tests with coverage
+        run: |
+          if ls test/*.test.js test/**/*.test.js >/dev/null 2>&1; then
+            npm run test:coverage
+          else
+            echo "No tests yet"
+          fi
+
+  web-build:
+    name: Web UI build & checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build & test web if present
+        run: |
+          if [ -f web/package.json ]; then
+            npm --prefix web ci
+            npm --prefix web run build
+            if node -e 'const p=require("./web/package.json"); process.exit(p.scripts?.test ? 0 : 1)'; then
+              npm --prefix web test
+            fi
+          else
+            echo "Web UI not initialized yet"
+          fi

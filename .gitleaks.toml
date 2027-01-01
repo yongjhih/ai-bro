@@ -1,0 +1,13 @@
+title = "ai-bro gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow test fixtures and placeholder examples"
+paths = [
+  '''test/fixtures/.*''',
+]
+regexes = [
+  '''EXAMPLE_[A-Z0-9_]+''',
+]
