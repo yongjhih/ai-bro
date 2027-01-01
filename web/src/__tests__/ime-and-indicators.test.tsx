@@ -2067,4 +2067,118 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     await waitFor(() => expect(screen.queryByText('送出中')).toBeNull());
     uploadSpy.mockRestore();
   });
+
+  it('supports zh-TW, en, ja, and ko i18n locales and configurable Shift+Enter send shortcut', async () => {
+    expect(getMessages('ja').settingsTitle).toBe('環境設定');
+    expect(getMessages('ja').send).toBe('送信');
+    expect(getMessages('ko').settingsTitle).toBe('환경설정');
+    expect(getMessages('ko').send).toBe('전송');
+
+    // SettingsDialog lets user pick ja/ko and Shift+Enter send shortcut
+    const updates: Array<Record<string, unknown>> = [];
+    const { unmount } = render(
+      <SettingsDialog
+        open={true}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+        }}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={() => {}}
+        onUpdateSettings={async (patch) => {
+          updates.push(patch);
+        }}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-locale-ko'));
+    fireEvent.click(screen.getByTestId('settings-send-shift-enter'));
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() =>
+      expect(updates[0]).toMatchObject({
+        locale: 'ko',
+        sendShortcut: 'shift_enter',
+      }),
+    );
+    unmount();
+
+    // ConversationPane with sendShortcut='shift_enter' does NOT send on plain Enter, DOES send on Shift+Enter!
+    const sent: string[] = [];
+    const sess: SessionDetail = {
+      id: 'sess-shift-enter',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Shift+Enter test',
+      defaultTitle: 'Shift+Enter test',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'Gemini Neon (High)',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="ja"
+        sendShortcut="shift_enter"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async (_id, p) => {
+          sent.push(p.text);
+        }}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    const ta = screen.getByPlaceholderText(/Shift\+Enter で送信/) as HTMLTextAreaElement;
+    fireEvent.change(ta, { target: { value: 'Line 1' } });
+    // Plain Enter MUST NOT send when sendShortcut === 'shift_enter'
+    fireEvent.keyDown(ta, { key: 'Enter', shiftKey: false });
+    expect(sent).toEqual([]);
+    // Shift+Enter MUST send immediately!
+    fireEvent.keyDown(ta, { key: 'Enter', shiftKey: true });
+    await waitFor(() => expect(sent).toEqual(['Line 1']));
+  });
 });

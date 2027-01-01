@@ -86,6 +86,7 @@ import type {
   SessionMessage,
   SessionSearchResultItem,
   SessionSearchRole,
+  SendShortcut,
   UploadedAttachment,
 } from '@/lib/types';
 
@@ -116,6 +117,7 @@ interface ConversationPaneProps {
   session: SessionDetail | null;
   loading: boolean;
   locale: Locale;
+  sendShortcut?: SendShortcut;
   sidebarOpen: boolean;
   highlightMessageId: string | null;
   onToggleSidebar: () => void;
@@ -203,6 +205,7 @@ export function ConversationPane({
   session,
   loading,
   locale,
+  sendShortcut = 'enter',
   sidebarOpen,
   highlightMessageId,
   onToggleSidebar,
@@ -1918,7 +1921,11 @@ export function ConversationPane({
                   <InlineCodeComposer
                     textareaRef={textareaRef}
                     value={draft}
-                    placeholder={t.composerPlaceholder}
+                    placeholder={
+                      sendShortcut === 'shift_enter'
+                        ? t.composerPlaceholderShiftEnter
+                        : t.composerPlaceholder
+                    }
                     vimMode={vimMode}
                     vimPending={vimPending}
                     onExitNormalMode={() => {
@@ -2060,16 +2067,32 @@ export function ConversationPane({
                         return;
                       }
 
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        // Inside ``` code fence: auto-close opening ```lang or insert newline instead of sending!
-                        const fenceResult = handleFenceEnter(currentText, start, end);
-                        if (fenceResult) {
-                          e.preventDefault();
-                          applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                      if (e.key === 'Enter') {
+                        if (sendShortcut === 'shift_enter') {
+                          if (e.shiftKey) {
+                            e.preventDefault();
+                            handleSend();
+                            return;
+                          }
+                          // Plain Enter inserts newline (auto-closing ```lang fence if needed)
+                          const fenceResult = handleFenceEnter(currentText, start, end);
+                          if (fenceResult) {
+                            e.preventDefault();
+                            applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                          }
                           return;
                         }
-                        e.preventDefault();
-                        handleSend();
+                        if (!e.shiftKey) {
+                          // Inside ``` code fence: auto-close opening ```lang or insert newline instead of sending!
+                          const fenceResult = handleFenceEnter(currentText, start, end);
+                          if (fenceResult) {
+                            e.preventDefault();
+                            applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                            return;
+                          }
+                          e.preventDefault();
+                          handleSend();
+                        }
                       }
                     }}
                   />

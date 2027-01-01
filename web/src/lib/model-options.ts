@@ -15,7 +15,14 @@ export const ADAPTER_LIST: Array<{ id: SupportedAdapterId; label: string }> = [
 ];
 
 export function getModelOptions(adapterId: string, currentModel?: string | null, locale: Locale = 'zh-TW'): SelectOption[] {
-  const defaultLabel = locale === 'zh-TW' ? '預設模型' : 'Default model';
+  const defaultLabel =
+    locale === 'zh-TW'
+      ? '預設模型'
+      : locale === 'ja'
+        ? 'デフォルトモデル'
+        : locale === 'ko'
+          ? '기본 모델'
+          : 'Default model';
   const base: SelectOption[] =
     adapterId === 'agy'
       ? [
@@ -49,20 +56,28 @@ export function getModelOptions(adapterId: string, currentModel?: string | null,
 }
 
 export function getPermissionModeOptions(adapterId: string, locale: Locale = 'zh-TW'): SelectOption[] {
-  const zh = locale === 'zh-TW';
+  const L =
+    locale === 'zh-TW'
+      ? { def: '預設權限', auto: '自動模式 (auto)', accept: '自動接受編輯', plan: '規劃模式 (plan)', skip: '略過權限檢查' }
+      : locale === 'ja'
+        ? { def: 'デフォルト権限', auto: '自動モード (auto)', accept: '編集を自動承認', plan: 'プランモード (plan)', skip: '権限確認をスキップ' }
+        : locale === 'ko'
+          ? { def: '기본 권한', auto: '자동 모드 (auto)', accept: '편집 자동 승인', plan: '플랜 모드 (plan)', skip: '권한 확인 건너뛰기' }
+          : { def: 'Default', auto: 'Auto', accept: 'Accept edits', plan: 'Plan mode', skip: 'Bypass permissions' };
+
   if (adapterId === 'agy') {
     return [
-      { value: 'default', label: zh ? '預設權限' : 'Default' },
-      { value: 'auto', label: zh ? '自動模式 (auto)' : 'Auto' },
-      { value: 'accept-edits', label: zh ? '自動接受編輯' : 'Accept edits' },
-      { value: 'plan', label: zh ? '規劃模式 (plan)' : 'Plan mode' },
-      { value: 'bypassPermissions', label: zh ? '略過權限檢查' : 'Skip permissions' },
+      { value: 'default', label: L.def },
+      { value: 'auto', label: L.auto },
+      { value: 'accept-edits', label: L.accept },
+      { value: 'plan', label: L.plan },
+      { value: 'bypassPermissions', label: L.skip },
     ];
   }
   return [
-    { value: 'default', label: zh ? '預設權限' : 'Default' },
-    { value: 'acceptEdits', label: zh ? '自動接受編輯' : 'Accept edits' },
-    { value: 'plan', label: zh ? '規劃模式 (plan)' : 'Plan mode' },
-    { value: 'bypassPermissions', label: zh ? '略過權限檢查' : 'Bypass permissions' },
+    { value: 'default', label: L.def },
+    { value: 'acceptEdits', label: L.accept },
+    { value: 'plan', label: L.plan },
+    { value: 'bypassPermissions', label: L.skip },
   ];
 }

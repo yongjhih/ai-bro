@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FolderGit2, Languages, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { CornerDownLeft, FolderGit2, Languages, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { getMessages, type Locale } from '@/lib/i18n';
+import { getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import {
   ADAPTER_LIST,
   getModelOptions,
   getPermissionModeOptions,
   type SupportedAdapterId,
 } from '@/lib/model-options';
-import type { AppSettings, ProjectNode } from '@/lib/types';
+import type { AppSettings, ProjectNode, SendShortcut } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 export function SettingsDialog({
@@ -23,6 +23,7 @@ export function SettingsDialog({
   isRemote,
   onOpenChange,
   onUpdateSettings,
+  onChangeLocale,
   onToggleLocale,
   onToggleTheme,
   onOpenClients,
@@ -35,7 +36,8 @@ export function SettingsDialog({
   isRemote: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
-  onToggleLocale: () => void;
+  onChangeLocale?: (locale: Locale) => void;
+  onToggleLocale?: () => void;
   onToggleTheme: () => void;
   onOpenClients: () => void;
 }) {
@@ -45,9 +47,8 @@ export function SettingsDialog({
   const [workdirPath, setWorkdirPath] = useState(settings.defaultWorkdirPath);
   const [defaultModel, setDefaultModel] = useState(settings.defaultModel);
   const [defaultPermission, setDefaultPermission] = useState(settings.defaultPermissionMode);
-  const [sendShortcut, setSendShortcut] = useState<'enter' | 'shift_enter'>(
-    settings.sendShortcut === 'shift_enter' ? 'shift_enter' : 'enter',
-  );
+  const [sendShortcut, setSendShortcut] = useState<SendShortcut>(settings.sendShortcut || 'enter');
+  const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -66,23 +67,25 @@ export function SettingsDialog({
     setWorkdirPath(settings.defaultWorkdirPath);
     setDefaultModel(settings.defaultModel);
     setDefaultPermission(settings.defaultPermissionMode);
-    setSendShortcut(settings.sendShortcut === 'shift_enter' ? 'shift_enter' : 'enter');
+    setSendShortcut(settings.sendShortcut || 'enter');
+    setSelectedLocale(locale);
     setSavedNotice(false);
-  }, [open, settings]);
+  }, [open, settings, locale]);
 
   const modelOptions = useMemo(
-    () => getModelOptions(defaultAdapter, defaultModel, locale),
-    [defaultAdapter, defaultModel, locale],
+    () => getModelOptions(defaultAdapter, defaultModel, selectedLocale),
+    [defaultAdapter, defaultModel, selectedLocale],
   );
   const permOptions = useMemo(
-    () => getPermissionModeOptions(defaultAdapter, locale),
-    [defaultAdapter, locale],
+    () => getPermissionModeOptions(defaultAdapter, selectedLocale),
+    [defaultAdapter, selectedLocale],
   );
 
   const handleSave = async () => {
     setSaving(true);
     try {
       await onUpdateSettings({
+        locale: selectedLocale,
         defaultAdapter,
         defaultWorkdirMode: workdirMode,
         defaultWorkdirPath: workdirPath.trim(),
@@ -90,6 +93,10 @@ export function SettingsDialog({
         defaultPermissionMode: defaultPermission || 'default',
         sendShortcut,
       });
+      if (selectedLocale !== locale) {
+        if (onChangeLocale) onChangeLocale(selectedLocale);
+        else onToggleLocale?.();
+      }
       setSavedNotice(true);
       window.setTimeout(() => setSavedNotice(false), 1800);
     } finally {
@@ -109,6 +116,71 @@ export function SettingsDialog({
         </DialogHeader>
 
         <div className="space-y-4 pt-1 text-xs">
+          {/* Display Language (zh-TW / en / ja / ko) */}
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 font-medium text-foreground">
+              <Languages className="size-3.5 text-muted-foreground" />
+              {t.settingsLanguage}
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {SUPPORTED_LOCALES.map((loc) => (
+                <button
+                  key={loc.id}
+                  type="button"
+                  data-testid={`settings-locale-${loc.id}`}
+                  onClick={() => {
+                    setSelectedLocale(loc.id);
+                    onChangeLocale?.(loc.id);
+                  }}
+                  className={cn(
+                    'rounded-md border px-2.5 py-2 text-center text-xs transition-colors',
+                    selectedLocale === loc.id
+                      ? 'border-primary bg-primary/12 font-medium text-primary'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {loc.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Send Message Shortcut (Enter vs Shift+Enter) */}
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 font-medium text-foreground">
+              <CornerDownLeft className="size-3.5 text-muted-foreground" />
+              {t.settingsSendShortcut}
+            </label>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                data-testid="settings-send-enter"
+                onClick={() => setSendShortcut('enter')}
+                className={cn(
+                  'rounded-md border px-3 py-2 text-left transition-colors',
+                  sendShortcut === 'enter'
+                    ? 'border-primary bg-primary/12 font-medium text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {t.settingsSendEnter}
+              </button>
+              <button
+                type="button"
+                data-testid="settings-send-shift-enter"
+                onClick={() => setSendShortcut('shift_enter')}
+                className={cn(
+                  'rounded-md border px-3 py-2 text-left transition-colors',
+                  sendShortcut === 'shift_enter'
+                    ? 'border-primary bg-primary/12 font-medium text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                {t.settingsSendShiftEnter}
+              </button>
+            </div>
+          </div>
+
           {/* Default AI Tool */}
           <div className="space-y-1.5">
             <label className="font-medium text-foreground">{t.settingsDefaultAdapter}</label>
@@ -242,65 +314,28 @@ export function SettingsDialog({
             </div>
           </div>
 
-          {/* Composer Send Shortcut */}
-          <div className="space-y-1.5">
-            <label className="font-medium text-foreground">
-              {locale === 'zh-TW' ? '輸入框送出快速鍵' : 'Composer send shortcut'}
-            </label>
-            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              <button
-                type="button"
-                data-testid="settings-send-enter"
-                onClick={() => setSendShortcut('enter')}
-                className={cn(
-                  'rounded-md border px-3 py-2 text-left transition-colors',
-                  sendShortcut === 'enter'
-                    ? 'border-primary bg-primary/12 text-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <div className="font-medium">
-                  {locale === 'zh-TW' ? 'Enter 送出' : 'Enter to send'}
-                </div>
-                <div className="mt-0.5 text-[10px] opacity-80">
-                  {locale === 'zh-TW' ? 'Shift+Enter 換行 · ⌘/Ctrl+Enter 隨時送出' : 'Shift+Enter for newline'}
-                </div>
-              </button>
-              <button
-                type="button"
-                data-testid="settings-send-shift-enter"
-                onClick={() => setSendShortcut('shift_enter')}
-                className={cn(
-                  'rounded-md border px-3 py-2 text-left transition-colors',
-                  sendShortcut === 'shift_enter'
-                    ? 'border-primary bg-primary/12 text-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <div className="font-medium">
-                  {locale === 'zh-TW' ? 'Shift+Enter 送出' : 'Shift+Enter to send'}
-                </div>
-                <div className="mt-0.5 text-[10px] opacity-80">
-                  {locale === 'zh-TW' ? 'Enter 直接換行 · ⌘/Ctrl+Enter 隨時送出' : 'Enter inserts newline'}
-                </div>
-              </button>
-            </div>
-          </div>
-
           <Separator />
 
-          {/* Appearance & Web Client Auth Management */}
+          {/* Theme & Web Client Auth Management */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onToggleLocale}>
-                <Languages className="size-3.5" />
-                {locale === 'zh-TW' ? '繁體中文 → English' : 'English → 繁體中文'}
-              </Button>
-              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onToggleTheme}>
-                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
-                {dark ? (locale === 'zh-TW' ? '切換亮色' : 'Light') : (locale === 'zh-TW' ? '切換暗色' : 'Dark')}
-              </Button>
-            </div>
+            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onToggleTheme}>
+              {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+              {dark
+                ? locale === 'zh-TW'
+                  ? '切換亮色'
+                  : locale === 'ja'
+                    ? 'ライトテーマ'
+                    : locale === 'ko'
+                      ? '라이트 모드'
+                      : 'Light theme'
+                : locale === 'zh-TW'
+                  ? '切換暗色'
+                  : locale === 'ja'
+                    ? 'ダークテーマ'
+                    : locale === 'ko'
+                      ? '다크 모드'
+                      : 'Dark theme'}
+            </Button>
 
             {!isRemote && (
               <Button

@@ -625,7 +625,11 @@ export function NewConversationPane({
           <InlineCodeComposer
             textareaRef={textareaRef}
             value={draft}
-            placeholder={t.composerPlaceholder}
+            placeholder={
+              settings?.sendShortcut === 'shift_enter'
+                ? t.composerPlaceholderShiftEnter
+                : t.composerPlaceholder
+            }
             vimMode={vimMode}
             vimPending={vimPending}
             onExitNormalMode={() => {
@@ -751,15 +755,30 @@ export function NewConversationPane({
                 return;
               }
 
-              if (e.key === 'Enter' && !e.shiftKey) {
-                const fenceResult = handleFenceEnter(currentText, start, end);
-                if (fenceResult) {
-                  e.preventDefault();
-                  applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+              if (e.key === 'Enter') {
+                if (settings?.sendShortcut === 'shift_enter') {
+                  if (e.shiftKey) {
+                    e.preventDefault();
+                    handleSend();
+                    return;
+                  }
+                  const fenceResult = handleFenceEnter(currentText, start, end);
+                  if (fenceResult) {
+                    e.preventDefault();
+                    applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                  }
                   return;
                 }
-                e.preventDefault();
-                handleSend();
+                if (!e.shiftKey) {
+                  const fenceResult = handleFenceEnter(currentText, start, end);
+                  if (fenceResult) {
+                    e.preventDefault();
+                    applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                    return;
+                  }
+                  e.preventDefault();
+                  handleSend();
+                }
               }
             }}
           />
