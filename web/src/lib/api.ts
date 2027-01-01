@@ -114,6 +114,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload || { closeTerminal: true }),
     }),
+  createSession: (payload: {
+    projectPath: string;
+    adapterId: 'claude-code' | 'agy' | 'codex' | 'opencode';
+    prompt?: string;
+  }) =>
+    request<{
+      ok: boolean;
+      adapterId: string;
+      projectPath: string;
+      projectName: string;
+      launchedIn: string | null;
+      command: string;
+      error: string | null;
+    }>('/api/sessions/new', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   addTodo: (payload: {
     title: string;
     projectId?: string | null;

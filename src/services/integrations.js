@@ -45,9 +45,9 @@ export function extractMentionedPrs(messages = [], projectPath = null) {
       }
     }
 
-    // 2. Shorthand PR #12 / pull #12 / pull/12 (only when project's GitHub repo is known)
+    // 2. Shorthand PR #12 / PR 12 / pull #12 / pull/12 (only when project's GitHub repo is known)
     if (defaultRepo) {
-      for (const match of text.matchAll(/\b(?:PR|pull(?:\s+request)?)\s*#?(\d+)\b/gi)) {
+      for (const match of text.matchAll(/(?:^|[\s([「『（])(?:PR(?:\s+#?|\s*#)|pull(?:\s+request)?\s*#|pull\/)(\d+)\b/gi)) {
         const number = Number(match[1]);
         if (!Number.isInteger(number) || number <= 0 || number > 1_000_000) continue;
         const key = `${defaultRepo}#${number}`;
@@ -63,6 +63,254 @@ export function extractMentionedPrs(messages = [], projectPath = null) {
   }
 
   return [...found.values()].sort((a, b) => b.number - a.number);
+}
+
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+const JIRA_STOP_PREFIXES = new Set([
+  'UTF', 'SHA', 'HTTP', 'HTTPS', 'TLS', 'SSL', 'ISO', 'RFC', 'ES', 'CSS', 'HTML',
+  'GPT', 'PR', 'NODE', 'CVE', 'API', 'URL', 'URI', 'TCP', 'UDP', 'DNS', 'JWT',
+  'AWS', 'GCP', 'SDK', 'CLI', 'MCP', 'SSE', 'DOM', 'IME', 'RAM', 'CPU', 'GPU',
+  'ARM', 'RSA', 'AES', 'MD', 'JSON', 'YAML', 'SQL', 'BASE', 'OAI', 'LLM', 'MIME',
+  'RGBA', 'OKLCH', 'HSL', 'RGB', 'X86', 'WIN', 'MAC', 'IOS', 'OSX', 'POSIX', 'ANSI',
+]);
+const GITHUB_RESERVED_OWNERS = new Set([
+  'settings', 'features', 'orgs', 'topics', 'marketplace', 'explore', 'notifications',
+  'pulls', 'issues', 'sponsors', 'pricing', 'enterprise', 'login', 'join', 'about', 'security',
+]);
+
+function cleanTrailingUrlPunctuation(raw) {
+  let u = String(raw || '').trim();
+  while (/[.,;:!?'"`>\]））」』】]$/.test(u)) {
+    u = u.slice(0, -1);
+  }
+  while (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) {
+    u = u.slice(0, -1);
+  }
+  return u;
+}
+
+/**
+ * Auto-detects all resources referenced across a conversation's messages (and queued items):
+ * - attachments: uploaded files/images (`[Attachment: ...]`) & `file://` links
+ * - prs: GitHub Pull Request URLs & shorthand `PR #N`
+ * - issues: GitHub Issue URLs, shorthand `issue #N` / `fixes #N`, Jira URLs & keys (`PROJ-123`)
+ * - repos: Project GitHub repo + mentioned GitHub/GitLab/Bitbucket repo links
+ * - links: Other external HTTP(S) links
+ */
+export function extractSessionResources(
+  messages = [],
+  projectPath = null,
+  { queue = [], jiraBaseUrl = process.env.JIRA_BASE_URL || null, uploadsDir = null } = {},
+) {
+  const defaultRepo = detectGithubRepoFromPath(projectPath);
+  const normalizedJiraBase = jiraBaseUrl ? String(jiraBaseUrl).replace(/\/+$/, '') : null;
+  const normalizedUploadsDir = uploadsDir ? path.resolve(uploadsDir) : null;
+
+  const attachmentsMap = new Map();
+  const issuesMap = new Map();
+  const reposMap = new Map();
+  const linksMap = new Map();
+
+  if (defaultRepo) {
+    reposMap.set(`github:${defaultRepo.toLowerCase()}`, {
+      provider: 'github',
+      repo: defaultRepo,
+      url: `https://github.com/${defaultRepo}`,
+      isProjectRepo: true,
+    });
+  }
+
+  const allEntries = [
+    ...messages.map((m) => ({ text: String(m?.text || ''), timestamp: m?.timestamp || null, role: m?.role || 'assistant' })),
+    ...queue.map((q) => ({ text: String(q?.text || ''), timestamp: q?.createdAt || null, role: 'user' })),
+  ];
+
+  const prs = extractMentionedPrs(allEntries, projectPath);
+  const capturedUrls = new Set(prs.map((p) => p.url.toLowerCase()));
+
+  for (const entry of allEntries) {
+    const text = entry.text;
+    if (!text) continue;
+
+    // 1. Explicit `[Attachment: /abs/path]` tags
+    for (const match of text.matchAll(/\[Attachment:\s*([^\]]+)\]/g)) {
+      const rawPath = match[1].trim();
+      if (!rawPath) continue;
+      if (!attachmentsMap.has(rawPath)) {
+        const name = path.basename(rawPath);
+        const resolvedRaw = path.resolve(rawPath);
+        const isUpload =
+          /[\\/]\.ai-(?:chat|bro)[\\/]uploads[\\/]/.test(rawPath) ||
+          Boolean(normalizedUploadsDir && resolvedRaw.startsWith(normalizedUploadsDir + path.sep));
+        attachmentsMap.set(rawPath, {
+          path: rawPath,
+          name,
+          kind: IMAGE_EXT_RE.test(name) ? 'image' : 'file',
+          source: 'attachment',
+          previewUrl: isUpload ? `/api/uploads/${encodeURIComponent(name)}` : null,
+          timestamp: entry.timestamp,
+        });
+      }
+    }
+
+    // 2. `file:///abs/path` references
+    for (const match of text.matchAll(/file:\/\/(\/[^\s)\]`"'>]+)/g)) {
+      const rawWithAnchor = cleanTrailingUrlPunctuation(match[1]);
+      const rawPath = rawWithAnchor.replace(/#.*$/, '');
+      if (!rawPath) continue;
+      let decodedPath = rawPath;
+      try {
+        decodedPath = decodeURIComponent(rawPath);
+      } catch {
+        // keep raw
+      }
+      if (!attachmentsMap.has(decodedPath)) {
+        const name = path.basename(decodedPath);
+        attachmentsMap.set(decodedPath, {
+          path: decodedPath,
+          name,
+          kind: IMAGE_EXT_RE.test(name) ? 'image' : 'file',
+          source: 'file_link',
+          previewUrl: null,
+          timestamp: entry.timestamp,
+        });
+      }
+    }
+
+    // 3. GitHub Issue URLs
+    for (const match of text.matchAll(/https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/issues\/(\d+)/gi)) {
+      const repo = match[1];
+      const number = Number(match[2]);
+      const url = `https://github.com/${repo}/issues/${number}`;
+      const key = `gh:${repo.toLowerCase()}#${number}`;
+      capturedUrls.add(url.toLowerCase());
+      if (!issuesMap.has(key)) {
+        issuesMap.set(key, {
+          kind: 'github',
+          key: `${repo}#${number}`,
+          repo,
+          number,
+          url,
+        });
+      }
+    }
+
+    // 4. Shorthand GitHub Issues (`issue #45`, `fixes #45`, `closes #45`)
+    if (defaultRepo) {
+      for (const match of text.matchAll(/\b(?:issue|issues|fixes|fixed|closes|closed|resolves|resolved)\s+#(\d+)\b/gi)) {
+        const number = Number(match[1]);
+        if (!Number.isInteger(number) || number <= 0 || number > 1_000_000) continue;
+        const key = `gh:${defaultRepo.toLowerCase()}#${number}`;
+        if (!issuesMap.has(key)) {
+          const url = `https://github.com/${defaultRepo}/issues/${number}`;
+          issuesMap.set(key, {
+            kind: 'github',
+            key: `${defaultRepo}#${number}`,
+            repo: defaultRepo,
+            number,
+            url,
+          });
+        }
+      }
+    }
+
+    // 5. Jira browse URLs
+    for (const match of text.matchAll(/https?:\/\/[^\s)\]`"'>]+\/browse\/([A-Z][A-Z0-9]{1,9}-\d{1,6})/g)) {
+      const url = cleanTrailingUrlPunctuation(match[0]);
+      const jiraKey = match[1];
+      capturedUrls.add(url.toLowerCase());
+      const mapKey = `jira:${jiraKey}`;
+      issuesMap.set(mapKey, {
+        kind: 'jira',
+        key: jiraKey,
+        repo: null,
+        number: null,
+        url,
+      });
+    }
+
+    // 6. Jira issue keys in text (strict allowlist against common tech acronyms)
+    for (const match of text.matchAll(/(?<![A-Za-z0-9_/-])([A-Z]{2,10})-(\d{1,6})(?![A-Za-z0-9_-])/g)) {
+      const prefix = match[1];
+      const num = match[2];
+      if (JIRA_STOP_PREFIXES.has(prefix)) continue;
+      const jiraKey = `${prefix}-${num}`;
+      const mapKey = `jira:${jiraKey}`;
+      if (!issuesMap.has(mapKey)) {
+        issuesMap.set(mapKey, {
+          kind: 'jira',
+          key: jiraKey,
+          repo: null,
+          number: null,
+          url: normalizedJiraBase ? `${normalizedJiraBase}/browse/${jiraKey}` : null,
+        });
+      }
+    }
+
+    // 7. All HTTP(S) URLs -> classify repos vs general links
+    for (const match of text.matchAll(/https?:\/\/[^\s<>`"'()[\]{}\u4e00-\u9fff]+/gi)) {
+      const url = cleanTrailingUrlPunctuation(match[0]);
+      if (!url || url.length < 10) continue;
+      const lower = url.toLowerCase();
+
+      // Detect GitHub / GitLab / Bitbucket repo links
+      const repoMatch = url.match(
+        /^https?:\/\/(github\.com|gitlab\.com|bitbucket\.org)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:\/|$|\?|#)/i,
+      );
+      if (repoMatch) {
+        const host = repoMatch[1].toLowerCase();
+        const owner = repoMatch[2];
+        const repoName = repoMatch[3];
+        if (!GITHUB_RESERVED_OWNERS.has(owner.toLowerCase())) {
+          const provider = host.startsWith('github') ? 'github' : host.startsWith('gitlab') ? 'gitlab' : 'bitbucket';
+          const fullRepo = `${owner}/${repoName}`;
+          const repoUrl = `https://${host}/${fullRepo}`;
+          const repoKey = `${provider}:${fullRepo.toLowerCase()}`;
+          if (!reposMap.has(repoKey)) {
+            reposMap.set(repoKey, {
+              provider,
+              repo: fullRepo,
+              url: repoUrl,
+              isProjectRepo: false,
+            });
+          }
+          // Skip adding bare repo root to general links since it's in `repos`
+          if (url.replace(/\/+$/, '').toLowerCase() === repoUrl.toLowerCase()) {
+            capturedUrls.add(lower);
+            continue;
+          }
+        }
+      }
+
+      if (capturedUrls.has(lower)) continue;
+      if (/^https?:\/\/github\.com\/[^/]+\/[^/]+\/(?:pull|issues)\/\d+/i.test(url)) continue;
+
+      if (!linksMap.has(lower)) {
+        let host = '';
+        try {
+          host = new URL(url).hostname;
+        } catch {
+          continue;
+        }
+        linksMap.set(lower, { url, host });
+      }
+    }
+  }
+
+  const attachments = [...attachmentsMap.values()];
+  const issues = [...issuesMap.values()];
+  const repos = [...reposMap.values()];
+  const links = [...linksMap.values()];
+  const totalCount = attachments.length + prs.length + issues.length + repos.length + links.length;
+
+  return {
+    attachments,
+    prs,
+    issues,
+    repos,
+    links,
+    totalCount,
+  };
 }
 
 /**

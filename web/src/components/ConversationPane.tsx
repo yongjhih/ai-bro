@@ -52,7 +52,7 @@ import { AttentionBadge, DeliveryBadge, HibernatedTag, UnreadDot } from './Statu
 import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
-import { MentionedPrsPopover } from './MentionedPrsPopover';
+import { SessionResourcesPanel, SessionResourcesPopover } from './SessionResourcesView';
 import { LiveActivityFeed } from './LiveActivityFeed';
 import { InlineCodeComposer } from './InlineCodeComposer';
 import { TokenMixBar } from './UsageCharts';
@@ -460,6 +460,20 @@ export function ConversationPane({
     }
   };
 
+  const effectiveResources = useMemo(() => {
+    if (!session) return null;
+    if (session.resources) return session.resources;
+    const prs = session.mentionedPrs || [];
+    return {
+      attachments: [],
+      prs,
+      issues: [],
+      repos: [],
+      links: [],
+      totalCount: prs.length,
+    };
+  }, [session]);
+
   const runtimeLabel =
     session?.runtimeKind === 'iterm'
       ? t.runtimeIterm
@@ -562,8 +576,8 @@ export function ConversationPane({
         {/* Right Controls */}
         {session && (
           <div className="flex shrink-0 items-center gap-1.5">
-            {/* Mentioned GitHub Pull Requests viewer */}
-            <MentionedPrsPopover prs={session.mentionedPrs || []} locale={locale} />
+            {/* Session files, mentioned PRs, issues, repos, and links viewer */}
+            <SessionResourcesPopover resources={effectiveResources} locale={locale} />
 
             {/* Attention dropdown (manual override supported!) */}
             <DropdownMenu>
@@ -1567,9 +1581,12 @@ export function ConversationPane({
                 style={{ width: `${inspectorWidth}px` }}
                 className="hidden shrink-0 border-l bg-muted/20 lg:flex lg:flex-col"
               >
-              <Tabs defaultValue="usage" className="flex h-full flex-col">
+              <Tabs defaultValue="resources" className="flex h-full flex-col">
                 <div className="border-b px-3 py-2">
-                  <TabsList className="grid w-full grid-cols-2">
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="resources" className="text-xs">
+                      {t.resourcesTab}
+                    </TabsTrigger>
                     <TabsTrigger value="usage" className="text-xs">
                       {t.navUsage}
                     </TabsTrigger>
@@ -1578,6 +1595,10 @@ export function ConversationPane({
                     </TabsTrigger>
                   </TabsList>
                 </div>
+
+                <TabsContent value="resources" className="mt-0 flex-1 overflow-y-auto p-3">
+                  <SessionResourcesPanel resources={effectiveResources} locale={locale} active={inspectorOpen} />
+                </TabsContent>
 
                 <TabsContent value="usage" className="mt-0 flex-1 overflow-y-auto p-3">
                   <div className="flex flex-col gap-3 text-xs tabular-nums">

@@ -819,4 +819,203 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByTestId('session-search-bar')).toBeNull();
   });
+
+  it('project item + starts a new conversation (not manual todo) and idle terminal button displays RAM', async () => {
+    window.localStorage.setItem('ai-chat:sidebar-group-mode', 'projects');
+    const newSessionCalls: Array<{ projectPath?: string; projectName?: string; adapterId?: string } | undefined> = [];
+    let hibernatedCalled = 0;
+
+    const tree: WorkspaceTree = {
+      projects: [
+        {
+          id: '/Users/dev/works/payments',
+          name: 'payments',
+          path: '/Users/dev/works/payments',
+          unreadCount: 0,
+          waitingCount: 0,
+          runningCount: 0,
+          lastActivityAt: '2027-01-02T01:00:00Z',
+          todos: [],
+          sessions: [
+            {
+              id: 'agy:11111111-1111-1111-1111-111111111111',
+              parentSessionId: null,
+              isSubagent: false,
+              adapterId: 'agy',
+              projectId: '/Users/dev/works/payments',
+              projectPath: '/Users/dev/works/payments',
+              projectName: 'payments',
+              gitBranch: 'main',
+              title: 'Idle agy session',
+              defaultTitle: 'Idle agy session',
+              isRenamed: false,
+              lastPreview: 'Done.',
+              startedAt: '2027-01-02T00:00:00Z',
+              lastActivityAt: '2027-01-02T01:00:00Z',
+              model: 'antigravity',
+              permissionMode: 'default',
+              usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+              attention: 'idle',
+              attentionAuto: 'idle',
+              attentionOverridden: false,
+              attentionReason: 'idle',
+              pendingPrompt: null,
+              unread: false,
+              hibernated: null,
+              pinned: false,
+              snoozed: false,
+              snoozedUntil: null,
+              runtimeKind: 'background',
+              runtime: { pid: 12345, tty: '/dev/ttys001', rssKb: 524288 },
+              hasDraft: false,
+              pendingQueueCount: 0,
+            },
+          ],
+        },
+      ],
+      unassignedTodos: [],
+      counts: {
+        total: 1,
+        waiting: 0,
+        unread: 0,
+        running: 0,
+        pinned: 0,
+        snoozed: 0,
+        hibernated: 0,
+        idleTerminals: 2,
+        idleRamMb: 1536,
+        todosOpen: 0,
+      },
+      progress: { total: 1, indexed: 1, complete: true, lastScanAt: '2027-01-02T01:00:00Z' },
+    };
+
+    render(
+      <SidebarTree
+        open={true}
+        width={312}
+        tree={tree}
+        loading={false}
+        activeSessionId={null}
+        activeView="chat"
+        locale="zh-TW"
+        dark={true}
+        onSelectSession={() => {}}
+        onSelectView={() => {}}
+        onToggleLocale={() => {}}
+        onToggleTheme={() => {}}
+        onNewSession={(preset) => newSessionCalls.push(preset)}
+        onAddTodo={async () => {}}
+        onToggleTodo={async () => {}}
+        onDeleteTodo={async () => {}}
+        onHibernateIdleAll={async () => {
+          hibernatedCalled += 1;
+          return { hibernated: [{ sessionId: 'agy:1111', title: 'Idle' }], skipped: [] };
+        }}
+      />,
+    );
+
+    // One-click hibernate button shows count and RAM (~1.5 GB)
+    const hibBtn = screen.getByText(/休眠閒置終端 \(2 · ~1\.5 GB\)/);
+    fireEvent.click(hibBtn);
+    await waitFor(() => expect(hibernatedCalled).toBe(1));
+
+    // Clicking + on project item invokes onNewSession with project path & adapter (no manual todo form)
+    fireEvent.click(screen.getByTestId('project-new-session-/Users/dev/works/payments'));
+    expect(newSessionCalls).toHaveLength(1);
+    expect(newSessionCalls[0]).toMatchObject({
+      projectPath: '/Users/dev/works/payments',
+      projectName: 'payments',
+      adapterId: 'agy',
+    });
+
+    // Global new session button also works
+    fireEvent.click(screen.getByTestId('sidebar-new-session-btn'));
+    expect(newSessionCalls).toHaveLength(2);
+    window.localStorage.removeItem('ai-chat:sidebar-group-mode');
+  });
+
+  it('displays auto-detected session files, PRs, Jira/GitHub issues, repos, and links in header popover', () => {
+    const sessionWithResources: SessionDetail = {
+      id: 'res-sess-1',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'payments',
+      gitBranch: 'feat/resources',
+      title: 'Inspect files & links',
+      defaultTitle: 'Inspect files & links',
+      isRenamed: false,
+      lastPreview: 'Done',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+      resources: {
+        attachments: [
+          {
+            path: '/Users/dev/.ai-chat/uploads/shot.png',
+            name: 'shot.png',
+            kind: 'image',
+            source: 'attachment',
+            previewUrl: '/api/uploads/shot.png',
+            timestamp: '2027-01-02T01:00:00Z',
+          },
+        ],
+        prs: [{ repo: 'acme/payments', number: 42, url: 'https://github.com/acme/payments/pull/42' }],
+        issues: [
+          { kind: 'jira', key: 'PAY-109', repo: null, number: null, url: 'https://acme.atlassian.net/browse/PAY-109' },
+          { kind: 'github', key: 'acme/payments#18', repo: 'acme/payments', number: 18, url: 'https://github.com/acme/payments/issues/18' },
+        ],
+        repos: [{ provider: 'github', repo: 'acme/payments', url: 'https://github.com/acme/payments', isProjectRepo: true }],
+        links: [{ url: 'https://docs.example.com/webhooks', host: 'docs.example.com' }],
+        totalCount: 6,
+      },
+    };
+
+    render(
+      <ConversationPane
+        session={sessionWithResources}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('session-resources-trigger'));
+    expect(screen.getByText('shot.png')).toBeTruthy();
+    expect(screen.getByText('acme/payments#42')).toBeTruthy();
+    expect(screen.getByText('PAY-109')).toBeTruthy();
+    expect(screen.getByText('acme/payments#18')).toBeTruthy();
+    expect(screen.getByText('acme/payments')).toBeTruthy();
+    expect(screen.getByText('docs.example.com')).toBeTruthy();
+  });
 });
