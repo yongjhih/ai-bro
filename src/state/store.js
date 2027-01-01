@@ -14,6 +14,7 @@ function createDefaultState() {
     sessions: {},
     queue: [],
     todos: [],
+    hibernationHistory: [],
     settings: {
       locale: 'zh-TW',
       theme: 'system',
@@ -62,6 +63,7 @@ export class StateStore extends EventEmitter {
         sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
         queue: Array.isArray(parsed.queue) ? parsed.queue : [],
         todos: Array.isArray(parsed.todos) ? parsed.todos : [],
+        hibernationHistory: Array.isArray(parsed.hibernationHistory) ? parsed.hibernationHistory : [],
         settings: {
           ...createDefaultState().settings,
           ...(parsed.settings || {}),
@@ -272,6 +274,62 @@ export class StateStore extends EventEmitter {
     this.save();
     this.emit('todo.updated', { removedId: id });
     return true;
+  }
+
+  // --- Hibernation history log (persisted for terminal close & recall) ---
+
+  listHibernationHistory(limit = 100) {
+    return this.state.hibernationHistory.slice(0, limit);
+  }
+
+  recordHibernation({
+    sessionId,
+    title,
+    projectName,
+    projectPath,
+    adapterId = 'claude-code',
+    runtimeKind = 'iterm',
+    closedTerminal = true,
+    previousAttention = 'idle',
+    itermWindowId = null,
+    itermTabIndex = null,
+    hibernatedAt = new Date().toISOString(),
+  }) {
+    const entry = {
+      id: crypto.randomUUID(),
+      sessionId,
+      title: title || sessionId.slice(0, 8),
+      projectName: projectName || '',
+      projectPath: projectPath || '',
+      adapterId,
+      runtimeKind,
+      closedTerminal: Boolean(closedTerminal),
+      previousAttention,
+      itermWindowId,
+      itermTabIndex,
+      hibernatedAt,
+      wokenAt: null,
+      wokeIn: null,
+    };
+    this.state.hibernationHistory.unshift(entry);
+    if (this.state.hibernationHistory.length > 500) {
+      this.state.hibernationHistory.length = 500;
+    }
+    this.save();
+    this.emit('hibernation.updated', { entry });
+    return entry;
+  }
+
+  markHibernationWoken(sessionId, wokeIn = null) {
+    const entry = this.state.hibernationHistory.find(
+      (e) => e.sessionId === sessionId && !e.wokenAt,
+    );
+    if (!entry) return null;
+    entry.wokenAt = new Date().toISOString();
+    entry.wokeIn = wokeIn;
+    this.save();
+    this.emit('hibernation.updated', { entry });
+    return entry;
   }
 
   getSettings() {

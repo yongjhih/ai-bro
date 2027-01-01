@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarTree, type AppView } from '@/components/SidebarTree';
 import { ConversationPane } from '@/components/ConversationPane';
-import { AiChatView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
+import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
 import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
 import {
   LocalAuthorizePage,
@@ -38,6 +38,7 @@ function parseRoute(pathname: string): { view: AppView; sessionId: string | null
   if (rel === '/timeline') return { view: 'timeline', sessionId: null };
   if (rel === '/usage') return { view: 'usage', sessionId: null };
   if (rel === '/ai-chat') return { view: 'ai-chat', sessionId: null };
+  if (rel === '/hibernation') return { view: 'hibernation', sessionId: null };
   return { view: 'chat', sessionId: null };
 }
 
@@ -350,6 +351,15 @@ export default function App() {
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
             onJumpToSession={(sid) => handleSelectSession(sid)}
             onAddTodo={handleAddTodo}
+          />
+        )}
+
+        {view === 'hibernation' && (
+          <HibernationView
+            locale={locale}
+            onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            onJumpToSession={(sid) => handleSelectSession(sid)}
+            onControlSession={handleControlSession}
           />
         )}
       </div>

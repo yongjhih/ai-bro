@@ -28,8 +28,8 @@ import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
-export type SidebarFilter = 'all' | 'waiting' | 'unread' | 'pinned' | 'snoozed';
-export type AppView = 'chat' | 'search' | 'timeline' | 'usage' | 'ai-chat';
+export type SidebarFilter = 'all' | 'waiting' | 'unread' | 'pinned' | 'snoozed' | 'hibernated';
+export type AppView = 'chat' | 'search' | 'timeline' | 'usage' | 'ai-chat' | 'hibernation';
 
 interface SidebarTreeProps {
   open: boolean;
@@ -53,6 +53,7 @@ function matchesFilter(s: SessionSummary, filter: SidebarFilter): boolean {
   if (filter === 'unread') return s.unread;
   if (filter === 'pinned') return s.pinned;
   if (filter === 'snoozed') return s.snoozed;
+  if (filter === 'hibernated') return Boolean(s.hibernated);
   return !s.snoozed;
 }
 
@@ -141,6 +142,7 @@ export function SidebarTree({
     { id: 'unread', label: t.filterUnread, count: tree?.counts.unread },
     { id: 'pinned', label: t.filterPinned, count: tree?.counts.pinned },
     { id: 'snoozed', label: t.filterSnoozed, count: tree?.counts.snoozed },
+    { id: 'hibernated', label: t.filterHibernated, count: tree?.counts.hibernated },
   ];
 
   return (
@@ -262,6 +264,19 @@ export function SidebarTree({
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => onSelectView('hibernation')}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors',
+              activeView === 'hibernation'
+                ? 'bg-[var(--status-hibernated)] text-primary-foreground'
+                : 'bg-background/80 text-[var(--status-hibernated)] hover:bg-sidebar-accent',
+            )}
+          >
+            <Moon className="size-2.5" />
+            <span>{t.navHibernation}</span>
+          </button>
         </div>
 
         <Separator />

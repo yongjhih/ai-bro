@@ -141,7 +141,7 @@ test('DeliveryQueueService queues while busy, persists across restart, and drain
   }
 });
 
-test('hibernate preserves orthogonal attention/unread and wake returns to original iTerm tab', async () => {
+test('hibernate closes idle terminal, logs history, preserves orthogonal attention/unread, and wake restores', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-hib-'));
   try {
     const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
@@ -149,36 +149,77 @@ test('hibernate preserves orthogonal attention/unread and wake returns to origin
     store.updateSessionMeta('s-iterm', { unread: true, attentionOverride: 'needs_input' });
 
     const writes = [];
+    const closedTabs = [];
     let focused = null;
     const session = {
       id: 's-iterm',
+      title: 'Idle Refactor',
+      projectName: 'app',
       projectPath: '/Users/dev/app',
+      attention: 'idle',
       runtimeKind: 'iterm',
       runtime: { pid: 1234, tty: '/dev/ttys009', iterm: { itermSessionId: 'IT-99', windowId: '1', tabIndex: 2 } },
     };
 
+    // 1. Default hibernation closes the idle iTerm2 terminal tab and records history
     let hibReadCount = 0;
     const hRes = await hibernateClaudeSession({
       session,
       store,
+      closeTerminal: true,
       readScreen: async () => (hibReadCount++ === 0 ? '❯ ' : 'user@mac ~/app %'),
       writeText: async (id, text) => {
         writes.push({ id, text });
         return true;
       },
+      closeIterm: async (id) => {
+        closedTabs.push(id);
+        return true;
+      },
     });
     assert.equal(hRes.ok, true);
     assert.deepEqual(writes[0], { id: 'IT-99', text: '/exit' });
+    assert.deepEqual(closedTabs, ['IT-99']);
 
     // Orthogonal check: unread and attentionOverride untouched!
     const meta = store.getSessionMeta('s-iterm');
     assert.equal(meta.unreadOverride, true);
     assert.equal(meta.attentionOverride, 'needs_input');
-    assert.equal(meta.hibernated.itermSessionId, 'IT-99');
+    assert.equal(meta.hibernated.closedTerminal, true);
+    assert.equal(meta.hibernated.itermWindowId, '1');
 
-    let wakeReadCount = 0;
+    // Hibernation log recorded!
+    const logBefore = store.listHibernationHistory();
+    assert.equal(logBefore.length, 1);
+    assert.equal(logBefore[0].closedTerminal, true);
+    assert.equal(logBefore[0].wokenAt, null);
+
+    // 2. Wake restores the closed terminal and marks history entry as woken
     const wRes = await wakeClaudeSession({
       session: { ...session, hibernated: meta.hibernated },
+      store,
+      runner: async () => ({ stdout: 'ORIGINAL_WINDOW\n' }),
+    });
+    assert.equal(wRes.ok, true);
+    assert.equal(store.getSessionMeta('s-iterm').hibernated, null);
+    const logAfter = store.listHibernationHistory();
+    assert.ok(logAfter[0].wokenAt);
+
+    // 3. Keep-terminal mode wakes directly in original iTerm tab
+    let hib2 = 0;
+    await hibernateClaudeSession({
+      session,
+      store,
+      closeTerminal: false,
+      readScreen: async () => (hib2++ === 0 ? '❯ ' : 'user@mac ~/app %'),
+      writeText: async (id, text) => {
+        writes.push({ id, text });
+        return true;
+      },
+    });
+    let wakeReadCount = 0;
+    const w2 = await wakeClaudeSession({
+      session: { ...session, hibernated: store.getSessionMeta('s-iterm').hibernated },
       store,
       readScreen: async () => (wakeReadCount++ === 0 ? 'user@mac ~/app %' : 'Claude Code\n❯ '),
       writeText: async (id, text) => {
@@ -190,11 +231,9 @@ test('hibernate preserves orthogonal attention/unread and wake returns to origin
         return true;
       },
     });
-    assert.equal(wRes.ok, true);
-    assert.equal(wRes.data.wokeIn, 'original_iterm_tab');
+    assert.equal(w2.ok, true);
+    assert.equal(w2.data.wokeIn, 'original_iterm_tab');
     assert.equal(focused, 'IT-99');
-    assert.match(writes[1].text, /claude --resume 's-iterm'/);
-    assert.equal(store.getSessionMeta('s-iterm').hibernated, null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

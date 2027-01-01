@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Bot,
   Clock,
+  Moon,
   PanelLeft,
   Plus,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
+  Terminal,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,8 +20,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
-import { AttentionBadge } from './StatusIndicators';
-import type { SearchResult, TimelineEvent, WorkspaceTree } from '@/lib/types';
+import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import type {
+  HibernationHistoryEntry,
+  SearchResult,
+  SessionSummary,
+  TimelineEvent,
+  WorkspaceTree,
+} from '@/lib/types';
 
 function ViewHeader({
   title,
@@ -484,6 +493,234 @@ export function AiChatView({
             <Send className="size-4" />
           </Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Hibernation & Closed-Terminal Recall View:
+ * - One-click bulk hibernate idle terminals to free RAM
+ * - Inspect currently hibernated sessions (preserving orthogonal attention & unread marks)
+ * - Review full closed-terminal history log and wake/restore any session in one click
+ */
+export function HibernationView({
+  locale,
+  onToggleSidebar,
+  onJumpToSession,
+  onControlSession,
+}: {
+  locale: Locale;
+  onToggleSidebar: () => void;
+  onJumpToSession: (sessionId: string) => void;
+  onControlSession: (id: string, action: Record<string, unknown>) => Promise<void>;
+}) {
+  const t = getMessages(locale);
+  const [active, setActive] = useState<SessionSummary[]>([]);
+  const [idleCandidates, setIdleCandidates] = useState<SessionSummary[]>([]);
+  const [history, setHistory] = useState<HibernationHistoryEntry[]>([]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api.hibernation();
+      setActive(data.active);
+      setIdleCandidates(data.idleCandidates);
+      setHistory(data.history);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const handleBulkHibernate = async () => {
+    setBusyId('__bulk__');
+    setNotice(null);
+    try {
+      const res = await api.hibernateIdle({ closeTerminal: true });
+      setNotice(
+        locale === 'zh-TW'
+          ? `已休眠並關閉 ${res.hibernated.length} 個閒置終端${res.skipped.length > 0 ? `（略過 ${res.skipped.length} 個）` : ''}。`
+          : `Hibernated & closed ${res.hibernated.length} idle terminal(s)${res.skipped.length > 0 ? ` (${res.skipped.length} skipped)` : ''}.`,
+      );
+      await load();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleWake = async (sessionId: string) => {
+    setBusyId(sessionId);
+    setNotice(null);
+    try {
+      await onControlSession(sessionId, { type: 'wake' });
+      await load();
+      onJumpToSession(sessionId);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col bg-background">
+      <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8"
+            onClick={onToggleSidebar}
+            aria-label={t.toggleSidebar}
+          >
+            <PanelLeft className="size-4" />
+          </Button>
+          <h1 className="text-sm font-semibold">{t.navHibernation}</h1>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={idleCandidates.length === 0 || busyId === '__bulk__'}
+          onClick={handleBulkHibernate}
+          className="gap-1.5 text-xs tabular-nums"
+        >
+          <Moon className="size-3.5" />
+          <span>
+            {t.hibernateIdleAll} ({idleCandidates.length})
+          </span>
+        </Button>
+      </header>
+
+      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 overflow-y-auto p-4">
+        {notice && (
+          <Alert>
+            <AlertDescription className="text-xs">{notice}</AlertDescription>
+          </Alert>
+        )}
+
+        {/* Currently Hibernated Sessions */}
+        <section className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold text-muted-foreground">
+            {t.hibernatedActiveTitle} ({active.length})
+          </h2>
+          {active.length === 0 ? (
+            <p className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground">
+              {t.hibernationEmpty}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {active.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <UnreadDot unread={s.unread} label={t.filterUnread} />
+                      <button
+                        type="button"
+                        onClick={() => onJumpToSession(s.id)}
+                        className="truncate text-xs font-semibold hover:underline"
+                      >
+                        {s.title}
+                      </button>
+                      <span className="text-xs text-muted-foreground">{s.projectName}</span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      <AttentionBadge attention={s.attention} locale={locale} compact />
+                      <HibernatedTag hibernated={s.hibernated} locale={locale} />
+                      {s.hibernated?.closedTerminal && (
+                        <Badge variant="outline" className="gap-1 text-[10px]">
+                          <Terminal className="size-2.5" />
+                          {t.closedTerminalTag}
+                        </Badge>
+                      )}
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {formatRelativeTime(s.hibernated?.at, locale)}
+                      </span>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={busyId === s.id}
+                    onClick={() => handleWake(s.id)}
+                    className="gap-1.5 text-xs"
+                  >
+                    <RotateCcw className="size-3.5" />
+                    <span>{t.recallSession}</span>
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Full Closed-Terminal / Hibernation History Log */}
+        <section className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold text-muted-foreground">
+            {t.hibernationHistoryTitle} ({history.length})
+          </h2>
+          {history.length === 0 ? (
+            <p className="text-xs text-muted-foreground">—</p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {history.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/70 px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onJumpToSession(entry.sessionId)}
+                        className="truncate font-medium hover:underline"
+                      >
+                        {entry.title}
+                      </button>
+                      <span className="text-muted-foreground">{entry.projectName}</span>
+                      {entry.closedTerminal && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {t.closedTerminalTag}
+                        </Badge>
+                      )}
+                      {entry.wokenAt ? (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {t.wokenTag} · {formatRelativeTime(entry.wokenAt, locale)}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] text-[var(--status-hibernated)]">
+                          {t.hibernatedBadge}
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                      {new Date(entry.hibernatedAt).toLocaleString(locale === 'zh-TW' ? 'zh-TW' : 'en-US')}
+                      {entry.wokeIn ? ` → ${entry.wokeIn}` : ''}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === entry.sessionId}
+                    onClick={() => handleWake(entry.sessionId)}
+                    className="h-7 gap-1 text-xs"
+                  >
+                    <RotateCcw className="size-3" />
+                    <span>{t.recallSession}</span>
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   );

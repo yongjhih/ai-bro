@@ -46,6 +46,11 @@ node bin/ai-bro.js serve --daemon --no-open
 # List sessions waiting for your reply or approval (across Claude Code, agy, Codex, opencode)
 node bin/ai-bro.js list --waiting
 
+# Hibernate idle sessions (closes their terminal tabs to save RAM) and view/restore from log
+node bin/ai-bro.js hibernate --idle
+node bin/ai-bro.js hibernate --log
+node bin/ai-bro.js wake <sessionId>
+
 # Run dual-mode MCP server (pure stdio or web-connected)
 node bin/ai-bro.js mcp
 node bin/ai-bro.js mcp --with-web
