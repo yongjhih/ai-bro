@@ -401,6 +401,30 @@ export class SessionIndex extends EventEmitter {
       idleLiveSessions.reduce((acc, s) => acc + Number(s.runtime?.rssKb || 0), 0) / 1024,
     );
 
+    const usageSummary = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+      totalTokens: 0,
+      costUSD: 0,
+    };
+    for (const s of sessions) {
+      const u = s.usage;
+      if (!u) continue;
+      usageSummary.inputTokens += Number(u.inputTokens || 0);
+      usageSummary.outputTokens += Number(u.outputTokens || 0);
+      usageSummary.cacheReadTokens += Number(u.cacheReadTokens || 0);
+      usageSummary.cacheCreationTokens += Number(u.cacheCreationTokens || 0);
+      usageSummary.costUSD += Number(u.costUSD || 0);
+    }
+    usageSummary.totalTokens =
+      usageSummary.inputTokens +
+      usageSummary.outputTokens +
+      usageSummary.cacheReadTokens +
+      usageSummary.cacheCreationTokens;
+    usageSummary.costUSD = Number(usageSummary.costUSD.toFixed(4));
+
     return {
       projects,
       unassignedTodos,
@@ -417,6 +441,7 @@ export class SessionIndex extends EventEmitter {
         idleRamMb,
         todosOpen: todos.filter((t) => !t.done).length,
       },
+      usageSummary,
       progress: { ...this.progress },
     };
   }

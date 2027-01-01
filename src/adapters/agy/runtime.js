@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { inspectItermTabs } from '../claude-code/runtime.js';
 import { closeItermSession, focusItermSession } from '../claude-code/delivery.js';
@@ -274,4 +274,126 @@ export async function focusAgyTerminal({ session, runner = execFileAsync }) {
     runner,
     focusItermFn: focusItermSession,
   });
+}
+
+/**
+ * Delivers a message to an Antigravity (`agy`) session:
+ * 1. Primary path (headless attach, NO terminal window opened — works even when hibernated or ended):
+ *    `agy --conversation <rawId> -p <text> --output-format json`
+ * 2. Automatic terminal-restore fallback:
+ *    If headless `-p` delivery is unsupported or fails (anything other than `agy` binary missing),
+ *    automatically restores the terminal via `agy --conversation <rawId> -i <text>` so the
+ *    conversation resumes cleanly with the user's message instead of failing!
+ */
+export async function deliverAgyMessage({
+  session,
+  item,
+  spawnFn = spawn,
+  launchTerminalFn = launchInTerminal,
+  runner = execFileAsync,
+  allowTerminalFallback = true,
+}) {
+  if (item.kind === 'approve' || item.kind === 'deny') {
+    return {
+      ok: false,
+      error: 'Permission approval for agy requires responding directly in its interactive terminal.',
+    };
+  }
+
+  const rawId = String(session.id || '').replace(/^agy:/, '');
+  const cwd = session.runtime?.cwd || session.hibernated?.cwd || session.projectPath || process.cwd();
+  const skipPerms = /-dangerously-skip-permissions/.test(
+    session.runtime?.command || session.hibernated?.resumeCommand || '',
+  );
+
+  const args = ['--conversation', rawId, '-p', String(item.text || ''), '--output-format', 'json'];
+  if (skipPerms) args.push('--dangerously-skip-permissions');
+
+  const headless = await new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnFn('agy', args, {
+        cwd,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: process.env,
+        shell: process.platform === 'win32',
+      });
+    } catch (err) {
+      resolve({ ok: false, code: 'SPAWN_ERROR', error: `Failed to invoke agy CLI: ${err.message}` });
+      return;
+    }
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('error', (err) => {
+      resolve({
+        ok: false,
+        code: err.code || 'SPAWN_ERROR',
+        error: `Failed to invoke agy CLI: ${err.message}`,
+      });
+    });
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve({
+          ok: true,
+          status: 'read_by_ai',
+          deliveryMethod: 'headless',
+          wokeIn: 'headless_delivery',
+          output: stdout.slice(0, 4000),
+        });
+      } else {
+        resolve({
+          ok: false,
+          code: `EXIT_${code}`,
+          error: (stderr || stdout || `agy --conversation -p exited with code ${code}`)
+            .trim()
+            .slice(0, 500),
+        });
+      }
+    });
+  });
+
+  if (headless.ok) return headless;
+
+  // If `agy` binary itself is not installed (ENOENT), restoring a terminal cannot succeed either
+  if (!allowTerminalFallback || headless.code === 'ENOENT') {
+    return { ok: false, error: headless.error };
+  }
+
+  // Automatic fallback: restore/open terminal with `agy --conversation <id> -i <text>` so the user's
+  // message is delivered cleanly inside the resumed terminal session instead of failing!
+  const flag = skipPerms ? ' --dangerously-skip-permissions' : '';
+  const interactiveCmd = `cd ${shellQuote(cwd)} && agy --conversation ${shellQuote(rawId)}${flag} -i ${shellQuote(String(item.text || ''))}`;
+  try {
+    const launch = await launchTerminalFn({
+      cwd,
+      command: interactiveCmd,
+      title: session.title || 'agy',
+      itermWindowId: session.hibernated?.itermWindowId || session.runtime?.iterm?.windowId || '',
+      runner,
+    });
+    if (launch?.ok) {
+      return {
+        ok: true,
+        status: 'delivered',
+        deliveryMethod: 'terminal_wake',
+        wokeIn: launch.launchedIn || 'terminal_wake',
+        fallbackReason: headless.error,
+      };
+    }
+    return {
+      ok: false,
+      error: `${headless.error} (auto terminal fallback also failed: ${launch?.error || 'unknown error'})`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: `${headless.error} (auto terminal fallback failed: ${err.message})`,
+    };
+  }
 }

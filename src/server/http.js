@@ -166,16 +166,29 @@ export async function createApp(overrides = {}) {
     drainIntervalMs: overrides.drainIntervalMs ?? 2500,
   });
   const capabilities = await detectCapabilities();
-  const sseClients = new Set();
+  const sseClients = new Map(); // res -> { origin, jti, credentialId }
 
   function broadcast(eventName, payload) {
     const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const res of sseClients) {
+    for (const res of sseClients.keys()) {
       try {
         res.write(data);
       } catch {
         sseClients.delete(res);
       }
+    }
+  }
+
+  function disconnectSseClients(predicate) {
+    for (const [res, meta] of sseClients.entries()) {
+      if (!predicate(meta)) continue;
+      try {
+        res.write(`event: auth.revoked\ndata: ${JSON.stringify({ reason: 'revoked' })}\n\n`);
+        res.end();
+      } catch {
+        // ignore
+      }
+      sseClients.delete(res);
     }
   }
 
@@ -214,6 +227,7 @@ export async function createApp(overrides = {}) {
 
     // Cross-origin protection: external origins MUST have local consent + valid Passkey token
     // except for the public origin-request / origin-status / passkey handshake endpoints.
+    let verifiedToken = null;
     if (origin && !localOrigin && !isAuthHandshakeRoute) {
       if (!approvedExternalOrigin) {
         return sendJson(
@@ -231,7 +245,8 @@ export async function createApp(overrides = {}) {
             pathname === '/api/attachments/preview'
           ? String(reqUrl.searchParams.get('token') || '').trim()
           : '';
-      if (!auth.verifyToken(bearer, origin)) {
+      verifiedToken = auth.verifyToken(bearer, origin);
+      if (!verifiedToken) {
         return sendJson(
           res,
           401,
@@ -308,7 +323,49 @@ export async function createApp(overrides = {}) {
         }
         const body = await readJsonBody(req);
         if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
-        return sendJson(res, 200, { ok: auth.revokeOrigin(body.origin) }, corsHeaders);
+        const normOrigin = auth.normalizeOrigin(body.origin);
+        const ok = auth.revokeOrigin(normOrigin);
+        disconnectSseClients((m) => m.origin === normOrigin);
+        broadcast('auth.clients_updated', { type: 'origin_revoked', origin: normOrigin });
+        return sendJson(res, 200, { ok }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/passkey-revoke' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Passkey revocation MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        if (!body.credentialId) {
+          return sendJson(res, 400, { error: 'credentialId is required' }, corsHeaders);
+        }
+        const ok = auth.revokePasskey(body.credentialId);
+        disconnectSseClients((m) => m.credentialId === String(body.credentialId));
+        broadcast('auth.clients_updated', { type: 'passkey_revoked', credentialId: body.credentialId });
+        return sendJson(res, 200, { ok }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/session-revoke' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Client session revocation MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        if (!body.sessionId) {
+          return sendJson(res, 400, { error: 'sessionId is required' }, corsHeaders);
+        }
+        const ok = auth.revokeClientSession(body.sessionId);
+        disconnectSseClients((m) => m.jti === String(body.sessionId));
+        broadcast('auth.clients_updated', { type: 'session_revoked', sessionId: body.sessionId });
+        return sendJson(res, 200, { ok }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/revoke-all' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Client revocation MUST happen locally.' }, corsHeaders);
+        }
+        const summary = auth.revokeAll();
+        disconnectSseClients((m) => Boolean(m.origin && !isLocalOrigin(m.origin)));
+        broadcast('auth.clients_updated', { type: 'revoked_all', summary });
+        return sendJson(res, 200, { ok: true, ...summary }, corsHeaders);
       }
 
       if (pathname === '/api/auth/passkey/register/options' && req.method === 'POST') {
@@ -320,7 +377,13 @@ export async function createApp(overrides = {}) {
       if (pathname === '/api/auth/passkey/register/verify' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
-        return sendJson(res, 200, auth.verifyRegistration({ ...body, origin: targetOrigin }), corsHeaders);
+        const result = auth.verifyRegistration({
+          ...body,
+          origin: targetOrigin,
+          userAgent: String(req.headers['user-agent'] || ''),
+        });
+        broadcast('auth.clients_updated', { type: 'passkey_registered', origin: targetOrigin });
+        return sendJson(res, 200, result, corsHeaders);
       }
 
       if (pathname === '/api/auth/passkey/login/options' && req.method === 'POST') {
@@ -332,7 +395,13 @@ export async function createApp(overrides = {}) {
       if (pathname === '/api/auth/passkey/login/verify' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
-        return sendJson(res, 200, auth.verifyLogin({ ...body, origin: targetOrigin }), corsHeaders);
+        const result = auth.verifyLogin({
+          ...body,
+          origin: targetOrigin,
+          userAgent: String(req.headers['user-agent'] || ''),
+        });
+        broadcast('auth.clients_updated', { type: 'client_logged_in', origin: targetOrigin });
+        return sendJson(res, 200, result, corsHeaders);
       }
 
       // --- Streamable HTTP MCP endpoint ---
@@ -435,6 +504,15 @@ export async function createApp(overrides = {}) {
             progress: index.progress,
             runningSessions: index.getRunningSessions().length,
             billing: defaultAdapter ? defaultAdapter.detectBilling() : null,
+            authSummary: (() => {
+              const info = auth.listOrigins();
+              return {
+                approvedOrigins: info.approved.length,
+                pendingOrigins: info.pending.length,
+                passkeys: info.passkeys.length,
+                activeSessions: info.sessions.length,
+              };
+            })(),
             capabilities,
           },
           corsHeaders,
@@ -449,7 +527,11 @@ export async function createApp(overrides = {}) {
           ...corsHeaders,
         });
         res.write(`event: connected\ndata: ${JSON.stringify({ pid: process.pid, progress: index.progress })}\n\n`);
-        sseClients.add(res);
+        sseClients.set(res, {
+          origin: verifiedToken?.origin || origin || null,
+          jti: verifiedToken?.jti || null,
+          credentialId: verifiedToken?.credentialId || null,
+        });
         const keepalive = setInterval(() => {
           try {
             res.write(': keepalive\n\n');
@@ -1068,7 +1150,7 @@ export async function createApp(overrides = {}) {
     async close() {
       deliveryQueue.stop();
       index.stop();
-      for (const res of sseClients) {
+      for (const res of sseClients.keys()) {
         try {
           res.end();
         } catch {

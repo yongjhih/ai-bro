@@ -4,6 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { BaseAdapter } from '../interface.js';
 import {
+  deliverAgyMessage,
   focusAgyTerminal,
   hibernateAgySession,
   inspectAgyRuntimes,
@@ -299,6 +300,10 @@ export class AgyAdapter extends BaseAdapter {
 
   async inspectRuntimes() {
     return inspectAgyRuntimes({ brainDir: this.brainDir });
+  }
+
+  async deliverMessage(session, queueItem) {
+    return deliverAgyMessage({ session, item: queueItem });
   }
 
   async controlSession(session, action) {

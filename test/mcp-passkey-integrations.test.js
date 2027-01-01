@@ -180,6 +180,73 @@ test('Cross-origin access enforces automatic local popup + WebAuthn ES256 Passke
     assert.equal(okTree.status, 200);
     const treeJson = await okTree.json();
     assert.equal(treeJson.projects.length, 1);
+    assert.ok(treeJson.usageSummary);
+
+    // 8. Localhost lists authorized origins, passkeys, and active client sessions
+    const originsData = await (await fetch(`${base}/api/auth/origins`)).json();
+    assert.equal(originsData.approved.length, 1);
+    assert.equal(originsData.passkeys.length, 1);
+    assert.ok(originsData.sessions.length >= 2); // registration + login sessions
+
+    // Remote origin CANNOT call revocation endpoints
+    const remoteRevoke = await fetch(`${base}/api/auth/session-revoke`, {
+      method: 'POST',
+      headers: { Origin: externalOrigin, Authorization: `Bearer ${loginVerify.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: originsData.sessions[0].id }),
+    });
+    assert.equal(remoteRevoke.status, 403);
+
+    // 9. Revoking a single client session immediately invalidates THAT token while keeping the other active!
+    const loginSession = originsData.sessions.find((s) => s.id === JSON.parse(Buffer.from(loginVerify.token.split('.')[0], 'base64url').toString('utf8')).jti);
+    assert.ok(loginSession);
+    const revSess = await (
+      await fetch(`${base}/api/auth/session-revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: loginSession.id }),
+      })
+    ).json();
+    assert.equal(revSess.ok, true);
+
+    const revokedLoginTree = await fetch(`${base}/api/tree`, {
+      headers: { Origin: externalOrigin, Authorization: `Bearer ${loginVerify.token}` },
+    });
+    assert.equal(revokedLoginTree.status, 401);
+
+    // Registration session token still works until passkey or origin is revoked
+    const stillValidReg = await fetch(`${base}/api/tree`, {
+      headers: { Origin: externalOrigin, Authorization: `Bearer ${regVerify.token}` },
+    });
+    assert.equal(stillValidReg.status, 200);
+
+    // 10. Revoking the passkey immediately invalidates the remaining token too!
+    const revPk = await (
+      await fetch(`${base}/api/auth/passkey-revoke`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credentialId: 'cred-1' }),
+      })
+    ).json();
+    assert.equal(revPk.ok, true);
+
+    const afterPkRevoke = await fetch(`${base}/api/tree`, {
+      headers: { Origin: externalOrigin, Authorization: `Bearer ${regVerify.token}` },
+    });
+    assert.equal(afterPkRevoke.status, 401);
+
+    // 11. Revoke-all clears all origins, passkeys, and active sessions
+    const revAll = await (
+      await fetch(`${base}/api/auth/revoke-all`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).json();
+    assert.equal(revAll.ok, true);
+    const afterAll = await (await fetch(`${base}/api/auth/origins`)).json();
+    assert.equal(afterAll.approved.length, 0);
+    assert.equal(afterAll.passkeys.length, 0);
+    assert.equal(afterAll.sessions.length, 0);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

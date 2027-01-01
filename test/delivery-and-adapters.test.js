@@ -17,6 +17,7 @@ import {
 } from '../src/adapters/claude-code/delivery.js';
 import { CodexAdapter } from '../src/adapters/codex/index.js';
 import { AgyAdapter } from '../src/adapters/agy/index.js';
+import { deliverAgyMessage } from '../src/adapters/agy/runtime.js';
 import { OpenCodeAdapter } from '../src/adapters/opencode/index.js';
 
 test('classifyTerminalScreen detects prompt_ready, approval_menu, choice_menu, busy, shell, and ambiguous', () => {
@@ -504,4 +505,81 @@ test('SessionIndex emits session.updated on single-file refresh and reports live
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('deliverAgyMessage attaches headlessly via agy --conversation -p and auto-restores terminal on fallback', async () => {
+  const { EventEmitter } = await import('node:events');
+  const session = {
+    id: 'agy:99999999-9999-9999-9999-999999999999',
+    title: 'Hibernated Agy Task',
+    projectPath: '/tmp/demo',
+    hibernated: {
+      at: '2027-01-02T00:00:00Z',
+      cwd: '/tmp/demo',
+      resumeCommand: "cd '/tmp/demo' && agy --conversation '99999999-9999-9999-9999-999999999999' --dangerously-skip-permissions",
+    },
+  };
+
+  // 1. Primary path: headless `agy --conversation <id> -p <text> --output-format json` succeeds WITHOUT opening any terminal!
+  const spawned = [];
+  let launchedTerminals = 0;
+  const okRes = await deliverAgyMessage({
+    session,
+    item: { kind: 'reply', text: 'Continue with tests' },
+    spawnFn: (bin, args) => {
+      spawned.push({ bin, args });
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      queueMicrotask(() => {
+        child.stdout.emit('data', Buffer.from('{"ok":true}'));
+        child.emit('close', 0);
+      });
+      return child;
+    },
+    launchTerminalFn: async () => {
+      launchedTerminals += 1;
+      return { ok: true, launchedIn: 'cmux' };
+    },
+  });
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.deliveryMethod, 'headless');
+  assert.equal(okRes.wokeIn, 'headless_delivery');
+  assert.equal(launchedTerminals, 0);
+  assert.equal(spawned[0].bin, 'agy');
+  assert.deepEqual(spawned[0].args, [
+    '--conversation',
+    '99999999-9999-9999-9999-999999999999',
+    '-p',
+    'Continue with tests',
+    '--output-format',
+    'json',
+    '--dangerously-skip-permissions',
+  ]);
+
+  // 2. Fallback path: when headless `-p` exits non-zero, automatically restores terminal with `-i <text>`!
+  const launched = [];
+  const fbRes = await deliverAgyMessage({
+    session,
+    item: { kind: 'reply', text: 'Please resume interactively' },
+    spawnFn: () => {
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      queueMicrotask(() => {
+        child.stderr.emit('data', Buffer.from('print mode unavailable for locked conversation'));
+        child.emit('close', 1);
+      });
+      return child;
+    },
+    launchTerminalFn: async (opts) => {
+      launched.push(opts);
+      return { ok: true, launchedIn: 'cmux' };
+    },
+  });
+  assert.equal(fbRes.ok, true);
+  assert.equal(fbRes.deliveryMethod, 'terminal_wake');
+  assert.equal(fbRes.wokeIn, 'cmux');
+  assert.equal(launched.length, 1);
+  assert.match(launched[0].command, /agy --conversation '99999999-9999-9999-9999-999999999999' --dangerously-skip-permissions -i 'Please resume interactively'/);
 });

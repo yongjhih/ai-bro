@@ -117,7 +117,7 @@ Usage:
   ai-chat hibernate [<sessionId> | --idle | --log] [--keep-terminal] [--json]
   ai-chat wake <sessionId>
   ai-chat todo <list|add|done|rm> [...]
-  ai-chat auth <list|approve|revoke> [origin]
+  ai-chat auth <list|approve|revoke|revoke-all> [origin]
   ai-chat mcp [--with-web]
   ai-chat open [sessionId]
 `);
@@ -511,6 +511,13 @@ Usage:
       }
       const ok = auth.revokeOrigin(targetOrigin);
       io.stdout.write(ok ? `Revoked origin: ${targetOrigin}\n` : `Origin not found: ${targetOrigin}\n`);
+      return 0;
+    }
+    if (sub === 'revoke-all') {
+      const summary = auth.revokeAll();
+      io.stdout.write(
+        `Revoked all authorized clients (${summary.origins} origin(s), ${summary.passkeys} passkey(s), ${summary.sessions} active session(s)).\n`,
+      );
       return 0;
     }
   }

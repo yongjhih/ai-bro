@@ -1,4 +1,5 @@
 import type {
+  AuthOriginsResponse,
   GithubPrDetail,
   HealthInfo,
   HibernationHistoryEntry,
@@ -47,6 +48,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore
     }
+    if ((res.status === 401 || res.status === 403) && typeof window !== 'undefined' && getApiBase()) {
+      window.dispatchEvent(new CustomEvent('ai-chat:auth-revoked', { detail: { status: res.status, msg } }));
+    }
     throw Object.assign(new Error(msg), { status: res.status });
   }
   return res.json() as Promise<T>;
@@ -54,6 +58,37 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthInfo>('/api/health'),
+  authOrigins: () => request<AuthOriginsResponse>('/api/auth/origins'),
+  approveOrigin: (origin: string) =>
+    request<{ ok: boolean }>('/api/auth/origin-approve', {
+      method: 'POST',
+      body: JSON.stringify({ origin }),
+    }),
+  denyOrigin: (origin: string) =>
+    request<{ ok: boolean }>('/api/auth/origin-deny', {
+      method: 'POST',
+      body: JSON.stringify({ origin }),
+    }),
+  revokeOrigin: (origin: string) =>
+    request<{ ok: boolean }>('/api/auth/origin-revoke', {
+      method: 'POST',
+      body: JSON.stringify({ origin }),
+    }),
+  revokePasskey: (credentialId: string) =>
+    request<{ ok: boolean }>('/api/auth/passkey-revoke', {
+      method: 'POST',
+      body: JSON.stringify({ credentialId }),
+    }),
+  revokeClientSession: (sessionId: string) =>
+    request<{ ok: boolean }>('/api/auth/session-revoke', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId }),
+    }),
+  revokeAllClients: () =>
+    request<{ ok: boolean; origins: number; passkeys: number; sessions: number }>(
+      '/api/auth/revoke-all',
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
   tree: () => request<WorkspaceTree>('/api/tree'),
   session: (id: string, opts?: { limit?: number; before?: number; fromIndex?: number }) => {
     const q = new URLSearchParams();
@@ -226,6 +261,8 @@ export const api = {
       'auth.origin_requested',
       'auth.origin_approved',
       'auth.origin_denied',
+      'auth.clients_updated',
+      'auth.revoked',
     ];
     for (const type of types) {
       es.addEventListener(type, (ev) => {
