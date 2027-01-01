@@ -253,6 +253,14 @@ export function ConversationPane({
   const [editingQueueSuffix, setEditingQueueSuffix] = useState('');
   const [busyQueueId, setBusyQueueId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [optimisticMessages, setOptimisticMessages] = useState<
+    Array<{
+      id: string;
+      text: string;
+      attachments: UploadedAttachment[];
+      createdAt: string;
+    }>
+  >([]);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -566,6 +574,7 @@ export function ConversationPane({
     setSearchListExpanded(true);
     setActiveSearchTarget(null);
     setPendingScrollElementId(null);
+    setOptimisticMessages([]);
     setRenderedCount(INITIAL_RENDER_ITEMS);
     setUnseenNewCount(0);
     isNearBottomRef.current = true;
@@ -708,12 +717,50 @@ export function ConversationPane({
     }
   };
 
+  const isFileDrag = (dt: DataTransfer | null | undefined) => {
+    if (!dt) return false;
+    if (dt.files && dt.files.length > 0) return true;
+    const types = Array.from(dt.types || []);
+    return types.includes('Files') || types.includes('application/x-moz-file');
+  };
+
+  const extractDroppedFiles = (dt: DataTransfer | null | undefined): File[] => {
+    if (!dt) return [];
+    if (dt.files && dt.files.length > 0) return Array.from(dt.files);
+    if (dt.items && dt.items.length > 0) {
+      const out: File[] = [];
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) out.push(f);
+        }
+      }
+      return out;
+    }
+    return [];
+  };
+
+  // Prevent Chrome/Safari from navigating away to file:// if a file is dropped anywhere in the window
+  useEffect(() => {
+    const preventNav = (e: globalThis.DragEvent) => {
+      if (isFileDrag(e.dataTransfer)) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('dragover', preventNav);
+    window.addEventListener('drop', preventNav);
+    return () => {
+      window.removeEventListener('dragover', preventNav);
+      window.removeEventListener('drop', preventNav);
+    };
+  }, []);
+
   const handleSend = async () => {
     if (!session) return;
     const textPart = draft.trim();
     const attachmentLines = attachments.map((a) => `[Attachment: ${a.localPath}]`);
     const combinedText = [textPart, ...attachmentLines].filter(Boolean).join('\n');
-    if (!combinedText || sending || uploading) return;
+    if (!combinedText || uploading) return;
 
     // Cancel any pending debounced draft PATCH so it never races with send!
     if (draftTimerRef.current) {
@@ -721,19 +768,37 @@ export function ConversationPane({
       draftTimerRef.current = null;
     }
 
-    setSending(true);
-    setActionNotice(null);
     const prevDraft = draft;
     const currentQuote = quoteId;
     const currentAttachments = attachments;
+    const optimisticId = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
-    // Optimistically clear input, but restore if a network/5xx error prevented server persistence!
+    // 1. Display outbound message IMMEDIATELY in the chat thread (zero waiting!)
+    setOptimisticMessages((prev) => [
+      ...prev,
+      {
+        id: optimisticId,
+        text: combinedText,
+        attachments: currentAttachments,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+    setSending(true);
+    setActionNotice(null);
     setDraft('');
     setQuoteId(null);
     setAttachments([]);
     setVimMode('insert');
     setVimPending('');
     vimUndoRef.current = [];
+    readlineHistoryRef.current = { index: -1, savedDraft: '' };
+    isNearBottomRef.current = true;
+    window.requestAnimationFrame(() => {
+      if (typeof endRef.current?.scrollIntoView === 'function') {
+        endRef.current.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+
     try {
       await onSendMessage(session.id, {
         text: combinedText,
@@ -755,6 +820,7 @@ export function ConversationPane({
       }
       setActionNotice(err instanceof Error ? err.message : String(err));
     } finally {
+      setOptimisticMessages((prev) => prev.filter((m) => m.id !== optimisticId));
       setSending(false);
     }
   };
@@ -1113,28 +1179,30 @@ export function ConversationPane({
             onMouseDown={handleExplicitReadClick}
             className="relative flex min-w-0 flex-1 flex-col"
             onDragEnter={(e) => {
-              if (!e.dataTransfer?.types?.includes('Files')) return;
+              if (!isFileDrag(e.dataTransfer)) return;
               e.preventDefault();
               dragDepthRef.current += 1;
               setDragActive(true);
             }}
             onDragOver={(e) => {
-              if (!e.dataTransfer?.types?.includes('Files')) return;
+              if (!isFileDrag(e.dataTransfer)) return;
               e.preventDefault();
-              e.dataTransfer.dropEffect = 'copy';
+              if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
             }}
             onDragLeave={(e) => {
-              if (!e.dataTransfer?.types?.includes('Files')) return;
+              if (!isFileDrag(e.dataTransfer)) return;
               e.preventDefault();
               dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
               if (dragDepthRef.current === 0) setDragActive(false);
             }}
             onDrop={(e) => {
-              if (!e.dataTransfer?.files?.length) return;
+              if (!isFileDrag(e.dataTransfer)) return;
               e.preventDefault();
+              e.stopPropagation();
               dragDepthRef.current = 0;
               setDragActive(false);
-              handleFiles(e.dataTransfer.files);
+              const files = extractDroppedFiles(e.dataTransfer);
+              if (files.length > 0) handleFiles(files);
             }}
           >
             {dragActive && (
@@ -1582,6 +1650,42 @@ export function ConversationPane({
                     </div>
                   );
                 })}
+
+                {/* Instant optimistic outbound bubbles (appear the millisecond user presses Enter!) */}
+                {optimisticMessages
+                  .filter((opt) => {
+                    const optText = opt.text.trim();
+                    const inQueue = session.queue.some((q) => q.text.trim() === optText);
+                    if (inQueue) return false;
+                    const optMs = new Date(opt.createdAt).getTime();
+                    const inTranscript = session.messages.some(
+                      (m) =>
+                        (m.role === 'user' || m.side === 'right') &&
+                        m.text.trim() === optText &&
+                        (!m.timestamp || new Date(m.timestamp).getTime() >= optMs - 15_000),
+                    );
+                    return !inTranscript;
+                  })
+                  .map((opt) => (
+                    <div
+                      key={opt.id}
+                      data-testid={`optimistic-msg-${opt.id}`}
+                      className="flex flex-col items-end gap-1"
+                    >
+                      <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-2xs">
+                        <RichMessageContent
+                          text={opt.text}
+                          variant="user"
+                          locale={locale}
+                          githubRepo={session.githubRepo}
+                          explicitAttachments={opt.attachments.length > 0 ? opt.attachments : null}
+                        />
+                        <div className="mt-1.5 flex items-center justify-end gap-1.5">
+                          <DeliveryBadge delivery="sending" locale={locale} />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 <div ref={endRef} />
               </div>
             </div>
@@ -1827,8 +1931,8 @@ export function ConversationPane({
                       handleDraftChange(next);
                     }}
                     onPaste={(e) => {
-                      const files = e.clipboardData?.files;
-                      if (files && files.length > 0) {
+                      const files = extractDroppedFiles(e.clipboardData);
+                      if (files.length > 0) {
                         e.preventDefault();
                         handleFiles(files);
                       }
@@ -1985,7 +2089,7 @@ export function ConversationPane({
                   )}
                   <Button
                     onClick={handleSend}
-                    disabled={(!draft.trim() && attachments.length === 0) || sending || uploading}
+                    disabled={(!draft.trim() && attachments.length === 0) || uploading}
                     className="h-11 shrink-0 gap-1.5 px-4"
                   >
                     <Send className="size-4" />

@@ -1968,4 +1968,103 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it('shows optimistic outbound bubble immediately while sending and handles drag-and-drop files via DataTransfer.items', async () => {
+    let resolveSend!: () => void;
+    const sendPromise = new Promise<void>((r) => {
+      resolveSend = r;
+    });
+    const uploadSpy = vi.spyOn(api, 'uploadFile').mockResolvedValue({
+      upload: {
+        id: 'up-dnd-1',
+        filename: 'diagram.png',
+        mimeType: 'image/png',
+        size: 128,
+        localPath: '/tmp/diagram.png',
+        url: '/api/uploads/up-dnd-1/diagram.png',
+        isImage: true,
+      },
+    });
+
+    const sess: SessionDetail = {
+      id: 'sess-opt-dnd',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Optimistic & DnD test',
+      defaultTitle: 'Optimistic & DnD test',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'Gemini Neon (High)',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={() => sendPromise}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    // 1. Drag-and-drop file via DataTransfer.items (even when dt.files is empty!)
+    const fakeFile = new File(['pngbytes'], 'diagram.png', { type: 'image/png' });
+    fireEvent.drop(screen.getByTestId('conversation-body'), {
+      dataTransfer: {
+        types: ['Files'],
+        files: [],
+        items: [{ kind: 'file', getAsFile: () => fakeFile }],
+      },
+    });
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('diagram.png')).toBeTruthy());
+
+    // 2. Hit Enter -> optimistic bubble MUST appear IMMEDIATELY before onSendMessage resolves!
+    const ta = screen.getByPlaceholderText(/輸入訊息回覆/) as HTMLTextAreaElement;
+    fireEvent.change(ta, { target: { value: 'Check this diagram!' } });
+    fireEvent.keyDown(ta, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(screen.getByText('Check this diagram!')).toBeTruthy();
+      expect(screen.getByText('送出中')).toBeTruthy();
+    });
+
+    resolveSend();
+    await waitFor(() => expect(screen.queryByText('送出中')).toBeNull());
+    uploadSpy.mockRestore();
+  });
 });
