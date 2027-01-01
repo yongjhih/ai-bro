@@ -33,6 +33,8 @@ export type AppView = 'chat' | 'search' | 'timeline' | 'usage' | 'ai-chat' | 'hi
 
 interface SidebarTreeProps {
   open: boolean;
+  width: number;
+  resizing?: boolean;
   tree: WorkspaceTree | null;
   loading: boolean;
   activeSessionId: string | null;
@@ -59,6 +61,8 @@ function matchesFilter(s: SessionSummary, filter: SidebarFilter): boolean {
 
 export function SidebarTree({
   open,
+  width,
+  resizing = false,
   tree,
   loading,
   activeSessionId,
@@ -150,12 +154,14 @@ export function SidebarTree({
     <aside
       aria-label="Workspace sidebar"
       aria-hidden={!open}
+      style={{ width: open ? `${width}px` : '0px' }}
       className={cn(
-        'h-full shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none',
-        open ? 'w-[312px]' : 'w-0 border-r-0',
+        'h-full shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground motion-reduce:transition-none',
+        !resizing && 'transition-[width] duration-200 ease-out',
+        !open && 'border-r-0',
       )}
     >
-      <div className="flex h-full w-[312px] shrink-0 flex-col">
+      <div className="flex h-full shrink-0 flex-col" style={{ width: `${width}px` }}>
         {/* Top Brand + Controls */}
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
           <div className="flex min-w-0 items-center gap-2">
