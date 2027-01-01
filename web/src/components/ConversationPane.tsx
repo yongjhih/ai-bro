@@ -6,7 +6,6 @@ import {
   Check,
   ChevronDown,
   Clock,
-  Code2,
   Cpu,
   FileText,
   GitBranch,
@@ -53,14 +52,12 @@ import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
 import { MentionedPrsPopover } from './MentionedPrsPopover';
 import { LiveActivityFeed } from './LiveActivityFeed';
-import { ComposerCodePreview } from './ComposerCodePreview';
+import { InlineCodeComposer } from './InlineCodeComposer';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import {
   handleFenceEnter,
-  hasCodeFence,
-  insertCodeBlockSnippet,
   insertCodeIndent,
   isCursorInsideCodeFence,
 } from '@/lib/code-fence';
@@ -214,6 +211,7 @@ export function ConversationPane({
     return Number.isFinite(saved) && saved >= 260 && saved <= 520 ? saved : 320;
   });
   const [sending, setSending] = useState(false);
+  const [interrupting, setInterrupting] = useState(false);
   const [editingQueueId, setEditingQueueId] = useState<string | null>(null);
   const [editingQueueText, setEditingQueueText] = useState('');
   const [editingQueueSuffix, setEditingQueueSuffix] = useState('');
@@ -229,7 +227,6 @@ export function ConversationPane({
   const pendingCursorRef = useRef<number | null>(null);
   const dragDepthRef = useRef(0);
   const markReadPendingRef = useRef(false);
-  const draftHasCodeFence = useMemo(() => hasCodeFence(draft), [draft]);
 
   useLayoutEffect(() => {
     const pos = pendingCursorRef.current;
@@ -403,10 +400,13 @@ export function ConversationPane({
   const triggerControl = async (action: Record<string, unknown>) => {
     if (!session) return;
     setActionNotice(null);
+    if (action.type === 'interrupt') setInterrupting(true);
     try {
       await onControlSession(session.id, action);
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (action.type === 'interrupt') setInterrupting(false);
     }
   };
 
@@ -1090,7 +1090,16 @@ export function ConversationPane({
                 })}
                 {/* Live real-time CLI-style AI thinking / tool actions / steps feed */}
                 {(session.attention === 'running' || sending) && (
-                  <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
+                  <LiveActivityFeed
+                    liveActivity={session.liveActivity}
+                    locale={locale}
+                    onInterrupt={
+                      session.attention === 'running'
+                        ? () => triggerControl({ type: 'interrupt' })
+                        : undefined
+                    }
+                    interrupting={interrupting}
+                  />
                 )}
                 <div ref={endRef} />
               </div>
@@ -1242,14 +1251,6 @@ export function ConversationPane({
                   </div>
                 )}
 
-                {draftHasCodeFence && (
-                  <ComposerCodePreview
-                    draft={draft}
-                    locale={locale}
-                    onReplaceDraft={(nextDraft) => handleDraftChange(nextDraft)}
-                  />
-                )}
-
                 <div className="flex items-end gap-2">
                   <input
                     ref={fileInputRef}
@@ -1273,27 +1274,11 @@ export function ConversationPane({
                   >
                     <Paperclip className={cn('size-4', uploading && 'animate-pulse')} />
                   </Button>
-                  <Button
-                    type="button"
-                    variant={draftHasCodeFence ? 'secondary' : 'outline'}
-                    size="icon"
-                    className="size-11 shrink-0"
-                    onClick={() => {
-                      const el = textareaRef.current;
-                      const start = el?.selectionStart ?? draft.length;
-                      const end = el?.selectionEnd ?? draft.length;
-                      const res = insertCodeBlockSnippet(draft, start, end);
-                      applyDraftWithCursor(res.nextText, res.nextCursor);
-                    }}
-                    title={t.insertCodeBlock}
-                    aria-label={t.insertCodeBlock}
-                  >
-                    <Code2 className="size-4" />
-                  </Button>
-                  <Textarea
-                    ref={textareaRef}
+                  <InlineCodeComposer
+                    textareaRef={textareaRef}
                     value={draft}
-                    onChange={(e) => handleDraftChange(e.target.value)}
+                    placeholder={t.composerPlaceholder}
+                    onChange={handleDraftChange}
                     onPaste={(e) => {
                       const files = e.clipboardData?.files;
                       if (files && files.length > 0) {
@@ -1301,7 +1286,8 @@ export function ConversationPane({
                         handleFiles(files);
                       }
                     }}
-                    {...compositionProps}
+                    onCompositionStart={compositionProps.onCompositionStart}
+                    onCompositionEnd={compositionProps.onCompositionEnd}
                     onKeyDown={(e) => {
                       // Strictly ignore keys during and immediately after CJK IME composition
                       if (isComposingEvent(e)) return;
@@ -1342,13 +1328,21 @@ export function ConversationPane({
                         persistDraft(session.id, currentText, null);
                       }
                     }}
-                    placeholder={t.composerPlaceholder}
-                    className={cn(
-                      'max-h-56 min-h-[44px] flex-1 resize-none text-sm',
-                      draftHasCodeFence && 'min-h-[84px] font-mono text-xs leading-relaxed',
-                    )}
-                    rows={draftHasCodeFence ? 4 : 1}
                   />
+                  {session.attention === 'running' && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      data-testid="composer-stop-btn"
+                      disabled={interrupting}
+                      onClick={() => triggerControl({ type: 'interrupt' })}
+                      className="h-11 shrink-0 gap-1.5 border-destructive/40 px-3 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      title={t.stopThinking}
+                    >
+                      <Square className="size-3.5 fill-current" />
+                      <span>{interrupting ? t.stoppingThinking : t.stopThinking}</span>
+                    </Button>
+                  )}
                   <Button
                     onClick={handleSend}
                     disabled={(!draft.trim() && attachments.length === 0) || sending || uploading}

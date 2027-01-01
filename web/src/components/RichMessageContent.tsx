@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { memo, useMemo, useState } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
 import { Braces, Check, Copy, FileCode2, FileText, Table as TableIcon } from 'lucide-react';
@@ -11,6 +11,9 @@ import { RejsonViewer } from './RejsonViewer';
 import { HoverPreviewLink } from './LinkHoverPreview';
 import type { Locale } from '@/lib/i18n';
 import type { UploadedAttachment } from '@/lib/types';
+
+const REMARK_PLUGINS = [remarkGfm];
+const safeUrlTransform = (url: string) => (/^(https?:|mailto:|file:|#|\/)/i.test(url) ? url : '');
 
 function highlightCode(code: string, lang: string): { html: string; detectedLang: string } {
   const normalized = lang.toLowerCase().trim();
@@ -165,7 +168,7 @@ function CodeBlock({
  * - Syntax-highlighted fenced code blocks with Copy + CSV/TSV table view
  * - Automatic `rejson` recursive decoding for JSON/YAML/CSV/TSV/JWT/Base64/escaped-JSON/URLs
  */
-export function RichMessageContent({
+export const RichMessageContent = memo(function RichMessageContent({
   text,
   variant,
   locale,
@@ -188,6 +191,147 @@ export function RichMessageContent({
   );
   const standaloneRejson = useMemo(() => tryParseRejson(cleanText), [cleanText]);
   const [showRawStandalone, setShowRawStandalone] = useState(false);
+
+  const isUser = variant === 'user';
+
+  // Memoize markdown components so parent SSE/poll re-renders NEVER unmount HoverPreviewLink!
+  const markdownComponents = useMemo<Components>(
+    () => ({
+      h1: ({ children }) => <h1 className="mt-3 mb-1.5 text-base font-bold first:mt-0">{children}</h1>,
+      h2: ({ children }) => <h2 className="mt-3 mb-1.5 text-[15px] font-bold first:mt-0">{children}</h2>,
+      h3: ({ children }) => <h3 className="mt-2.5 mb-1 text-sm font-semibold first:mt-0">{children}</h3>,
+      p: ({ children }) => <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>,
+      ul: ({ children }) => <ul className="my-1.5 list-disc pl-5 first:mt-0 last:mb-0">{children}</ul>,
+      ol: ({ children }) => <ol className="my-1.5 list-decimal pl-5 first:mt-0 last:mb-0">{children}</ol>,
+      li: ({ children }) => <li className="my-0.5">{children}</li>,
+      blockquote: ({ children }) => (
+        <blockquote
+          className={cn(
+            'my-2 border-l-2 pl-3 italic',
+            isUser ? 'border-primary-foreground/50 opacity-90' : 'border-border text-muted-foreground',
+          )}
+        >
+          {children}
+        </blockquote>
+      ),
+      hr: () => <hr className="my-2.5 border-border/70" />,
+      table: ({ children }) => (
+        <div className="my-2 overflow-x-auto rounded-md border bg-background text-foreground">
+          <table className="w-full border-collapse text-left text-xs">{children}</table>
+        </div>
+      ),
+      thead: ({ children }) => <thead className="border-b bg-muted/50">{children}</thead>,
+      th: ({ children }) => <th className="px-2.5 py-1.5 font-semibold">{children}</th>,
+      td: ({ children }) => <td className="border-t px-2.5 py-1.5">{children}</td>,
+      a: ({ href, children }) => {
+        const url = href || '';
+        if (url.startsWith('file://')) {
+          const cleanPath = decodeURIComponent(url.replace(/^file:\/\//, ''));
+          return (
+            <button
+              type="button"
+              onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
+              title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
+              className={cn(
+                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[12px] align-baseline transition-colors',
+                isUser
+                  ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+                  : 'bg-muted text-foreground hover:bg-accent',
+              )}
+            >
+              <FileCode2 className="size-3 shrink-0 opacity-75" />
+              <span>{children}</span>
+            </button>
+          );
+        }
+        if (/^https?:\/\//i.test(url)) {
+          return (
+            <HoverPreviewLink
+              href={url}
+              locale={locale}
+              className={cn(
+                'underline underline-offset-2',
+                isUser ? 'text-primary-foreground' : 'text-primary',
+              )}
+            >
+              {children}
+            </HoverPreviewLink>
+          );
+        }
+        return (
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(
+              'underline underline-offset-2',
+              isUser ? 'text-primary-foreground' : 'text-primary',
+            )}
+          >
+            {children}
+          </a>
+        );
+      },
+      pre: ({ children }) => <>{children}</>,
+      code: ({ className, children }) => {
+        const raw = String(children ?? '').replace(/\n$/, '');
+        const match = /language-([\w+-]+)/.exec(className || '');
+        const isBlock = Boolean(match) || raw.includes('\n');
+        if (isBlock) {
+          return <CodeBlock code={raw} language={match?.[1] || ''} locale={locale} />;
+        }
+        const trimmed = raw.trim();
+        if (/^https?:\/\/\S+$/i.test(trimmed)) {
+          return (
+            <HoverPreviewLink
+              href={trimmed}
+              locale={locale}
+              className={cn(
+                'inline-block rounded px-1.5 py-0.5 font-mono text-[0.86em] underline underline-offset-2 transition-colors',
+                isUser
+                  ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+                  : 'bg-muted text-primary hover:bg-accent',
+              )}
+            >
+              {trimmed}
+            </HoverPreviewLink>
+          );
+        }
+        if (/^file:\/\/\S+$/i.test(trimmed)) {
+          const cleanPath = decodeURIComponent(trimmed.replace(/^file:\/\//i, ''));
+          return (
+            <button
+              type="button"
+              onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
+              title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
+              className={cn(
+                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[0.86em] align-baseline transition-colors',
+                isUser
+                  ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
+                  : 'bg-muted text-foreground hover:bg-accent',
+              )}
+            >
+              <FileCode2 className="size-3 shrink-0 opacity-75" />
+              <span>{trimmed}</span>
+            </button>
+          );
+        }
+        return (
+          <code
+            className={cn(
+              'rounded px-1.5 py-0.5 font-mono text-[0.86em]',
+              isUser
+                ? 'bg-primary-foreground/15 text-primary-foreground'
+                : 'bg-muted text-foreground',
+            )}
+          >
+            {children}
+          </code>
+        );
+      },
+    }),
+    [isUser, locale],
+  );
 
   const attachmentsView =
     attachments.length > 0 ? (
@@ -258,155 +402,16 @@ export function RichMessageContent({
     );
   }
 
-  const isUser = variant === 'user';
-
   return (
     <div className={cn('ai-bro-md text-sm leading-relaxed break-words', isUser && 'ai-bro-md-user')}>
       {enrichedMarkdown && (
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        urlTransform={(url) => {
-          if (/^(https?:|mailto:|file:|#|\/)/i.test(url)) return url;
-          return '';
-        }}
-        components={{
-          h1: ({ children }) => <h1 className="mt-3 mb-1.5 text-base font-bold first:mt-0">{children}</h1>,
-          h2: ({ children }) => <h2 className="mt-3 mb-1.5 text-[15px] font-bold first:mt-0">{children}</h2>,
-          h3: ({ children }) => <h3 className="mt-2.5 mb-1 text-sm font-semibold first:mt-0">{children}</h3>,
-          p: ({ children }) => <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>,
-          ul: ({ children }) => <ul className="my-1.5 list-disc pl-5 first:mt-0 last:mb-0">{children}</ul>,
-          ol: ({ children }) => <ol className="my-1.5 list-decimal pl-5 first:mt-0 last:mb-0">{children}</ol>,
-          li: ({ children }) => <li className="my-0.5">{children}</li>,
-          blockquote: ({ children }) => (
-            <blockquote
-              className={cn(
-                'my-2 border-l-2 pl-3 italic',
-                isUser ? 'border-primary-foreground/50 opacity-90' : 'border-border text-muted-foreground',
-              )}
-            >
-              {children}
-            </blockquote>
-          ),
-          hr: () => <hr className="my-2.5 border-border/70" />,
-          table: ({ children }) => (
-            <div className="my-2 overflow-x-auto rounded-md border bg-background text-foreground">
-              <table className="w-full border-collapse text-left text-xs">{children}</table>
-            </div>
-          ),
-          thead: ({ children }) => <thead className="border-b bg-muted/50">{children}</thead>,
-          th: ({ children }) => <th className="px-2.5 py-1.5 font-semibold">{children}</th>,
-          td: ({ children }) => <td className="border-t px-2.5 py-1.5">{children}</td>,
-          a: ({ href, children }) => {
-            const url = href || '';
-            if (url.startsWith('file://')) {
-              const cleanPath = decodeURIComponent(url.replace(/^file:\/\//, ''));
-              return (
-                <button
-                  type="button"
-                  onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
-                  title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[12px] align-baseline transition-colors',
-                    isUser
-                      ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
-                      : 'bg-muted text-foreground hover:bg-accent',
-                  )}
-                >
-                  <FileCode2 className="size-3 shrink-0 opacity-75" />
-                  <span>{children}</span>
-                </button>
-              );
-            }
-            if (/^https?:\/\//i.test(url)) {
-              return (
-                <HoverPreviewLink
-                  href={url}
-                  locale={locale}
-                  className={cn(
-                    'underline underline-offset-2',
-                    isUser ? 'text-primary-foreground' : 'text-primary',
-                  )}
-                >
-                  {children}
-                </HoverPreviewLink>
-              );
-            }
-            return (
-              <a
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                className={cn(
-                  'underline underline-offset-2',
-                  isUser ? 'text-primary-foreground' : 'text-primary',
-                )}
-              >
-                {children}
-              </a>
-            );
-          },
-          pre: ({ children }) => <>{children}</>,
-          code: ({ className, children }) => {
-            const raw = String(children ?? '').replace(/\n$/, '');
-            const match = /language-([\w+-]+)/.exec(className || '');
-            const isBlock = Boolean(match) || raw.includes('\n');
-            if (isBlock) {
-              return <CodeBlock code={raw} language={match?.[1] || ''} locale={locale} />;
-            }
-            const trimmed = raw.trim();
-            // Inline code containing a full http(s):// URL becomes a clickable hyperlink with hover preview!
-            if (/^https?:\/\/\S+$/i.test(trimmed)) {
-              return (
-                <HoverPreviewLink
-                  href={trimmed}
-                  locale={locale}
-                  className={cn(
-                    'inline-block rounded px-1.5 py-0.5 font-mono text-[0.86em] underline underline-offset-2 transition-colors',
-                    isUser
-                      ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
-                      : 'bg-muted text-primary hover:bg-accent',
-                  )}
-                >
-                  {trimmed}
-                </HoverPreviewLink>
-              );
-            }
-            if (/^file:\/\/\S+$/i.test(trimmed)) {
-              const cleanPath = decodeURIComponent(trimmed.replace(/^file:\/\//i, ''));
-              return (
-                <button
-                  type="button"
-                  onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
-                  title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[0.86em] align-baseline transition-colors',
-                    isUser
-                      ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
-                      : 'bg-muted text-foreground hover:bg-accent',
-                  )}
-                >
-                  <FileCode2 className="size-3 shrink-0 opacity-75" />
-                  <span>{trimmed}</span>
-                </button>
-              );
-            }
-            return (
-              <code
-                className={cn(
-                  'rounded px-1.5 py-0.5 font-mono text-[0.86em]',
-                  isUser
-                    ? 'bg-primary-foreground/15 text-primary-foreground'
-                    : 'bg-muted text-foreground',
-                )}
-              >
-                {children}
-              </code>
-            );
-          },
-        }}
-      >
-        {enrichedMarkdown}
-      </ReactMarkdown>
+        <ReactMarkdown
+          remarkPlugins={REMARK_PLUGINS}
+          urlTransform={safeUrlTransform}
+          components={markdownComponents}
+        >
+          {enrichedMarkdown}
+        </ReactMarkdown>
       )}
       {attachmentsView}
       {standaloneRejson && showRawStandalone && (
@@ -422,4 +427,4 @@ export function RichMessageContent({
       )}
     </div>
   );
-}
+});
