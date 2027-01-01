@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle2, Globe, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import { AiChatLogo } from '@/components/AiChatLogo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -63,8 +64,8 @@ export function LocalAuthorizePage({
     <div className="flex h-full w-full items-center justify-center bg-background p-4">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldAlert className="size-4 text-primary" />
+          <CardTitle className="flex items-center gap-2.5 text-base">
+            <AiChatLogo className="size-6" decorative />
             <span>
               {locale === 'zh-TW' ? '外部網站請求連線至本機 ai-chat' : 'External Site Requesting Local ai-chat Access'}
             </span>

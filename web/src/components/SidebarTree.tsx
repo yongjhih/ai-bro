@@ -24,6 +24,7 @@ import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import { AiChatLogo } from './AiChatLogo';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
@@ -199,9 +200,7 @@ export function SidebarTree({
         {/* Top Brand + Controls */}
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
-              ac
-            </div>
+            <AiChatLogo className="size-7" decorative />
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-tight">{t.appTitle}</div>
               <div className="truncate text-[11px] text-muted-foreground tabular-nums">

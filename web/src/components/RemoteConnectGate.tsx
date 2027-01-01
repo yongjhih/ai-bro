@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, KeyRound, Laptop, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, KeyRound, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AiChatLogo } from '@/components/AiChatLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -272,8 +273,8 @@ export function RemoteConnectGate({
     <div className="flex h-full w-full items-center justify-center bg-background p-4">
       <Card className="w-full max-w-lg">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Laptop className="size-4 text-primary" />
+          <CardTitle className="flex items-center gap-2.5 text-base">
+            <AiChatLogo className="size-6" decorative />
             <span>
               {locale === 'zh-TW' ? '連線至本機 ai-chat Server' : 'Connect to Local ai-chat Server'}
             </span>
