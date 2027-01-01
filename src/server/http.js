@@ -15,11 +15,13 @@ import { detectCapabilities } from '../services/capabilities.js';
 import {
   detectGithubRepoFromPath,
   extractMentionedPrs,
+  extractSessionResources,
   getGithubPrDetail,
   getIntegrationsStatus,
   listGithubItems,
   listJiraIssues,
 } from '../services/integrations.js';
+import { buildNewSessionCommand, launchInTerminal } from '../services/terminal-launcher.js';
 import { resolveUploadedFile, saveUploadedFile } from '../services/uploads.js';
 import { fetchLinkPreview } from '../services/link-preview.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
@@ -140,6 +142,7 @@ export async function createApp(overrides = {}) {
     overrides.autoOpenAuth ??
     (process.env.AI_CHAT_AUTO_OPEN_AUTH !== '0' && !process.env.NODE_TEST_CONTEXT);
   const openAuthPrompt = overrides.openAuthPrompt || openLocalBrowser;
+  const terminalLauncher = overrides.launchTerminal || launchInTerminal;
   const lastAuthPopupByOrigin = new Map();
 
   const index = new SessionIndex({
@@ -497,7 +500,53 @@ export async function createApp(overrides = {}) {
           if (result.ok) hibernated.push({ sessionId: s.id, title: s.title, data: result.data });
           else skipped.push({ sessionId: s.id, title: s.title, reason: result.error });
         }
+        if (hibernated.length > 0) {
+          await index.scan({ progressive: false }).catch(() => {});
+        }
         return sendJson(res, 200, { hibernated, skipped }, corsHeaders);
+      }
+
+      if (pathname === '/api/sessions/new' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const adapterId = ['claude-code', 'agy', 'codex', 'opencode'].includes(body.adapterId)
+          ? body.adapterId
+          : 'claude-code';
+        const rawPath = String(body.projectPath || '').trim() || process.cwd();
+        const projectPath = path.resolve(rawPath);
+        if (!fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
+          return sendJson(
+            res,
+            400,
+            { error: `Project directory does not exist: ${projectPath}` },
+            corsHeaders,
+          );
+        }
+        const prompt = String(body.prompt || '').trim();
+        const command = buildNewSessionCommand({ adapterId, cwd: projectPath, prompt });
+        const title = `${path.basename(projectPath)} · ${adapterId}`;
+        const launch = await terminalLauncher({
+          cwd: projectPath,
+          command,
+          title,
+        });
+        // Trigger background refresh shortly after launch so the new session appears promptly
+        setTimeout(() => {
+          index.scan({ progressive: false }).catch(() => {});
+        }, 1200).unref?.();
+        return sendJson(
+          res,
+          launch.ok ? 200 : 500,
+          {
+            ok: launch.ok,
+            adapterId,
+            projectPath,
+            projectName: path.basename(projectPath),
+            launchedIn: launch.launchedIn,
+            command,
+            error: launch.error || null,
+          },
+          corsHeaders,
+        );
       }
 
       if (pathname === '/api/sessions' && req.method === 'GET') {
@@ -528,7 +577,11 @@ export async function createApp(overrides = {}) {
           index.watchActiveSession(sessionId);
           const mentionedPrs = extractMentionedPrs(detail.messages, detail.projectPath);
           const githubRepo = detectGithubRepoFromPath(detail.projectPath);
-          return sendJson(res, 200, { ...detail, githubRepo, mentionedPrs }, corsHeaders);
+          const resources = extractSessionResources(detail.messages, detail.projectPath, {
+            queue: detail.queue || [],
+            uploadsDir: config.uploadsDir,
+          });
+          return sendJson(res, 200, { ...detail, githubRepo, mentionedPrs, resources }, corsHeaders);
         }
         if (req.method === 'PATCH') {
           const body = await readJsonBody(req);
@@ -564,6 +617,9 @@ export async function createApp(overrides = {}) {
         if (!adapter) return sendJson(res, 400, { error: 'Adapter unavailable' }, corsHeaders);
         const body = await readJsonBody(req);
         const result = await adapter.controlSession(detail, { ...body, store });
+        if (result.ok && (body.type === 'hibernate' || body.type === 'wake')) {
+          await index.scan({ progressive: false }).catch(() => {});
+        }
         return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
       }
 

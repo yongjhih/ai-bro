@@ -14,6 +14,7 @@ import {
   Pin,
   Plus,
   Search,
+  SquarePen,
   Sun,
   Trash2,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
 import { AiChatLogo } from './AiChatLogo';
+import type { LaunchableAdapterId, NewSessionPreset } from './NewSessionDialog';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
@@ -46,6 +48,7 @@ interface SidebarTreeProps {
   onSelectView: (view: AppView) => void;
   onToggleLocale: () => void;
   onToggleTheme: () => void;
+  onNewSession?: (preset?: NewSessionPreset) => void;
   onAddTodo: (payload: { title: string; projectId?: string | null; linkUrl?: string }) => Promise<void>;
   onToggleTodo: (todo: WorkspaceTodo) => Promise<void>;
   onDeleteTodo: (id: string) => Promise<void>;
@@ -78,6 +81,7 @@ export function SidebarTree({
   onSelectView,
   onToggleLocale,
   onToggleTheme,
+  onNewSession,
   onAddTodo,
   onToggleTodo,
   onDeleteTodo,
@@ -211,6 +215,19 @@ export function SidebarTree({
             </div>
           </div>
           <div className="flex items-center gap-1">
+            {onNewSession && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                data-testid="sidebar-new-session-btn"
+                onClick={() => onNewSession()}
+                title={t.newSession}
+                aria-label={t.newSession}
+              >
+                <SquarePen className="size-3.5" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -362,7 +379,7 @@ export function SidebarTree({
                 <span className="truncate tabular-nums">
                   {hibernatingIdle
                     ? t.hibernating
-                    : t.hibernateIdleShort(tree?.counts.idleTerminals || 0)}
+                    : t.hibernateIdleShort(tree?.counts.idleTerminals || 0, tree?.counts.idleRamMb)}
                 </span>
               </Button>
             )}
@@ -705,61 +722,31 @@ export function SidebarTree({
                       )}
                       <button
                         type="button"
-                        onClick={() =>
-                          setAddingProjectId((cur) => (cur === project.id ? null : project.id))
-                        }
-                        title={t.addTodo}
-                        className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-foreground group-hover:opacity-100"
+                        data-testid={`project-new-session-${project.id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const firstAdapter = project.sessions[0]?.adapterId;
+                          const adapterId: LaunchableAdapterId | undefined =
+                            firstAdapter === 'agy' ||
+                            firstAdapter === 'claude-code' ||
+                            firstAdapter === 'codex' ||
+                            firstAdapter === 'opencode'
+                              ? firstAdapter
+                              : undefined;
+                          onNewSession?.({
+                            projectPath: project.path,
+                            projectName: project.name,
+                            adapterId,
+                          });
+                        }}
+                        title={t.newSessionInProject(project.name)}
+                        aria-label={t.newSessionInProject(project.name)}
+                        className="rounded p-0.5 text-muted-foreground opacity-70 transition-opacity hover:bg-sidebar-accent hover:text-foreground group-hover:opacity-100"
                       >
-                        <Plus className="size-3" />
+                        <Plus className="size-3.5" />
                       </button>
                     </div>
                   </div>
-
-                  {addingProjectId === project.id && (
-                    <div className="ml-4 flex flex-col gap-1.5 rounded-md border bg-background p-2">
-                      <Input
-                        value={todoTitle}
-                        onChange={(e) => setTodoTitle(e.target.value)}
-                        {...compositionProps}
-                        onKeyDown={(e) => {
-                          if (isComposingEvent(e)) return;
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            submitTodo(project.id);
-                          } else if (e.key === 'Escape') {
-                            setAddingProjectId(null);
-                          }
-                        }}
-                        placeholder={t.todoPlaceholder}
-                        className="h-7 text-xs"
-                        autoFocus
-                      />
-                      <Input
-                        value={todoLink}
-                        onChange={(e) => setTodoLink(e.target.value)}
-                        placeholder={t.linkPlaceholder}
-                        className="h-7 text-xs"
-                      />
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-xs"
-                          onClick={() => setAddingProjectId(null)}
-                        >
-                          {t.cancel}
-                        </Button>
-                        <Button
-                          size="sm"
-                          className="h-6 px-2 text-xs"
-                          onClick={() => submitTodo(project.id)}
-                        >
-                          {t.save}
-                        </Button>
-                      </div>
-                    </div>
-                  )}
 
                   {!isCollapsed && (
                     <div className="flex flex-col gap-0.5 pl-2">

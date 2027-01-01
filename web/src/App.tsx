@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarTree, type AppView } from '@/components/SidebarTree';
+import { NewSessionDialog, type NewSessionPreset } from '@/components/NewSessionDialog';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
@@ -61,6 +62,8 @@ export default function App() {
   });
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [pendingConsent, setPendingConsent] = useState<PendingOriginRequest | null>(null);
+  const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const [newSessionPreset, setNewSessionPreset] = useState<NewSessionPreset | null>(null);
   const [authorizeRouteReq, setAuthorizeRouteReq] = useState<PendingOriginRequest | null>(() => {
     if (isRemoteHost()) return null;
     if (stripBase(window.location.pathname) === '/authorize') {
@@ -348,6 +351,17 @@ export default function App() {
         locale={locale}
         onResolved={() => setPendingConsent(null)}
       />
+      <NewSessionDialog
+        open={newSessionOpen}
+        preset={newSessionPreset}
+        projects={tree?.projects || []}
+        locale={locale}
+        onOpenChange={setNewSessionOpen}
+        onCreated={() => {
+          refreshTree();
+          window.setTimeout(() => refreshTree(), 1800);
+        }}
+      />
       <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
         <SidebarTree
           open={sidebarOpen}
@@ -363,6 +377,10 @@ export default function App() {
           onSelectView={handleSelectView}
           onToggleLocale={() => setLocale((l) => (l === 'zh-TW' ? 'en' : 'zh-TW'))}
           onToggleTheme={() => setDark((d) => !d)}
+          onNewSession={(preset) => {
+            setNewSessionPreset(preset || null);
+            setNewSessionOpen(true);
+          }}
           onAddTodo={handleAddTodo}
           onToggleTodo={handleToggleTodo}
           onDeleteTodo={handleDeleteTodo}

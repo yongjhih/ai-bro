@@ -242,14 +242,23 @@ export class SessionIndex extends EventEmitter {
     const queue = this.store.listQueue(summary.sessionId);
     const pendingQueueCount = queue.filter((q) => q.delivery === 'queued' || q.delivery === 'sending').length;
 
+    const effectiveProjectPath =
+      (!summary.projectPath || summary.projectPath === 'antigravity') && runtime?.cwd
+        ? runtime.cwd
+        : summary.projectPath;
+    const effectiveProjectName =
+      effectiveProjectPath && effectiveProjectPath !== summary.projectPath
+        ? effectiveProjectPath.split(/[\\/]/).filter(Boolean).pop() || summary.projectName
+        : summary.projectName;
+
     return {
       id: summary.sessionId,
       parentSessionId: summary.parentSessionId || null,
       isSubagent: Boolean(summary.isSubagent || summary.parentSessionId),
       adapterId: summary.adapterId,
-      projectId: summary.projectId,
-      projectPath: summary.projectPath,
-      projectName: summary.projectName,
+      projectId: effectiveProjectPath || summary.projectId,
+      projectPath: effectiveProjectPath,
+      projectName: effectiveProjectName,
       gitBranch: summary.gitBranch,
       // Single canonical title field — rename updates meta.title directly
       title: meta.title || summary.defaultTitle,
@@ -383,6 +392,13 @@ export class SessionIndex extends EventEmitter {
       (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime(),
     );
 
+    const idleLiveSessions = sessions.filter(
+      (s) => s.attention === 'idle' && s.runtimeKind !== 'ended' && !s.hibernated,
+    );
+    const idleRamMb = Math.round(
+      idleLiveSessions.reduce((acc, s) => acc + Number(s.runtime?.rssKb || 0), 0) / 1024,
+    );
+
     return {
       projects,
       unassignedTodos,
@@ -395,9 +411,8 @@ export class SessionIndex extends EventEmitter {
         pinned: topLevelSessions.filter((s) => s.pinned).length,
         snoozed: topLevelSessions.filter((s) => s.snoozed).length,
         hibernated: topLevelSessions.filter((s) => Boolean(s.hibernated)).length,
-        idleTerminals: sessions.filter(
-          (s) => s.attention === 'idle' && s.runtimeKind !== 'ended' && !s.hibernated,
-        ).length,
+        idleTerminals: idleLiveSessions.length,
+        idleRamMb,
         todosOpen: todos.filter((t) => !t.done).length,
       },
       progress: { ...this.progress },

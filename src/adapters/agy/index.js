@@ -3,6 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { BaseAdapter } from '../interface.js';
+import {
+  focusAgyTerminal,
+  hibernateAgySession,
+  inspectAgyRuntimes,
+  wakeAgySession,
+} from './runtime.js';
 
 function safeJson(line) {
   if (!line || line[0] !== '{') return null;
@@ -289,6 +295,39 @@ export class AgyAdapter extends BaseAdapter {
       };
     }
     return { attention: 'idle', pendingPrompt: null, reason: 'Antigravity conversation ready' };
+  }
+
+  async inspectRuntimes() {
+    return inspectAgyRuntimes({ brainDir: this.brainDir });
+  }
+
+  async controlSession(session, action) {
+    if (action.type === 'hibernate') {
+      return hibernateAgySession({
+        session,
+        closeTerminal: action.closeTerminal !== false,
+        store: action.store,
+      });
+    }
+    if (action.type === 'wake') {
+      return wakeAgySession({ session, store: action.store });
+    }
+    if (action.type === 'jump_to_terminal') {
+      return focusAgyTerminal({ session });
+    }
+    if (action.type === 'interrupt') {
+      const pid = Number(session.runtime?.pid);
+      if (Number.isInteger(pid) && pid > 1 && pid !== process.pid) {
+        try {
+          process.kill(pid, 'SIGINT');
+          return { ok: true, data: { interrupted: true, pid } };
+        } catch (err) {
+          return { ok: false, error: `Failed to interrupt agy process: ${err.message}` };
+        }
+      }
+      return { ok: false, error: 'No live agy process PID found to interrupt.' };
+    }
+    return { ok: false, error: `Unsupported action "${action.type}" for adapter "agy"` };
   }
 
   detectBilling() {

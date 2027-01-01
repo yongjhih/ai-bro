@@ -102,6 +102,7 @@ export interface SessionSummary {
   runtime: {
     pid?: number;
     tty?: string | null;
+    rssKb?: number;
     iterm?: { windowId: string; tabIndex: number; itermSessionId: string; tty: string; name: string } | null;
   } | null;
   hasDraft: boolean;
@@ -231,11 +232,50 @@ export interface LinkPreviewData {
   pr?: GithubPrDetail;
 }
 
+export interface SessionAttachmentRef {
+  path: string;
+  name: string;
+  kind: 'image' | 'file';
+  source: 'attachment' | 'file_link';
+  previewUrl: string | null;
+  timestamp: string | null;
+}
+
+export interface SessionIssueRef {
+  kind: 'github' | 'jira';
+  key: string;
+  repo: string | null;
+  number: number | null;
+  url: string | null;
+}
+
+export interface SessionRepoRef {
+  provider: 'github' | 'gitlab' | 'bitbucket';
+  repo: string;
+  url: string;
+  isProjectRepo: boolean;
+}
+
+export interface SessionLinkRef {
+  url: string;
+  host: string;
+}
+
+export interface SessionResources {
+  attachments: SessionAttachmentRef[];
+  prs: MentionedPr[];
+  issues: SessionIssueRef[];
+  repos: SessionRepoRef[];
+  links: SessionLinkRef[];
+  totalCount: number;
+}
+
 export interface SessionDetail extends SessionSummary {
   billing: BillingInfo;
   liveActivity?: LiveActivity | null;
   githubRepo?: string | null;
   mentionedPrs?: MentionedPr[];
+  resources?: SessionResources;
   draft: string;
   draftQuoteId: string | null;
   pinnedMessageIds: string[];
@@ -288,6 +328,7 @@ export interface WorkspaceTree {
     snoozed: number;
     hibernated: number;
     idleTerminals?: number;
+    idleRamMb?: number;
     todosOpen: number;
   };
   progress: {

@@ -69,20 +69,21 @@ export async function inspectClaudeRuntimes({ claudeDir, platform = process.plat
     }
   } else {
     try {
-      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,tty=,args='], {
+      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,tty=,rss=,args='], {
         timeout: 2500,
         maxBuffer: 2 * 1024 * 1024,
       });
       for (const rawLine of stdout.split('\n')) {
         const line = rawLine.trim();
         if (!line) continue;
-        const match = line.match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+        const match = line.match(/^(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.*)$/);
         if (!match) continue;
         const pid = Number(match[1]);
         const ppid = Number(match[2]);
         const tty = match[3];
-        const args = match[4];
-        pidMap.set(pid, { pid, ppid, tty, args });
+        const rssKb = Number(match[4]) || 0;
+        const args = match[5];
+        pidMap.set(pid, { pid, ppid, tty, rssKb, args });
       }
     } catch {
       // fallback empty
@@ -111,7 +112,9 @@ export async function inspectClaudeRuntimes({ claudeDir, platform = process.plat
       runtimeBySessionId.set(entry.sessionId, {
         sessionId: entry.sessionId,
         pid,
+        ppid: proc.ppid || 0,
         tty: normalizedTty,
+        rssKb: proc.rssKb || 0,
         cwd: entry.cwd || null,
         runtimeKind,
         iterm: iterm || null,
