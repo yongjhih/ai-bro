@@ -406,6 +406,11 @@ export function SidebarTree({
                             <div className="flex flex-wrap items-center gap-1 pt-0.5">
                               <AttentionBadge attention={s.attention} locale={locale} compact />
                               <HibernatedTag hibernated={s.hibernated} locale={locale} />
+                              {s.adapterId !== 'claude-code' && (
+                                <span className="rounded-full border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                  {s.adapterId}
+                                </span>
+                              )}
                               {s.pendingQueueCount > 0 && (
                                 <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
                                   {t.delivery.queued} {s.pendingQueueCount}

@@ -1,0 +1,246 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+import { BaseAdapter } from '../interface.js';
+
+function safeJson(line) {
+  if (!line || line[0] !== '{') return null;
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Read-only adapter for Antigravity (`agy`) conversations stored in
+ * ~/.gemini/antigravity-cli/brain/<conversationId>/.system_generated/logs/transcript_full.jsonl
+ */
+export class AgyAdapter extends BaseAdapter {
+  constructor(config = {}) {
+    super('agy', 'Antigravity (agy)');
+    this.brainDir = path.resolve(
+      config.agyBrainDir ||
+        process.env.AI_BRO_AGY_HOME ||
+        path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
+    );
+  }
+
+  getWatchPaths() {
+    return fs.existsSync(this.brainDir) ? [this.brainDir] : [];
+  }
+
+  async listSessionFiles() {
+    const descriptors = [];
+    if (!fs.existsSync(this.brainDir)) return descriptors;
+
+    let dirs;
+    try {
+      dirs = await fs.promises.readdir(this.brainDir, { withFileTypes: true });
+    } catch {
+      return descriptors;
+    }
+
+    for (const d of dirs) {
+      if (!d.isDirectory() || d.name.startsWith('.')) continue;
+      const transcriptPath = path.join(
+        this.brainDir,
+        d.name,
+        '.system_generated',
+        'logs',
+        'transcript_full.jsonl',
+      );
+      try {
+        const stat = await fs.promises.stat(transcriptPath);
+        descriptors.push({
+          adapterId: this.id,
+          sessionId: `agy:${d.name}`,
+          conversationId: d.name,
+          filePath: transcriptPath,
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+        });
+      } catch {
+        // no transcript file yet
+      }
+    }
+
+    descriptors.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    return descriptors;
+  }
+
+  async _parseTranscript(filePath, { full = false } = {}) {
+    let firstPrompt = null;
+    let lastPreview = '';
+    let startedAt = null;
+    let lastActivityAt = null;
+    let lastRole = null;
+    let lastStatus = null;
+    let workspaceHint = null;
+    const messages = [];
+    const timeline = [];
+
+    const rl = readline.createInterface({
+      input: fs.createReadStream(filePath, { encoding: 'utf8' }),
+      crlfDelay: Infinity,
+    });
+    let idx = 0;
+
+    for await (const line of rl) {
+      idx += 1;
+      const obj = safeJson(line);
+      if (!obj) continue;
+      const ts = obj.created_at || null;
+      if (ts) {
+        if (!startedAt) startedAt = ts;
+        lastActivityAt = ts;
+      }
+      lastStatus = obj.status || lastStatus;
+
+      if (obj.source === 'USER_EXPLICIT' || obj.type === 'USER_INPUT') {
+        const text = String(obj.content || '')
+          .replace(/<\/?USER_REQUEST>/gi, '')
+          .trim();
+        if (!text) continue;
+        if (!firstPrompt) firstPrompt = text;
+        lastPreview = text.slice(0, 140);
+        lastRole = 'user';
+        if (full) {
+          messages.push({
+            id: `agy-u-${obj.step_index ?? idx}`,
+            parentId: null,
+            role: 'user',
+            side: 'right',
+            timestamp: ts,
+            text,
+            blocks: [{ type: 'text', text }],
+          });
+          timeline.push({
+            id: `agy-tl-${idx}`,
+            type: 'user_message',
+            timestamp: ts,
+            summary: text.slice(0, 100),
+          });
+        }
+      } else if (obj.source === 'MODEL' && obj.type === 'PLANNER_RESPONSE') {
+        const text = String(obj.content || '').trim();
+        const blocks = [];
+        if (text) blocks.push({ type: 'text', text });
+        if (obj.thinking) blocks.push({ type: 'thinking', text: String(obj.thinking) });
+        if (Array.isArray(obj.tool_calls)) {
+          for (const tc of obj.tool_calls) {
+            if (!workspaceHint && typeof tc.args?.Path === 'string') {
+              const m = tc.args.Path.match(/^(\/Users\/[^/]+\/works\/[^/]+)/);
+              if (m) workspaceHint = m[1];
+            }
+            blocks.push({
+              type: 'tool_use',
+              id: null,
+              name: tc.name || 'tool',
+              input: tc.args || {},
+            });
+          }
+        }
+        if (text) {
+          lastPreview = text.slice(0, 140);
+          lastRole = 'assistant';
+        }
+        if (full && (text || blocks.length > 0)) {
+          messages.push({
+            id: `agy-a-${obj.step_index ?? idx}`,
+            parentId: null,
+            role: 'assistant',
+            side: 'left',
+            timestamp: ts,
+            text,
+            blocks,
+            model: 'antigravity',
+          });
+        }
+      }
+    }
+
+    return {
+      firstPrompt,
+      lastPreview,
+      startedAt,
+      lastActivityAt,
+      lastRole,
+      lastStatus,
+      workspaceHint,
+      messages,
+      timeline,
+    };
+  }
+
+  async readSessionSummary(descriptor) {
+    const parsed = await this._parseTranscript(descriptor.filePath, { full: false });
+    const projectPath = parsed.workspaceHint || 'antigravity';
+    const projectName = parsed.workspaceHint ? path.basename(parsed.workspaceHint) : 'Antigravity';
+    return {
+      sessionId: descriptor.sessionId,
+      adapterId: this.id,
+      filePath: descriptor.filePath,
+      size: descriptor.size,
+      mtimeMs: descriptor.mtimeMs,
+      projectId: projectPath,
+      projectPath,
+      projectName,
+      gitBranch: null,
+      defaultTitle: (parsed.firstPrompt || descriptor.conversationId).replace(/\s+/g, ' ').slice(0, 80),
+      lastPreview: parsed.lastPreview,
+      startedAt: parsed.startedAt || new Date(descriptor.mtimeMs).toISOString(),
+      lastActivityAt: parsed.lastActivityAt || new Date(descriptor.mtimeMs).toISOString(),
+      model: 'antigravity',
+      permissionMode: 'default',
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 0, costUSD: 0 },
+      lastEventRole: parsed.lastRole,
+      lastStatus: parsed.lastStatus,
+      pendingTools: [],
+      pendingChoice: null,
+    };
+  }
+
+  async readSessionDetail(descriptor) {
+    const parsed = await this._parseTranscript(descriptor.filePath, { full: true });
+    return {
+      cwd: parsed.workspaceHint,
+      gitBranch: null,
+      permissionMode: 'default',
+      model: 'antigravity',
+      messages: parsed.messages,
+      timeline: parsed.timeline,
+      pendingTools: [],
+      pendingChoice: null,
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        totalTokens: 0,
+        costUSD: 0,
+        byModel: [],
+      },
+    };
+  }
+
+  classifyState(summary) {
+    const ageMs = Date.now() - (summary.mtimeMs || 0);
+    if (ageMs < 15_000 && (summary.lastStatus === 'RUNNING' || summary.lastEventRole === 'user')) {
+      return { attention: 'running', pendingPrompt: null, reason: 'Antigravity turn active' };
+    }
+    if (summary.lastEventRole === 'assistant' && /[?？]\s*$/.test(summary.lastPreview || '')) {
+      return {
+        attention: 'needs_input',
+        pendingPrompt: { kind: 'reply', question: summary.lastPreview },
+        reason: 'Antigravity ended with a question',
+      };
+    }
+    return { attention: 'idle', pendingPrompt: null, reason: 'Antigravity conversation ready' };
+  }
+
+  detectBilling() {
+    return { mode: 'subscription', provider: 'google-antigravity', detail: 'Google Antigravity', includedInPlan: true };
+  }
+}

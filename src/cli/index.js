@@ -4,8 +4,7 @@ import path from 'node:path';
 import { resolveConfig } from '../config.js';
 import { createApp } from '../server/http.js';
 import { StateStore } from '../state/store.js';
-import { AdapterRegistry } from '../adapters/registry.js';
-import { ClaudeCodeAdapter } from '../adapters/claude-code/index.js';
+import { createDefaultRegistry } from '../adapters/default-registry.js';
 import { SessionIndex } from '../services/session-index.js';
 import { searchWorkspace } from '../services/search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
@@ -54,10 +53,9 @@ function formatTable(rows) {
   return rows.join('\n');
 }
 
-async function createOfflineServices(config) {
+async function createOfflineServices(config, overrides = {}) {
   const store = new StateStore(config);
-  const registry = new AdapterRegistry();
-  registry.register(new ClaudeCodeAdapter(config));
+  const registry = createDefaultRegistry(config, overrides);
   const index = new SessionIndex({ registry, store, pollIntervalMs: 0 });
   await index.scan({ progressive: false });
   return { store, registry, index };
@@ -71,6 +69,11 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     dataDir: flags['data-dir'],
     claudeDir: flags['claude-dir'],
   });
+  const adapterOverrides = flags.adapters
+    ? { adapters: String(flags.adapters).split(',') }
+    : flags['claude-dir']
+      ? { adapters: ['claude-code'] }
+      : {};
 
   if (flags.version || command === 'version') {
     io.stdout.write(`ai-bro ${config.version}\n`);
@@ -155,7 +158,7 @@ Usage:
     }
 
     // Foreground server
-    const app = await createApp(config);
+    const app = await createApp({ ...config, ...adapterOverrides });
     const addr = await app.listen();
     writePid(config, process.pid);
     io.stdout.write(`ai-bro serve listening on http://${addr.host}:${addr.port} (pid ${process.pid})\n`);
@@ -171,7 +174,7 @@ Usage:
   }
 
   if (command === 'list') {
-    const { index } = await createOfflineServices(config);
+    const { index } = await createOfflineServices(config, adapterOverrides);
     const sessions = index.listSessions({
       waiting: Boolean(flags.waiting),
       unread: Boolean(flags.unread),
@@ -197,7 +200,7 @@ Usage:
       io.stderr.write('Usage: ai-bro show <sessionId>\n');
       return 1;
     }
-    const { index } = await createOfflineServices(config);
+    const { index } = await createOfflineServices(config, adapterOverrides);
     const match = index.listSessions().find((s) => s.id === target || s.id.startsWith(target));
     if (!match) {
       io.stderr.write(`Session not found: ${target}\n`);
@@ -222,7 +225,7 @@ Usage:
       io.stderr.write('Usage: ai-bro search <query> [--session <id>]\n');
       return 1;
     }
-    const { index, store } = await createOfflineServices(config);
+    const { index, store } = await createOfflineServices(config, adapterOverrides);
     const res = await searchWorkspace({ index, store, query, sessionId: flags.session || null });
     if (flags.json) {
       io.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
@@ -235,7 +238,7 @@ Usage:
   }
 
   if (command === 'timeline') {
-    const { index } = await createOfflineServices(config);
+    const { index } = await createOfflineServices(config, adapterOverrides);
     const data = await getTimeline({ index, sessionId: flags.session || null });
     if (!data) {
       io.stderr.write('Session not found\n');
@@ -252,7 +255,7 @@ Usage:
   }
 
   if (command === 'usage') {
-    const { index, registry } = await createOfflineServices(config);
+    const { index, registry } = await createOfflineServices(config, adapterOverrides);
     const data = await getUsageAnalytics({ index, registry, sessionId: flags.session || null });
     if (!data) {
       io.stderr.write('Session not found\n');

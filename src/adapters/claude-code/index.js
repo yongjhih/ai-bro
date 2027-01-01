@@ -4,6 +4,17 @@ import { BaseAdapter } from '../interface.js';
 import { detectClaudeBilling } from './billing.js';
 import { scanClaudeSessionSummary, parseClaudeSessionFull } from './parser.js';
 import { inspectClaudeRuntimes } from './runtime.js';
+import {
+  classifyTerminalScreen,
+  deliverToItermSession,
+  deliverViaClaudeResume,
+  focusItermSession,
+  hibernateClaudeSession,
+  readItermScreen,
+  sendItermControlChar,
+  wakeClaudeSession,
+  writeItermText,
+} from './delivery.js';
 
 const ACTIVE_WINDOW_MS = 15_000;
 
@@ -174,5 +185,106 @@ export class ClaudeCodeAdapter extends BaseAdapter {
       pendingPrompt: null,
       reason: 'Waiting at prompt',
     };
+  }
+
+  async deliverMessage(session, queueItem) {
+    if (session.runtimeKind === 'iterm' && session.runtime?.iterm?.itermSessionId) {
+      return deliverToItermSession({
+        itermSessionId: session.runtime.iterm.itermSessionId,
+        item: queueItem,
+      });
+    }
+
+    // Background or ended session: resume cleanly via official `claude --resume`
+    if (queueItem.kind === 'approve' || queueItem.kind === 'deny') {
+      return {
+        ok: false,
+        error: 'Permission approval requires an active interactive terminal session.',
+      };
+    }
+
+    return deliverViaClaudeResume({
+      sessionId: session.id,
+      cwd: session.projectPath,
+      text: queueItem.text,
+      model: session.model,
+      permissionMode: session.permissionMode,
+    });
+  }
+
+  async controlSession(session, action) {
+    const itermId = session.runtime?.iterm?.itermSessionId || session.hibernated?.itermSessionId;
+
+    if (action.type === 'focus_iterm') {
+      if (!itermId) return { ok: false, error: 'Session is not attached to an iTerm2 tab.' };
+      const ok = await focusItermSession(itermId);
+      return ok ? { ok: true } : { ok: false, error: 'iTerm2 tab could not be found.' };
+    }
+
+    if (action.type === 'interrupt') {
+      if (session.runtimeKind === 'iterm' && itermId) {
+        const screen = await readItermScreen(itermId);
+        const cls = classifyTerminalScreen(screen || '');
+        if (cls.state !== 'busy') {
+          return {
+            ok: false,
+            error: `Stopped before interrupting: terminal is "${cls.state}" (${cls.reason})`,
+          };
+        }
+        const ok = await sendItermControlChar(itermId, 3); // Ctrl+C
+        return ok ? { ok: true } : { ok: false, error: 'Failed to send Ctrl+C to iTerm2 session.' };
+      }
+      if (session.runtime?.pid) {
+        try {
+          process.kill(session.runtime.pid, 'SIGINT');
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err.message };
+        }
+      }
+      return { ok: false, error: 'No running process to interrupt.' };
+    }
+
+    if (action.type === 'switch_model' && action.model) {
+      if (session.runtimeKind === 'iterm' && itermId) {
+        const screen = await readItermScreen(itermId);
+        const cls = classifyTerminalScreen(screen || '');
+        if (cls.state !== 'prompt_ready') {
+          return {
+            ok: false,
+            error: `Cannot switch model while terminal is "${cls.state}" (${cls.reason})`,
+          };
+        }
+        const ok = await writeItermText(itermId, `/model ${action.model}`, { newline: true });
+        return ok ? { ok: true, data: { model: action.model } } : { ok: false, error: 'Failed to send /model command.' };
+      }
+      return { ok: true, data: { model: action.model, appliesOnNextResume: true } };
+    }
+
+    if (action.type === 'switch_mode' && action.mode) {
+      if (session.runtimeKind === 'iterm' && itermId) {
+        const screen = await readItermScreen(itermId);
+        const cls = classifyTerminalScreen(screen || '');
+        if (cls.state !== 'prompt_ready') {
+          return {
+            ok: false,
+            error: `Cannot switch permission mode while terminal is "${cls.state}" (${cls.reason})`,
+          };
+        }
+        const ok = await writeItermText(itermId, `/mode ${action.mode}`, { newline: true });
+        return ok ? { ok: true, data: { mode: action.mode } } : { ok: false, error: 'Failed to send /mode command.' };
+      }
+      return { ok: true, data: { mode: action.mode, appliesOnNextResume: true } };
+    }
+
+    if (action.type === 'hibernate') {
+      return hibernateClaudeSession({ session, store: action.store });
+    }
+
+    if (action.type === 'wake') {
+      return wakeClaudeSession({ session, store: action.store });
+    }
+
+    return { ok: false, error: `Unsupported control action: ${action.type}` };
   }
 }
