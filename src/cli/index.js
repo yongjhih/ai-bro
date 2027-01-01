@@ -1,0 +1,362 @@
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { resolveConfig } from '../config.js';
+import { createApp } from '../server/http.js';
+import { StateStore } from '../state/store.js';
+import { AdapterRegistry } from '../adapters/registry.js';
+import { ClaudeCodeAdapter } from '../adapters/claude-code/index.js';
+import { SessionIndex } from '../services/session-index.js';
+import { searchWorkspace } from '../services/search.js';
+import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
+import {
+  clearPid,
+  fetchServerHealth,
+  isProcessAlive,
+  readPid,
+  startDetachedDaemon,
+  stopDaemon,
+  writePid,
+} from './daemon.js';
+
+const BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/ai-bro.js');
+
+function parseArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token.startsWith('--')) {
+      const [key, inlineVal] = token.slice(2).split('=');
+      if (inlineVal !== undefined) {
+        flags[key] = inlineVal;
+      } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
+        const next = argv[i + 1];
+        // Boolean flags that don't take values
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version'].includes(key)) {
+          flags[key] = true;
+        } else {
+          flags[key] = next;
+          i += 1;
+        }
+      } else {
+        flags[key] = true;
+      }
+    } else {
+      positionals.push(token);
+    }
+  }
+  return { command: positionals[0] || 'help', args: positionals.slice(1), flags };
+}
+
+function formatTable(rows) {
+  if (rows.length === 0) return '(none)';
+  return rows.join('\n');
+}
+
+async function createOfflineServices(config) {
+  const store = new StateStore(config);
+  const registry = new AdapterRegistry();
+  registry.register(new ClaudeCodeAdapter(config));
+  const index = new SessionIndex({ registry, store, pollIntervalMs: 0 });
+  await index.scan({ progressive: false });
+  return { store, registry, index };
+}
+
+export async function runCli(argv = process.argv.slice(2), io = { stdout: process.stdout, stderr: process.stderr }) {
+  const { command, args, flags } = parseArgs(argv);
+  const config = resolveConfig({
+    host: flags.host,
+    port: flags.port ? Number(flags.port) : undefined,
+    dataDir: flags['data-dir'],
+    claudeDir: flags['claude-dir'],
+  });
+
+  if (flags.version || command === 'version') {
+    io.stdout.write(`ai-bro ${config.version}\n`);
+    return 0;
+  }
+
+  if (flags.help || command === 'help') {
+    io.stdout.write(`ai-bro ${config.version} — Messenger for concurrent AI coding sessions
+
+Usage:
+  ai-bro serve [--daemon | --foreground | --restart | --stop | --status] [--port 3847] [--force]
+  ai-bro list [--waiting] [--unread] [--json]
+  ai-bro show <sessionId> [--tail 20] [--json]
+  ai-bro search <query> [--session <id>] [--json]
+  ai-bro timeline [--session <id>] [--json]
+  ai-bro usage [--session <id>] [--json]
+  ai-bro rename <sessionId> <newTitle>
+  ai-bro mark <sessionId> [--read | --unread] [--attention <state>]
+  ai-bro todo <list|add|done|rm> [...]
+  ai-bro open [sessionId]
+`);
+    return 0;
+  }
+
+  if (command === 'serve') {
+    if (flags.status) {
+      const pid = readPid(config);
+      const health = await fetchServerHealth(config);
+      const status = {
+        running: Boolean(health?.ok),
+        pid: health?.pid || (isProcessAlive(pid) ? pid : null),
+        url: `http://${config.host}:${config.port}`,
+        health,
+      };
+      if (flags.json) {
+        io.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
+      } else if (status.running) {
+        io.stdout.write(`ai-bro serve is running (pid ${status.pid}) at ${status.url}\n`);
+      } else {
+        io.stdout.write('ai-bro serve is not running\n');
+      }
+      return status.running ? 0 : 1;
+    }
+
+    if (flags.stop) {
+      const res = await stopDaemon(config);
+      io.stdout.write(res.stopped ? `Stopped ai-bro serve (pid ${res.pid})\n` : 'ai-bro serve is not running\n');
+      return 0;
+    }
+
+    if (flags.restart) {
+      const health = await fetchServerHealth(config);
+      if (health && health.runningSessions > 0 && !flags.force) {
+        io.stderr.write(
+          `Refusing to restart: ${health.runningSessions} session(s) currently running. Pass --force after confirming with the user.\n`,
+        );
+        return 2;
+      }
+      await stopDaemon(config);
+      const res = await startDetachedDaemon(config, BIN_PATH);
+      if (!res.started) {
+        io.stderr.write(`${res.error} (${res.logFile})\n`);
+        return 1;
+      }
+      io.stdout.write(`Restarted ai-bro serve (pid ${res.pid}) at ${res.url}\n`);
+      return 0;
+    }
+
+    if (flags.daemon) {
+      const existing = await fetchServerHealth(config);
+      if (existing?.ok) {
+        io.stdout.write(`ai-bro serve already running (pid ${existing.pid}) at http://${config.host}:${config.port}\n`);
+        return 0;
+      }
+      const res = await startDetachedDaemon(config, BIN_PATH);
+      if (!res.started) {
+        io.stderr.write(`${res.error} (${res.logFile})\n`);
+        return 1;
+      }
+      io.stdout.write(`Started ai-bro serve (pid ${res.pid}) at ${res.url}\n`);
+      return 0;
+    }
+
+    // Foreground server
+    const app = await createApp(config);
+    const addr = await app.listen();
+    writePid(config, process.pid);
+    io.stdout.write(`ai-bro serve listening on http://${addr.host}:${addr.port} (pid ${process.pid})\n`);
+
+    const shutdown = async () => {
+      clearPid(config, process.pid);
+      await app.close();
+      process.exit(0);
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+    return 0;
+  }
+
+  if (command === 'list') {
+    const { index } = await createOfflineServices(config);
+    const sessions = index.listSessions({
+      waiting: Boolean(flags.waiting),
+      unread: Boolean(flags.unread),
+    });
+    if (flags.json) {
+      io.stdout.write(`${JSON.stringify(sessions, null, 2)}\n`);
+    } else {
+      io.stdout.write(
+        `${formatTable(
+          sessions.map(
+            (s) =>
+              `${s.unread ? '●' : ' '} [${s.attention.padEnd(14)}] ${s.hibernated ? '[Zzz] ' : ''}${s.id.slice(0, 8)}  ${s.projectName}  ${s.title}`,
+          ),
+        )}\n`,
+      );
+    }
+    return 0;
+  }
+
+  if (command === 'show') {
+    const target = args[0];
+    if (!target) {
+      io.stderr.write('Usage: ai-bro show <sessionId>\n');
+      return 1;
+    }
+    const { index } = await createOfflineServices(config);
+    const match = index.listSessions().find((s) => s.id === target || s.id.startsWith(target));
+    if (!match) {
+      io.stderr.write(`Session not found: ${target}\n`);
+      return 1;
+    }
+    const detail = await index.getSessionDetail(match.id);
+    if (flags.json) {
+      io.stdout.write(`${JSON.stringify(detail, null, 2)}\n`);
+    } else {
+      const tail = Number(flags.tail || 15);
+      io.stdout.write(`${detail.title} (${detail.projectName} · ${detail.attention})\n`);
+      for (const m of detail.messages.slice(-tail)) {
+        io.stdout.write(`  [${m.role}] ${(m.text || '').replace(/\s+/g, ' ').slice(0, 140)}\n`);
+      }
+    }
+    return 0;
+  }
+
+  if (command === 'search') {
+    const query = args.join(' ').trim();
+    if (!query) {
+      io.stderr.write('Usage: ai-bro search <query> [--session <id>]\n');
+      return 1;
+    }
+    const { index, store } = await createOfflineServices(config);
+    const res = await searchWorkspace({ index, store, query, sessionId: flags.session || null });
+    if (flags.json) {
+      io.stdout.write(`${JSON.stringify(res, null, 2)}\n`);
+    } else {
+      io.stdout.write(
+        `${formatTable(res.results.map((r) => `[${r.kind}] ${r.title || ''}: ${r.snippet}`))}\n`,
+      );
+    }
+    return 0;
+  }
+
+  if (command === 'timeline') {
+    const { index } = await createOfflineServices(config);
+    const data = await getTimeline({ index, sessionId: flags.session || null });
+    if (!data) {
+      io.stderr.write('Session not found\n');
+      return 1;
+    }
+    if (flags.json) {
+      io.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    } else {
+      io.stdout.write(
+        `${formatTable(data.events.slice(0, 30).map((e) => `${e.timestamp || ''} [${e.type}] ${e.summary}`))}\n`,
+      );
+    }
+    return 0;
+  }
+
+  if (command === 'usage') {
+    const { index, registry } = await createOfflineServices(config);
+    const data = await getUsageAnalytics({ index, registry, sessionId: flags.session || null });
+    if (!data) {
+      io.stderr.write('Session not found\n');
+      return 1;
+    }
+    if (flags.json) {
+      io.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+    } else {
+      io.stdout.write(
+        `Billing: ${data.billing.mode} (${data.billing.detail || data.billing.provider})\n` +
+          `Tokens:  ${data.totals.totalTokens.toLocaleString()} (in ${data.totals.inputTokens.toLocaleString()} / out ${data.totals.outputTokens.toLocaleString()})\n` +
+          `Cost:    $${data.totals.costUSD.toFixed(4)}\n`,
+      );
+    }
+    return 0;
+  }
+
+  if (command === 'rename') {
+    const [sessionId, ...titleParts] = args;
+    const title = titleParts.join(' ').trim();
+    if (!sessionId || !title) {
+      io.stderr.write('Usage: ai-bro rename <sessionId> <newTitle>\n');
+      return 1;
+    }
+    const store = new StateStore(config);
+    const meta = store.updateSessionMeta(sessionId, { title });
+    io.stdout.write(`Renamed ${sessionId} -> "${meta.title}"\n`);
+    return 0;
+  }
+
+  if (command === 'mark') {
+    const sessionId = args[0];
+    if (!sessionId) {
+      io.stderr.write('Usage: ai-bro mark <sessionId> [--read | --unread] [--attention <state>]\n');
+      return 1;
+    }
+    const store = new StateStore(config);
+    const patch = {};
+    if (flags.read) patch.unread = false;
+    if (flags.unread) patch.unread = true;
+    if (flags.attention) patch.attentionOverride = flags.attention;
+    const meta = store.updateSessionMeta(sessionId, patch);
+    io.stdout.write(`${JSON.stringify({ sessionId, meta })}\n`);
+    return 0;
+  }
+
+  if (command === 'todo') {
+    const sub = args[0] || 'list';
+    const store = new StateStore(config);
+    if (sub === 'list') {
+      const todos = store.listTodos();
+      if (flags.json) io.stdout.write(`${JSON.stringify(todos, null, 2)}\n`);
+      else io.stdout.write(`${formatTable(todos.map((t) => `[${t.done ? 'x' : ' '}] ${t.id.slice(0, 8)} ${t.title}`))}\n`);
+      return 0;
+    }
+    if (sub === 'add') {
+      const title = args.slice(1).join(' ').trim();
+      if (!title) {
+        io.stderr.write('Usage: ai-bro todo add <title> [--project <id>] [--session <id>]\n');
+        return 1;
+      }
+      const todo = store.addTodo({
+        title,
+        projectId: flags.project || null,
+        sessionId: flags.session || null,
+      });
+      io.stdout.write(`Added todo ${todo.id.slice(0, 8)}: ${todo.title}\n`);
+      return 0;
+    }
+    if (sub === 'done') {
+      const id = args[1];
+      const target = store.listTodos().find((t) => t.id === id || t.id.startsWith(id));
+      if (!target) {
+        io.stderr.write(`Todo not found: ${id}\n`);
+        return 1;
+      }
+      store.updateTodo(target.id, { done: true });
+      io.stdout.write(`Marked todo done: ${target.title}\n`);
+      return 0;
+    }
+    if (sub === 'rm') {
+      const id = args[1];
+      const target = store.listTodos().find((t) => t.id === id || t.id.startsWith(id));
+      if (!target) {
+        io.stderr.write(`Todo not found: ${id}\n`);
+        return 1;
+      }
+      store.deleteTodo(target.id);
+      io.stdout.write(`Removed todo: ${target.title}\n`);
+      return 0;
+    }
+  }
+
+  if (command === 'open') {
+    const sessionId = args[0];
+    const url = sessionId
+      ? `http://${config.host}:${config.port}/s/${encodeURIComponent(sessionId)}`
+      : `http://${config.host}:${config.port}/`;
+    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
+    execFile(opener, [url], () => {});
+    io.stdout.write(`Opening ${url}\n`);
+    return 0;
+  }
+
+  io.stderr.write(`Unknown command: ${command}. Run "ai-bro --help" for usage.\n`);
+  return 1;
+}

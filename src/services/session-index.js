@@ -1,0 +1,401 @@
+import fs from 'node:fs';
+import { EventEmitter } from 'node:events';
+
+const INITIAL_BATCH_SIZE = 30;
+const BACKFILL_CHUNK_SIZE = 20;
+
+export class SessionIndex extends EventEmitter {
+  constructor({ registry, store, pollIntervalMs = 4000 }) {
+    super();
+    this.registry = registry;
+    this.store = store;
+    this.pollIntervalMs = pollIntervalMs;
+
+    this.descriptors = new Map(); // sessionId -> descriptor
+    this.summaries = new Map(); // sessionId -> { mtimeMs, size, data }
+    this.details = new Map(); // sessionId -> { mtimeMs, size, data }
+    this.runtimes = new Map(); // sessionId -> runtime
+
+    this.progress = {
+      total: 0,
+      indexed: 0,
+      complete: false,
+      lastScanAt: null,
+    };
+
+    this._backfillTimer = null;
+    this._pollTimer = null;
+    this._watchers = [];
+    this._scanning = false;
+    this._closed = false;
+  }
+
+  async start() {
+    this._closed = false;
+    await this.scan({ progressive: true });
+    this._setupWatchers();
+    if (this.pollIntervalMs > 0) {
+      this._pollTimer = setInterval(() => {
+        if (!this._closed) {
+          this.scan({ progressive: false }).catch(() => {});
+        }
+      }, this.pollIntervalMs);
+      this._pollTimer.unref?.();
+    }
+  }
+
+  stop() {
+    this._closed = true;
+    if (this._backfillTimer) {
+      clearImmediate(this._backfillTimer);
+      this._backfillTimer = null;
+    }
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer);
+      this._pollTimer = null;
+    }
+    for (const w of this._watchers) {
+      try {
+        w.close();
+      } catch {
+        // ignore
+      }
+    }
+    this._watchers = [];
+  }
+
+  _setupWatchers() {
+    let debounce = null;
+    const trigger = () => {
+      if (this._closed) return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => {
+        this.scan({ progressive: false }).catch(() => {});
+      }, 350);
+      debounce.unref?.();
+    };
+
+    for (const adapter of this.registry.list()) {
+      for (const watchPath of adapter.getWatchPaths()) {
+        try {
+          const watcher = fs.watch(watchPath, { recursive: true }, trigger);
+          watcher.on('error', () => {});
+          this._watchers.push(watcher);
+        } catch {
+          // recursive watch unsupported on some platforms; polling handles updates
+        }
+      }
+    }
+  }
+
+  /**
+   * Scans all adapters newest-first.
+   * When progressive=true, indexes the newest INITIAL_BATCH_SIZE sessions immediately
+   * so the UI renders fast even with hundreds of sessions, then backfills the rest asynchronously.
+   */
+  async scan({ progressive = false } = {}) {
+    if (this._scanning) return;
+    this._scanning = true;
+    try {
+      const allDescriptors = [];
+      const nextRuntimes = new Map();
+
+      for (const adapter of this.registry.list()) {
+        const [files, runtimes] = await Promise.all([
+          adapter.listSessionFiles(),
+          adapter.inspectRuntimes(),
+        ]);
+        for (const f of files) allDescriptors.push(f);
+        for (const [sid, rt] of runtimes.entries()) nextRuntimes.set(sid, rt);
+      }
+
+      allDescriptors.sort((a, b) => b.mtimeMs - a.mtimeMs);
+      this.runtimes = nextRuntimes;
+
+      const seenIds = new Set();
+      const staleDescriptors = [];
+
+      for (const desc of allDescriptors) {
+        seenIds.add(desc.sessionId);
+        this.descriptors.set(desc.sessionId, desc);
+        const cached = this.summaries.get(desc.sessionId);
+        if (!cached || cached.mtimeMs !== desc.mtimeMs || cached.size !== desc.size) {
+          staleDescriptors.push(desc);
+        }
+      }
+
+      // Remove deleted descriptors from cache
+      for (const existingId of this.descriptors.keys()) {
+        if (!seenIds.has(existingId)) {
+          this.descriptors.delete(existingId);
+          this.summaries.delete(existingId);
+          this.details.delete(existingId);
+        }
+      }
+
+      this.progress.total = allDescriptors.length;
+
+      const immediateBatch = progressive
+        ? staleDescriptors.slice(0, INITIAL_BATCH_SIZE)
+        : staleDescriptors;
+      const deferredBatch = progressive ? staleDescriptors.slice(INITIAL_BATCH_SIZE) : [];
+
+      for (const desc of immediateBatch) {
+        await this._indexOne(desc);
+      }
+
+      this.progress.indexed = this.summaries.size;
+      this.progress.complete = deferredBatch.length === 0;
+      this.progress.lastScanAt = new Date().toISOString();
+
+      this.emit('index.updated', { progress: { ...this.progress } });
+
+      if (deferredBatch.length > 0 && !this._closed) {
+        this._scheduleBackfill(deferredBatch);
+      }
+    } finally {
+      this._scanning = false;
+    }
+  }
+
+  _scheduleBackfill(queue) {
+    let offset = 0;
+    const step = async () => {
+      if (this._closed) return;
+      const chunk = queue.slice(offset, offset + BACKFILL_CHUNK_SIZE);
+      offset += BACKFILL_CHUNK_SIZE;
+      for (const desc of chunk) {
+        if (this._closed) return;
+        await this._indexOne(desc);
+      }
+      this.progress.indexed = this.summaries.size;
+      this.progress.complete = offset >= queue.length;
+      this.progress.lastScanAt = new Date().toISOString();
+      this.emit('index.progress', { progress: { ...this.progress } });
+
+      if (offset < queue.length && !this._closed) {
+        this._backfillTimer = setImmediate(step);
+      } else {
+        this._backfillTimer = null;
+        this.emit('index.updated', { progress: { ...this.progress } });
+      }
+    };
+    this._backfillTimer = setImmediate(step);
+  }
+
+  async _indexOne(desc) {
+    const adapter = this.registry.get(desc.adapterId);
+    if (!adapter) return;
+    try {
+      const summary = await adapter.readSessionSummary(desc);
+      if (summary) {
+        this.summaries.set(desc.sessionId, {
+          mtimeMs: desc.mtimeMs,
+          size: desc.size,
+          data: summary,
+        });
+        // Invalidate cached full detail if file changed
+        const cachedDetail = this.details.get(desc.sessionId);
+        if (cachedDetail && (cachedDetail.mtimeMs !== desc.mtimeMs || cachedDetail.size !== desc.size)) {
+          this.details.delete(desc.sessionId);
+        }
+      }
+    } catch {
+      // skip unreadable file
+    }
+  }
+
+  _composeSession(summary) {
+    const adapter = this.registry.get(summary.adapterId);
+    const runtime = this.runtimes.get(summary.sessionId) || null;
+    const meta = this.store.getSessionMeta(summary.sessionId);
+    const classified = adapter
+      ? adapter.classifyState(summary, runtime)
+      : { attention: 'idle', pendingPrompt: null, reason: '' };
+
+    const attention = meta.attentionOverride || classified.attention;
+    const attentionAuto = classified.attention;
+
+    // Independent unread flag: explicit manual override wins; otherwise compare lastActivityAt vs lastReadAt
+    let unread = false;
+    if (meta.unreadOverride !== null) {
+      unread = meta.unreadOverride;
+    } else if (!meta.lastReadAt) {
+      // Treat sessions waiting for user action or active recently as unread initially
+      unread = attention === 'needs_input' || attention === 'needs_approval' || attention === 'error';
+    } else {
+      unread = new Date(summary.lastActivityAt).getTime() > new Date(meta.lastReadAt).getTime();
+    }
+
+    const now = Date.now();
+    const snoozed = Boolean(meta.snoozedUntil && new Date(meta.snoozedUntil).getTime() > now);
+    const queue = this.store.listQueue(summary.sessionId);
+    const pendingQueueCount = queue.filter((q) => q.delivery === 'queued' || q.delivery === 'sending').length;
+
+    return {
+      id: summary.sessionId,
+      adapterId: summary.adapterId,
+      projectId: summary.projectId,
+      projectPath: summary.projectPath,
+      projectName: summary.projectName,
+      gitBranch: summary.gitBranch,
+      // Single canonical title field — rename updates meta.title directly
+      title: meta.title || summary.defaultTitle,
+      defaultTitle: summary.defaultTitle,
+      isRenamed: Boolean(meta.title),
+      lastPreview: summary.lastPreview,
+      startedAt: summary.startedAt,
+      lastActivityAt: summary.lastActivityAt,
+      model: summary.model,
+      permissionMode: summary.permissionMode,
+      usage: summary.usage,
+      // Orthogonal marks: attention, unread, and hibernated never overwrite each other
+      attention,
+      attentionAuto,
+      attentionOverridden: Boolean(meta.attentionOverride),
+      attentionReason: classified.reason,
+      pendingPrompt: classified.pendingPrompt,
+      unread,
+      hibernated: meta.hibernated,
+      pinned: meta.pinned,
+      snoozed,
+      snoozedUntil: meta.snoozedUntil,
+      runtimeKind: runtime ? runtime.runtimeKind : 'ended',
+      runtime,
+      hasDraft: Boolean(meta.draft && meta.draft.trim()),
+      pendingQueueCount,
+      fileSize: summary.size,
+      mtimeMs: summary.mtimeMs,
+    };
+  }
+
+  listSessions(filters = {}) {
+    const items = [];
+    for (const cached of this.summaries.values()) {
+      const s = this._composeSession(cached.data);
+      if (filters.projectId && s.projectId !== filters.projectId) continue;
+      if (filters.attention && s.attention !== filters.attention) continue;
+      if (filters.unread === true && !s.unread) continue;
+      if (filters.waiting === true && s.attention !== 'needs_input' && s.attention !== 'needs_approval') {
+        continue;
+      }
+      if (filters.pinned === true && !s.pinned) continue;
+      items.push(s);
+    }
+
+    items.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime();
+    });
+    return items;
+  }
+
+  /**
+   * Builds the messenger left sidebar tree: projects grouping sessions + todos together.
+   */
+  getTree() {
+    const sessions = this.listSessions();
+    const todos = this.store.listTodos();
+    const projectsMap = new Map();
+
+    for (const s of sessions) {
+      let proj = projectsMap.get(s.projectId);
+      if (!proj) {
+        proj = {
+          id: s.projectId,
+          name: s.projectName,
+          path: s.projectPath,
+          sessions: [],
+          todos: [],
+          unreadCount: 0,
+          waitingCount: 0,
+          runningCount: 0,
+          lastActivityAt: s.lastActivityAt,
+        };
+        projectsMap.set(s.projectId, proj);
+      }
+      proj.sessions.push(s);
+      if (s.unread) proj.unreadCount += 1;
+      if (s.attention === 'needs_input' || s.attention === 'needs_approval') proj.waitingCount += 1;
+      if (s.attention === 'running') proj.runningCount += 1;
+      if (new Date(s.lastActivityAt) > new Date(proj.lastActivityAt)) {
+        proj.lastActivityAt = s.lastActivityAt;
+      }
+    }
+
+    const unassignedTodos = [];
+    for (const t of todos) {
+      if (t.projectId && projectsMap.has(t.projectId)) {
+        projectsMap.get(t.projectId).todos.push(t);
+      } else {
+        unassignedTodos.push(t);
+      }
+    }
+
+    const projects = [...projectsMap.values()].sort(
+      (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime(),
+    );
+
+    return {
+      projects,
+      unassignedTodos,
+      counts: {
+        total: sessions.length,
+        waiting: sessions.filter((s) => s.attention === 'needs_input' || s.attention === 'needs_approval').length,
+        unread: sessions.filter((s) => s.unread).length,
+        running: sessions.filter((s) => s.attention === 'running').length,
+        pinned: sessions.filter((s) => s.pinned).length,
+        snoozed: sessions.filter((s) => s.snoozed).length,
+        hibernated: sessions.filter((s) => Boolean(s.hibernated)).length,
+        todosOpen: todos.filter((t) => !t.done).length,
+      },
+      progress: { ...this.progress },
+    };
+  }
+
+  async getSessionDetail(sessionId) {
+    let desc = this.descriptors.get(sessionId);
+    if (!desc) {
+      await this.scan({ progressive: false });
+      desc = this.descriptors.get(sessionId);
+    }
+    if (!desc) return null;
+
+    // Ensure summary exists
+    if (!this.summaries.has(sessionId)) {
+      await this._indexOne(desc);
+    }
+    const summaryEntry = this.summaries.get(sessionId);
+    if (!summaryEntry) return null;
+
+    const adapter = this.registry.get(desc.adapterId);
+    let detailEntry = this.details.get(sessionId);
+    if (!detailEntry || detailEntry.mtimeMs !== desc.mtimeMs || detailEntry.size !== desc.size) {
+      const parsed = await adapter.readSessionDetail(desc);
+      detailEntry = { mtimeMs: desc.mtimeMs, size: desc.size, data: parsed };
+      this.details.set(sessionId, detailEntry);
+    }
+
+    const session = this._composeSession(summaryEntry.data);
+    const meta = this.store.getSessionMeta(sessionId);
+    const queue = this.store.listQueue(sessionId);
+    const billing = adapter.detectBilling(summaryEntry.data);
+
+    return {
+      ...session,
+      billing,
+      draft: meta.draft,
+      draftQuoteId: meta.draftQuoteId,
+      pinnedMessageIds: meta.pinnedMessageIds,
+      queue,
+      messages: detailEntry.data.messages,
+      timeline: detailEntry.data.timeline,
+      usage: detailEntry.data.usage,
+      pendingPrompt: detailEntry.data.pendingChoice || session.pendingPrompt,
+    };
+  }
+
+  getRunningSessions() {
+    return this.listSessions().filter((s) => s.attention === 'running');
+  }
+}

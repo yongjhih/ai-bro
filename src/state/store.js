@@ -1,0 +1,290 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import {
+  CANONICAL_ATTENTION_STATES,
+  CANONICAL_DELIVERY_STATES,
+  ensureDataDirs,
+} from '../config.js';
+
+function createDefaultState() {
+  return {
+    version: 1,
+    sessions: {},
+    queue: [],
+    todos: [],
+    settings: {
+      locale: 'zh-TW',
+      theme: 'system',
+    },
+  };
+}
+
+function normalizeSessionMeta(meta = {}) {
+  return {
+    title: typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : null,
+    unreadOverride: typeof meta.unreadOverride === 'boolean' ? meta.unreadOverride : null,
+    lastReadAt: typeof meta.lastReadAt === 'string' ? meta.lastReadAt : null,
+    attentionOverride:
+      meta.attentionOverride && CANONICAL_ATTENTION_STATES.includes(meta.attentionOverride)
+        ? meta.attentionOverride
+        : null,
+    pinned: Boolean(meta.pinned),
+    snoozedUntil: typeof meta.snoozedUntil === 'string' ? meta.snoozedUntil : null,
+    hibernated: meta.hibernated && typeof meta.hibernated === 'object' ? meta.hibernated : null,
+    draft: typeof meta.draft === 'string' ? meta.draft : '',
+    draftQuoteId: typeof meta.draftQuoteId === 'string' ? meta.draftQuoteId : null,
+    pinnedMessageIds: Array.isArray(meta.pinnedMessageIds) ? [...new Set(meta.pinnedMessageIds)] : [],
+  };
+}
+
+export class StateStore extends EventEmitter {
+  constructor(config) {
+    super();
+    this.config = config;
+    this.state = createDefaultState();
+    ensureDataDirs(config);
+    this.load();
+  }
+
+  load() {
+    try {
+      if (!fs.existsSync(this.config.stateFile)) {
+        this.state = createDefaultState();
+        return;
+      }
+      const raw = fs.readFileSync(this.config.stateFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      this.state = {
+        ...createDefaultState(),
+        ...parsed,
+        sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+        queue: Array.isArray(parsed.queue) ? parsed.queue : [],
+        todos: Array.isArray(parsed.todos) ? parsed.todos : [],
+        settings: {
+          ...createDefaultState().settings,
+          ...(parsed.settings || {}),
+        },
+      };
+    } catch {
+      this.state = createDefaultState();
+    }
+  }
+
+  save() {
+    ensureDataDirs(this.config);
+    const tmp = `${this.config.stateFile}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
+    fs.renameSync(tmp, this.config.stateFile);
+  }
+
+  getSessionMeta(sessionId) {
+    return normalizeSessionMeta(this.state.sessions[sessionId]);
+  }
+
+  updateSessionMeta(sessionId, patch = {}) {
+    const current = this.getSessionMeta(sessionId);
+    const next = { ...current };
+
+    if ('title' in patch) {
+      next.title = typeof patch.title === 'string' && patch.title.trim() ? patch.title.trim() : null;
+    }
+    if ('unread' in patch) {
+      if (patch.unread === null) {
+        next.unreadOverride = null;
+      } else {
+        next.unreadOverride = Boolean(patch.unread);
+        if (!patch.unread) {
+          next.lastReadAt = new Date().toISOString();
+        }
+      }
+    }
+    if ('lastReadAt' in patch) {
+      next.lastReadAt = patch.lastReadAt || null;
+      next.unreadOverride = null;
+    }
+    if ('attentionOverride' in patch) {
+      if (patch.attentionOverride === null || patch.attentionOverride === '') {
+        next.attentionOverride = null;
+      } else if (CANONICAL_ATTENTION_STATES.includes(patch.attentionOverride)) {
+        next.attentionOverride = patch.attentionOverride;
+      } else {
+        throw new Error(`Invalid attention state: ${patch.attentionOverride}`);
+      }
+    }
+    if ('pinned' in patch) {
+      next.pinned = Boolean(patch.pinned);
+    }
+    if ('snoozedUntil' in patch) {
+      next.snoozedUntil = patch.snoozedUntil || null;
+    }
+    if ('hibernated' in patch) {
+      next.hibernated = patch.hibernated || null;
+    }
+    if ('draft' in patch) {
+      next.draft = typeof patch.draft === 'string' ? patch.draft : '';
+    }
+    if ('draftQuoteId' in patch) {
+      next.draftQuoteId = typeof patch.draftQuoteId === 'string' ? patch.draftQuoteId : null;
+    }
+    if ('pinnedMessageIds' in patch && Array.isArray(patch.pinnedMessageIds)) {
+      next.pinnedMessageIds = [...new Set(patch.pinnedMessageIds.map(String))];
+    }
+    if ('togglePinMessageId' in patch && patch.togglePinMessageId) {
+      const id = String(patch.togglePinMessageId);
+      const set = new Set(next.pinnedMessageIds);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      next.pinnedMessageIds = [...set];
+    }
+
+    this.state.sessions[sessionId] = next;
+    this.save();
+    this.emit('session.meta', { sessionId, meta: next });
+    return next;
+  }
+
+  // --- Queue management (persisted across server restarts) ---
+
+  listQueue(sessionId = null) {
+    if (!sessionId) return [...this.state.queue];
+    return this.state.queue.filter((item) => item.sessionId === sessionId);
+  }
+
+  enqueueMessage({
+    sessionId,
+    text,
+    quoteId = null,
+    kind = 'reply',
+    payload = null,
+    delivery = 'queued',
+  }) {
+    if (!CANONICAL_DELIVERY_STATES.includes(delivery)) {
+      throw new Error(`Invalid delivery state: ${delivery}`);
+    }
+    const now = new Date().toISOString();
+    const item = {
+      id: crypto.randomUUID(),
+      sessionId,
+      text: String(text ?? ''),
+      quoteId: quoteId || null,
+      kind,
+      payload,
+      delivery,
+      error: null,
+      screenBefore: null,
+      screenAfter: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.state.queue.push(item);
+    this.save();
+    this.emit('queue.updated', { sessionId, item });
+    return item;
+  }
+
+  updateQueueItem(id, patch = {}) {
+    const idx = this.state.queue.findIndex((q) => q.id === id);
+    if (idx === -1) return null;
+    const prev = this.state.queue[idx];
+    const next = {
+      ...prev,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    if (patch.delivery && !CANONICAL_DELIVERY_STATES.includes(patch.delivery)) {
+      throw new Error(`Invalid delivery state: ${patch.delivery}`);
+    }
+    this.state.queue[idx] = next;
+    this.save();
+    this.emit('queue.updated', { sessionId: next.sessionId, item: next });
+    return next;
+  }
+
+  removeQueueItem(id) {
+    const idx = this.state.queue.findIndex((q) => q.id === id);
+    if (idx === -1) return false;
+    const [removed] = this.state.queue.splice(idx, 1);
+    this.save();
+    this.emit('queue.updated', { sessionId: removed.sessionId, removedId: id });
+    return true;
+  }
+
+  // --- Workspace items (todos / snoozed / pinned alongside sessions) ---
+
+  listTodos(filter = {}) {
+    return this.state.todos.filter((t) => {
+      if (filter.projectId && t.projectId !== filter.projectId) return false;
+      if (typeof filter.done === 'boolean' && t.done !== filter.done) return false;
+      return true;
+    });
+  }
+
+  addTodo({ title, projectId = null, sessionId = null, pinned = false, snoozedUntil = null, links = [] }) {
+    if (!title || !String(title).trim()) {
+      throw new Error('Todo title is required');
+    }
+    const now = new Date().toISOString();
+    const todo = {
+      id: crypto.randomUUID(),
+      title: String(title).trim(),
+      projectId: projectId || null,
+      sessionId: sessionId || null,
+      done: false,
+      pinned: Boolean(pinned),
+      snoozedUntil: snoozedUntil || null,
+      links: Array.isArray(links) ? links : [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.state.todos.unshift(todo);
+    this.save();
+    this.emit('todo.updated', { todo });
+    return todo;
+  }
+
+  updateTodo(id, patch = {}) {
+    const idx = this.state.todos.findIndex((t) => t.id === id);
+    if (idx === -1) return null;
+    const prev = this.state.todos[idx];
+    const next = {
+      ...prev,
+      ...('title' in patch ? { title: String(patch.title).trim() } : {}),
+      ...('projectId' in patch ? { projectId: patch.projectId || null } : {}),
+      ...('sessionId' in patch ? { sessionId: patch.sessionId || null } : {}),
+      ...('done' in patch ? { done: Boolean(patch.done) } : {}),
+      ...('pinned' in patch ? { pinned: Boolean(patch.pinned) } : {}),
+      ...('snoozedUntil' in patch ? { snoozedUntil: patch.snoozedUntil || null } : {}),
+      ...('links' in patch && Array.isArray(patch.links) ? { links: patch.links } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    this.state.todos[idx] = next;
+    this.save();
+    this.emit('todo.updated', { todo: next });
+    return next;
+  }
+
+  deleteTodo(id) {
+    const idx = this.state.todos.findIndex((t) => t.id === id);
+    if (idx === -1) return false;
+    this.state.todos.splice(idx, 1);
+    this.save();
+    this.emit('todo.updated', { removedId: id });
+    return true;
+  }
+
+  getSettings() {
+    return { ...this.state.settings };
+  }
+
+  updateSettings(patch = {}) {
+    this.state.settings = {
+      ...this.state.settings,
+      ...patch,
+    };
+    this.save();
+    this.emit('settings.updated', { settings: this.state.settings });
+    return this.getSettings();
+  }
+}
