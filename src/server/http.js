@@ -12,7 +12,16 @@ import { DeliveryQueueService } from '../services/delivery-queue.js';
 import { searchWorkspace } from '../services/search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
 import { detectCapabilities } from '../services/capabilities.js';
-import { getIntegrationsStatus, listGithubItems, listJiraIssues } from '../services/integrations.js';
+import {
+  detectGithubRepoFromPath,
+  extractMentionedPrs,
+  getGithubPrDetail,
+  getIntegrationsStatus,
+  listGithubItems,
+  listJiraIssues,
+} from '../services/integrations.js';
+import { resolveUploadedFile, saveUploadedFile } from '../services/uploads.js';
+import { fetchLinkPreview } from '../services/link-preview.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -24,7 +33,13 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
   '.webp': 'image/webp',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
   '.woff2': 'font/woff2',
   '.ico': 'image/x-icon',
 };
@@ -39,12 +54,12 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 2 * 1024 * 1024) {
+    if (total > maxBytes) {
       throw Object.assign(new Error('Request body too large'), { statusCode: 413 });
     }
     chunks.push(chunk);
@@ -195,7 +210,7 @@ export async function createApp(overrides = {}) {
       const authHeader = String(req.headers.authorization || '');
       const bearer = authHeader.startsWith('Bearer ')
         ? authHeader.slice(7).trim()
-        : pathname === '/api/events'
+        : pathname === '/api/events' || pathname.startsWith('/api/uploads/')
           ? String(reqUrl.searchParams.get('token') || '').trim()
           : '';
       if (!auth.verifyToken(bearer, origin)) {
@@ -315,9 +330,48 @@ export async function createApp(overrides = {}) {
         return sendJson(res, 200, rpcRes, corsHeaders);
       }
 
+      // --- Local file uploads (saved under ~/.ai-bro/uploads, never ~/.claude) ---
+      if (pathname === '/api/uploads' && req.method === 'POST') {
+        const body = await readJsonBody(req, 22 * 1024 * 1024);
+        const uploaded = saveUploadedFile(config, body);
+        return sendJson(res, 201, { upload: uploaded }, corsHeaders);
+      }
+
+      const uploadMatch = pathname.match(/^\/api\/uploads\/([^/]+)\/([^/]+)$/);
+      if (uploadMatch && req.method === 'GET') {
+        const id = decodeURIComponent(uploadMatch[1]);
+        const name = decodeURIComponent(uploadMatch[2]);
+        const filePath = resolveUploadedFile(config, id, name);
+        if (!filePath) return sendJson(res, 404, { error: 'Upload not found' }, corsHeaders);
+        const ext = path.extname(filePath).toLowerCase();
+        const isUnsafeInline = ext === '.html' || ext === '.svg' || ext === '.js' || ext === '.mjs';
+        res.writeHead(200, {
+          'Content-Type': isUnsafeInline ? 'application/octet-stream' : MIME_TYPES[ext] || 'application/octet-stream',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Cache-Control': 'private, max-age=3600',
+          ...corsHeaders,
+        });
+        fs.createReadStream(filePath).pipe(res);
+        return;
+      }
+
+      // --- Hover-only Link Preview ---
+      if (pathname === '/api/link-preview' && req.method === 'GET') {
+        const targetUrl = reqUrl.searchParams.get('url') || '';
+        const data = await fetchLinkPreview(targetUrl);
+        return sendJson(res, 200, data, corsHeaders);
+      }
+
       // --- Optional Jira & GitHub integrations ---
       if (pathname === '/api/integrations/status' && req.method === 'GET') {
         return sendJson(res, 200, await getIntegrationsStatus(), corsHeaders);
+      }
+
+      if (pathname === '/api/integrations/github/pr' && req.method === 'GET') {
+        const repo = reqUrl.searchParams.get('repo') || '';
+        const number = Number(reqUrl.searchParams.get('number') || 0);
+        return sendJson(res, 200, await getGithubPrDetail({ repo, number }), corsHeaders);
       }
 
       if (pathname === '/api/integrations/github/issues' && req.method === 'GET') {
@@ -468,7 +522,9 @@ export async function createApp(overrides = {}) {
           const detail = await index.getSessionDetail(sessionId);
           if (!detail) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
           index.watchActiveSession(sessionId);
-          return sendJson(res, 200, detail, corsHeaders);
+          const mentionedPrs = extractMentionedPrs(detail.messages, detail.projectPath);
+          const githubRepo = detectGithubRepoFromPath(detail.projectPath);
+          return sendJson(res, 200, { ...detail, githubRepo, mentionedPrs }, corsHeaders);
         }
         if (req.method === 'PATCH') {
           const body = await readJsonBody(req);

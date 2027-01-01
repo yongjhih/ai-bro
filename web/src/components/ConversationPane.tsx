@@ -7,12 +7,13 @@ import {
   ChevronDown,
   Clock,
   Cpu,
-  ExternalLink,
+  FileText,
   GitBranch,
   Mail,
   MailOpen,
   Moon,
   PanelLeft,
+  Paperclip,
   Pencil,
   Pin,
   Quote,
@@ -22,6 +23,7 @@ import {
   Square,
   Sun,
   Terminal,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
@@ -46,11 +48,38 @@ import { AttentionBadge, DeliveryBadge, HibernatedTag, UnreadDot } from './Statu
 import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
+import { MentionedPrsPopover } from './MentionedPrsPopover';
+import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson } from '@/lib/rejson';
-import type { AttentionState, MessageBlock, SessionDetail, SessionMessage } from '@/lib/types';
+import type {
+  AttentionState,
+  MessageBlock,
+  SessionDetail,
+  SessionMessage,
+  UploadedAttachment,
+} from '@/lib/types';
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = result.indexOf(',');
+      resolve(commaIdx >= 0 ? result.slice(commaIdx + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface ConversationPaneProps {
   session: SessionDetail | null;
@@ -162,9 +191,14 @@ export function ConversationPane({
     return Number.isFinite(saved) && saved >= 260 && saved <= 520 ? saved : 320;
   });
   const [sending, setSending] = useState(false);
+  const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const draftTimerRef = useRef<number | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragDepthRef = useRef(0);
 
   useEffect(() => {
     window.localStorage.setItem('ai-bro:inspector-width', String(inspectorWidth));
@@ -185,6 +219,9 @@ export function ConversationPane({
     setQuoteId(session.draftQuoteId || null);
     setRenaming(false);
     setRenameValue(session.title);
+    setAttachments([]);
+    setDragActive(false);
+    dragDepthRef.current = 0;
     setActionNotice(null);
   }, [session?.id]);
 
@@ -230,19 +267,46 @@ export function ConversationPane({
     if (session) persistDraft(session.id, draft, msg.id);
   };
 
+  const handleFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList || []);
+    if (files.length === 0 || !session) return;
+    setUploading(true);
+    setActionNotice(null);
+    try {
+      const uploaded: UploadedAttachment[] = [];
+      for (const file of files) {
+        const dataBase64 = await readFileAsBase64(file);
+        const res = await api.uploadFile({
+          filename: file.name || `paste-${Date.now()}.png`,
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64,
+        });
+        uploaded.push(res.upload);
+      }
+      setAttachments((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      setActionNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
   const handleSend = async () => {
     if (!session) return;
-    const text = draft.trim();
-    if (!text || sending) return;
+    const textPart = draft.trim();
+    const attachmentLines = attachments.map((a) => `[Attachment: ${a.localPath}]`);
+    const combinedText = [textPart, ...attachmentLines].filter(Boolean).join('\n');
+    if (!combinedText || sending || uploading) return;
     setSending(true);
     setActionNotice(null);
     const currentQuote = quoteId;
     setDraft('');
     setQuoteId(null);
+    setAttachments([]);
     window.localStorage.removeItem(`ai-bro:draft:${session.id}`);
     try {
       await onPatchSession(session.id, { draft: '', draftQuoteId: null });
-      await onSendMessage(session.id, { text, quoteId: currentQuote, kind: 'reply' });
+      await onSendMessage(session.id, { text: combinedText, quoteId: currentQuote, kind: 'reply' });
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -352,12 +416,12 @@ export function ConversationPane({
                   </button>
                 )}
 
-                <span className="hidden items-center gap-1 text-xs text-muted-foreground md:inline-flex">
+                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground md:inline-flex">
                   <span>{session.projectName}</span>
                   {session.gitBranch && (
                     <>
                       <span>·</span>
-                      <GitBranch className="size-3" />
+                      <GitBranch className="size-3 shrink-0" />
                       <span className="max-w-28 truncate font-mono text-[11px]">{session.gitBranch}</span>
                     </>
                   )}
@@ -370,6 +434,9 @@ export function ConversationPane({
         {/* Right Controls */}
         {session && (
           <div className="flex shrink-0 items-center gap-1.5">
+            {/* Mentioned GitHub Pull Requests viewer */}
+            <MentionedPrsPopover prs={session.mentionedPrs || []} locale={locale} />
+
             {/* Attention dropdown (manual override supported!) */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -546,8 +613,46 @@ export function ConversationPane({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1">
-          {/* Conversation Column */}
-          <div className="flex min-w-0 flex-1 flex-col">
+          {/* Conversation Column (with full-pane drag-and-drop file upload) */}
+          <div
+            className="relative flex min-w-0 flex-1 flex-col"
+            onDragEnter={(e) => {
+              if (!e.dataTransfer?.types?.includes('Files')) return;
+              e.preventDefault();
+              dragDepthRef.current += 1;
+              setDragActive(true);
+            }}
+            onDragOver={(e) => {
+              if (!e.dataTransfer?.types?.includes('Files')) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'copy';
+            }}
+            onDragLeave={(e) => {
+              if (!e.dataTransfer?.types?.includes('Files')) return;
+              e.preventDefault();
+              dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+              if (dragDepthRef.current === 0) setDragActive(false);
+            }}
+            onDrop={(e) => {
+              if (!e.dataTransfer?.files?.length) return;
+              e.preventDefault();
+              dragDepthRef.current = 0;
+              setDragActive(false);
+              handleFiles(e.dataTransfer.files);
+            }}
+          >
+            {dragActive && (
+              <div
+                data-testid="dropzone-overlay"
+                className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-background/90 backdrop-blur-xs"
+              >
+                <div className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
+                  <Upload className="size-6" />
+                </div>
+                <p className="text-sm font-semibold text-foreground">{t.dropFilesHint}</p>
+                <p className="text-xs text-muted-foreground">{t.dropFilesSub}</p>
+              </div>
+            )}
             {/* Message Stream — full-width Messenger lane (AI hugs left edge, user hugs right edge) */}
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <div className="flex w-full flex-col gap-3">
@@ -821,10 +926,79 @@ export function ConversationPane({
                   </div>
                 )}
 
+                {attachments.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {attachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="group flex max-w-64 items-center gap-2 rounded-lg border bg-muted/40 p-1.5 pr-2 text-xs"
+                      >
+                        {att.isImage ? (
+                          <img
+                            src={api.resolveUploadUrl(att.url)}
+                            alt={att.filename}
+                            className="size-9 shrink-0 rounded object-cover"
+                          />
+                        ) : (
+                          <div className="flex size-9 shrink-0 items-center justify-center rounded bg-background text-muted-foreground">
+                            <FileText className="size-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-foreground">{att.filename}</div>
+                          <div className="text-[10px] tabular-nums text-muted-foreground">
+                            {formatBytes(att.size)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                          }
+                          title={t.removeAttachment}
+                          aria-label={t.removeAttachment}
+                          className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div className="flex items-end gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files?.length) handleFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-11 shrink-0"
+                    disabled={uploading}
+                    onClick={() => fileInputRef.current?.click()}
+                    title={uploading ? t.uploading : t.uploadFile}
+                    aria-label={uploading ? t.uploading : t.uploadFile}
+                  >
+                    <Paperclip className={cn('size-4', uploading && 'animate-pulse')} />
+                  </Button>
                   <Textarea
                     value={draft}
                     onChange={(e) => handleDraftChange(e.target.value)}
+                    onPaste={(e) => {
+                      const files = e.clipboardData?.files;
+                      if (files && files.length > 0) {
+                        e.preventDefault();
+                        handleFiles(files);
+                      }
+                    }}
                     {...compositionProps}
                     onKeyDown={(e) => {
                       // Strictly ignore keys during and immediately after CJK IME composition
@@ -844,7 +1018,7 @@ export function ConversationPane({
                   />
                   <Button
                     onClick={handleSend}
-                    disabled={!draft.trim() || sending}
+                    disabled={(!draft.trim() && attachments.length === 0) || sending || uploading}
                     className="h-11 shrink-0 gap-1.5 px-4"
                   >
                     <Send className="size-4" />
