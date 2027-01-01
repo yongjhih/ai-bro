@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const CANONICAL_ATTENTION_STATES = Object.freeze([
   'needs_input',
@@ -33,7 +34,7 @@ export function resolveConfig(overrides = {}) {
   const host = overrides.host || process.env.AI_BRO_HOST || DEFAULT_HOST;
   const port = Number(overrides.port ?? process.env.AI_BRO_PORT ?? DEFAULT_PORT);
   const webDistDir = path.resolve(
-    overrides.webDistDir || new URL('../web/dist', import.meta.url).pathname,
+    overrides.webDistDir || fileURLToPath(new URL('../web/dist', import.meta.url)),
   );
 
   return Object.freeze({

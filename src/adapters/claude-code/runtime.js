@@ -36,26 +36,57 @@ export async function inspectClaudeRuntimes({ claudeDir, platform = process.plat
     // ignore missing dir
   }
 
-  // Step 2: Check live processes via ps
+  // Step 2: Check live processes (POSIX `ps` or Windows `tasklist` + signal-0 probe)
   const pidMap = new Map();
-  try {
-    const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,tty=,args='], {
-      timeout: 2500,
-      maxBuffer: 2 * 1024 * 1024,
-    });
-    for (const rawLine of stdout.split('\n')) {
-      const line = rawLine.trim();
-      if (!line) continue;
-      const match = line.match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
-      if (!match) continue;
-      const pid = Number(match[1]);
-      const ppid = Number(match[2]);
-      const tty = match[3];
-      const args = match[4];
-      pidMap.set(pid, { pid, ppid, tty, args });
+  if (platform === 'win32') {
+    try {
+      const { stdout } = await execFileAsync('tasklist', ['/FO', 'CSV', '/NH'], {
+        timeout: 2500,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+      for (const rawLine of stdout.split('\n')) {
+        const parts = rawLine.trim().replace(/^"|"$/g, '').split('","');
+        if (parts.length >= 2) {
+          const pid = Number(parts[1]);
+          if (Number.isInteger(pid) && pid > 0) {
+            pidMap.set(pid, { pid, ppid: 0, tty: 'win32', args: parts[0] });
+          }
+        }
+      }
+    } catch {
+      // fallback to process.kill(pid, 0) per entry below
     }
-  } catch {
-    // fallback empty
+    for (const entry of sessionEntries) {
+      const pid = Number(entry.pid);
+      if (pid && !pidMap.has(pid)) {
+        try {
+          process.kill(pid, 0);
+          pidMap.set(pid, { pid, ppid: 0, tty: 'win32', args: 'claude' });
+        } catch {
+          // exited
+        }
+      }
+    }
+  } else {
+    try {
+      const { stdout } = await execFileAsync('ps', ['-eo', 'pid=,ppid=,tty=,args='], {
+        timeout: 2500,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+      for (const rawLine of stdout.split('\n')) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const match = line.match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+        if (!match) continue;
+        const pid = Number(match[1]);
+        const ppid = Number(match[2]);
+        const tty = match[3];
+        const args = match[4];
+        pidMap.set(pid, { pid, ppid, tty, args });
+      }
+    } catch {
+      // fallback empty
+    }
   }
 
   // Step 3: Map TTYs to iTerm2 tabs on macOS (non-fatal if iTerm2 isn't running)

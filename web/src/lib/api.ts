@@ -94,7 +94,7 @@ export const api = {
     request<{ ok: boolean }>(`/api/todos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   openEvents: (onEvent: (type: string, data: unknown) => void) => {
     const es = new EventSource(`${getApiBase()}/api/events`);
-    const types = ['connected', 'index.updated', 'index.progress', 'session.meta', 'queue.updated', 'todo.updated'];
+    const types = ['connected', 'index.updated', 'index.progress', 'session.meta', 'queue.updated', 'todo.updated', 'ui.navigate'];
     for (const type of types) {
       es.addEventListener(type, (ev) => {
         try {

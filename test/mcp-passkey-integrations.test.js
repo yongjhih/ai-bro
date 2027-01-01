@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../src/server/http.js';
+import { getMcpToolDefinitions } from '../src/mcp/server.js';
+import { listJiraIssues, listGithubItems } from '../src/services/integrations.js';
+import { extractProjectName } from '../src/adapters/claude-code/parser.js';
+
+function makeTempApp() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr4-'));
+  const claudeDir = path.join(root, 'claude');
+  const dataDir = path.join(root, 'data');
+  fs.mkdirSync(path.join(claudeDir, 'projects', '-Users-dev-proj'), { recursive: true });
+  fs.mkdirSync(path.join(claudeDir, 'sessions'), { recursive: true });
+  const sid = '33333333-3333-3333-3333-333333333333';
+  fs.writeFileSync(
+    path.join(claudeDir, 'projects', '-Users-dev-proj', `${sid}.jsonl`),
+    JSON.stringify({
+      type: 'user',
+      uuid: 'u1',
+      sessionId: sid,
+      cwd: '/Users/dev/proj',
+      timestamp: '2027-01-01T10:00:00Z',
+      message: { role: 'user', content: 'Implement Passkey auth' },
+    }) + '\n',
+  );
+  return { root, claudeDir, dataDir, sid };
+}
+
+test('Cross-origin access enforces local approval + WebAuthn ES256 Passkey login', async () => {
+  const { root, claudeDir, dataDir } = makeTempApp();
+  const app = await createApp({ dataDir, claudeDir, port: 0, pollIntervalMs: 0, adapters: ['claude-code'] });
+  const { host, port } = await app.listen();
+  const base = `http://${host}:${port}`;
+  const externalOrigin = 'https://yongjhih.github.io';
+
+  try {
+    // 1. Unapproved external origin is rejected with 403
+    const denied = await fetch(`${base}/api/tree`, { headers: { Origin: externalOrigin } });
+    assert.equal(denied.status, 403);
+
+    // 2. External origin requests access
+    const reqRes = await (
+      await fetch(`${base}/api/auth/origin-request`, {
+        method: 'POST',
+        headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).json();
+    assert.equal(reqRes.status, 'pending');
+    assert.match(reqRes.code, /^\d{6}$/);
+
+    // 3. External origin CANNOT self-approve
+    const selfApprove = await fetch(`${base}/api/auth/origin-approve`, {
+      method: 'POST',
+      headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ origin: externalOrigin }),
+    });
+    assert.equal(selfApprove.status, 403);
+
+    // 4. Local user approves origin (no external Origin header)
+    const localApprove = await fetch(`${base}/api/auth/origin-approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ origin: externalOrigin }),
+    });
+    assert.equal(localApprove.status, 200);
+
+    // 5. Even after approval, missing Passkey bearer token returns 401
+    const noToken = await fetch(`${base}/api/tree`, { headers: { Origin: externalOrigin } });
+    assert.equal(noToken.status, 401);
+
+    // 6. Complete WebAuthn ES256 Passkey registration + assertion login
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    const spkiDer = publicKey.export({ format: 'der', type: 'spki' });
+
+    const regOpts = await (
+      await fetch(`${base}/api/auth/passkey/register/options`, {
+        method: 'POST',
+        headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).json();
+
+    const regClientData = Buffer.from(
+      JSON.stringify({ type: 'webauthn.create', challenge: regOpts.challenge, origin: externalOrigin }),
+    ).toString('base64url');
+
+    const regVerify = await (
+      await fetch(`${base}/api/auth/passkey/register/verify`, {
+        method: 'POST',
+        headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credentialId: 'cred-1',
+          publicKeySpkiBase64url: spkiDer.toString('base64url'),
+          clientDataJSON: regClientData,
+          label: 'Touch ID',
+        }),
+      })
+    ).json();
+    assert.equal(regVerify.ok, true);
+
+    // Perform Passkey login assertion with privateKey signature
+    const loginOpts = await (
+      await fetch(`${base}/api/auth/passkey/login/options`, {
+        method: 'POST',
+        headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).json();
+
+    const loginClientDataBuf = Buffer.from(
+      JSON.stringify({ type: 'webauthn.get', challenge: loginOpts.challenge, origin: externalOrigin }),
+    );
+    const authDataBuf = crypto.randomBytes(37);
+    const clientHash = crypto.createHash('sha256').update(loginClientDataBuf).digest();
+    const signature = crypto.sign('sha256', Buffer.concat([authDataBuf, clientHash]), privateKey);
+
+    const loginVerify = await (
+      await fetch(`${base}/api/auth/passkey/login/verify`, {
+        method: 'POST',
+        headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          credentialId: 'cred-1',
+          clientDataJSON: loginClientDataBuf.toString('base64url'),
+          authenticatorData: authDataBuf.toString('base64url'),
+          signature: signature.toString('base64url'),
+        }),
+      })
+    ).json();
+    assert.equal(loginVerify.ok, true);
+    assert.ok(loginVerify.token);
+
+    // 7. Authenticated cross-origin API call succeeds!
+    const okTree = await fetch(`${base}/api/tree`, {
+      headers: { Origin: externalOrigin, Authorization: `Bearer ${loginVerify.token}` },
+    });
+    assert.equal(okTree.status, 200);
+    const treeJson = await okTree.json();
+    assert.equal(treeJson.projects.length, 1);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('MCP endpoint exposes safe tools and strictly forbids reply/approval tools', async () => {
+  const { root, claudeDir, dataDir, sid } = makeTempApp();
+  const app = await createApp({ dataDir, claudeDir, port: 0, pollIntervalMs: 0, adapters: ['claude-code'] });
+  const { host, port } = await app.listen();
+  const base = `http://${host}:${port}`;
+
+  try {
+    const tools = getMcpToolDefinitions();
+    const names = tools.map((t) => t.name);
+    assert.ok(names.includes('list_sessions'));
+    assert.ok(names.includes('add_todo'));
+    assert.ok(names.includes('open_view'));
+    // Safety invariant: NO reply or approval tool may exist
+    assert.ok(!names.some((n) => /reply|send_message|approve|deny/i.test(n)));
+
+    const listRes = await (
+      await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_sessions', arguments: {} } }),
+      })
+    ).json();
+    assert.equal(listRes.result.structuredContent.items[0].id, sid);
+
+    const forbiddenRes = await (
+      await fetch(`${base}/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'approve_permission', arguments: {} } }),
+      })
+    ).json();
+    assert.equal(forbiddenRes.result.isError, true);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Optional Jira/GitHub integrations degrade cleanly and Windows paths parse accurately', async () => {
+  const jira = await listJiraIssues({ env: {} });
+  assert.equal(jira.available, false);
+  assert.deepEqual(jira.items, []);
+
+  const gh = await listGithubItems({
+    runner: async () => {
+      throw new Error('gh not installed');
+    },
+  });
+  assert.equal(gh.available, false);
+
+  assert.equal(extractProjectName('C:\\Users\\alice\\repos\\ai-bro\\'), 'ai-bro');
+  assert.equal(extractProjectName('/Users/alice/works/ai-bro/'), 'ai-bro');
+});
