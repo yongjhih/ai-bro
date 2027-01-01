@@ -141,6 +141,88 @@ test('DeliveryQueueService queues while busy, persists across restart, and drain
   }
 });
 
+test('DeliveryQueueService preserves hibernated state when delivery fails, and clears it only on success', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-hib-fail-'));
+  try {
+    const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
+    let shouldSucceed = false;
+
+    class FlakyAdapter extends BaseAdapter {
+      constructor() {
+        super('agy', 'Agy Mock');
+      }
+      async listSessionFiles() {
+        return [{ adapterId: 'agy', sessionId: 's-hib', filePath: '/tmp/s-hib', size: 10, mtimeMs: Date.now() }];
+      }
+      async readSessionSummary() {
+        return {
+          sessionId: 's-hib',
+          adapterId: 'agy',
+          projectId: '/p',
+          projectPath: '/p',
+          projectName: 'p',
+          defaultTitle: 'Hibernated Session',
+          lastPreview: '',
+          startedAt: new Date().toISOString(),
+          lastActivityAt: new Date().toISOString(),
+          usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+        };
+      }
+      async readSessionDetail() {
+        return { messages: [], timeline: [], usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 0, costUSD: 0, byModel: [] } };
+      }
+      classifyState() {
+        return { attention: 'idle', pendingPrompt: null, reason: '' };
+      }
+      async deliverMessage() {
+        if (!shouldSucceed) {
+          return { ok: false, error: 'Delivery is not yet implemented for adapter "agy"' };
+        }
+        return { ok: true, status: 'delivered' };
+      }
+    }
+
+    const store = new StateStore(config);
+    const hibInfo = {
+      at: new Date().toISOString(),
+      cwd: '/p',
+      closedTerminal: true,
+      resumeCommand: "cd '/p' && agy --conversation 's-hib'",
+    };
+    store.updateSessionMeta('s-hib', { hibernated: hibInfo });
+    store.recordHibernation({
+      sessionId: 's-hib',
+      title: 'Hibernated Session',
+      projectName: 'p',
+      projectPath: '/p',
+      adapterId: 'agy',
+      runtimeKind: 'background',
+      closedTerminal: true,
+      resumeCommand: hibInfo.resumeCommand,
+    });
+
+    const registry = new AdapterRegistry().register(new FlakyAdapter());
+    const index = new SessionIndex({ registry, store, pollIntervalMs: 0 });
+    await index.scan({ progressive: false });
+    const dq = new DeliveryQueueService({ store, index, registry, drainIntervalMs: 0 });
+
+    // 1. Failed delivery MUST keep session hibernated intact!
+    const failed = await dq.sendMessage('s-hib', { text: 'Hello while hibernated' });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.item.delivery, 'failed');
+    assert.deepEqual(store.getSessionMeta('s-hib').hibernated, hibInfo);
+
+    // 2. Successful delivery clears hibernated and marks hibernation log woken
+    shouldSucceed = true;
+    const ok = await dq.sendMessage('s-hib', { text: 'Now deliver succeeds' });
+    assert.equal(ok.ok, true);
+    assert.equal(store.getSessionMeta('s-hib').hibernated, null);
+    assert.equal(store.listHibernationHistory()[0].wokeIn, 'message_delivery');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('hibernate closes idle terminal, logs history, preserves orthogonal attention/unread, and wake restores', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-hib-'));
   try {
