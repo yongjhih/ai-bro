@@ -95,14 +95,16 @@ export class StateStore extends EventEmitter {
     if ('unread' in patch) {
       if (patch.unread === null) {
         next.unreadOverride = null;
+      } else if (patch.unread === false) {
+        // Explicit mark-read clears manual override and advances lastReadAt so
+        // future messages arriving later automatically mark the session unread again!
+        next.unreadOverride = null;
+        next.lastReadAt = patch.lastReadAt || new Date().toISOString();
       } else {
-        next.unreadOverride = Boolean(patch.unread);
-        if (!patch.unread) {
-          next.lastReadAt = new Date().toISOString();
-        }
+        next.unreadOverride = true;
       }
     }
-    if ('lastReadAt' in patch) {
+    if ('lastReadAt' in patch && !('unread' in patch)) {
       next.lastReadAt = patch.lastReadAt || null;
       next.unreadOverride = null;
     }
@@ -293,6 +295,7 @@ export class StateStore extends EventEmitter {
     previousAttention = 'idle',
     itermWindowId = null,
     itermTabIndex = null,
+    resumeCommand = null,
     hibernatedAt = new Date().toISOString(),
   }) {
     const entry = {
@@ -307,6 +310,7 @@ export class StateStore extends EventEmitter {
       previousAttention,
       itermWindowId,
       itermTabIndex,
+      resumeCommand,
       hibernatedAt,
       wokenAt: null,
       wokeIn: null,

@@ -344,11 +344,15 @@ export async function hibernateClaudeSession({
   writeText = writeItermText,
   closeIterm = closeItermSession,
   killFn = (pid, sig) => process.kill(pid, sig),
+  exitPollDelayMs = 200,
 }) {
   const at = new Date().toISOString();
+  const cwd = session.projectPath || process.cwd();
+  const resumeCommand = `cd ${shellQuote(cwd)} && claude --resume ${shellQuote(session.id)}`;
   const info = {
     at,
-    cwd: session.projectPath,
+    cwd,
+    resumeCommand,
     runtimeKind: session.runtimeKind,
     previousPid: session.runtime?.pid || null,
     itermSessionId: session.runtime?.iterm?.itermSessionId || null,
@@ -369,9 +373,19 @@ export async function hibernateClaudeSession({
     }
     if (cls.state === 'prompt_ready') {
       await writeText(info.itermSessionId, '/exit', { newline: true });
-      await new Promise((r) => setTimeout(r, 250));
-      const screenAfter = await readScreen(info.itermSessionId);
-      if (screenAfter === screen) {
+      // Poll briefly so Claude Code exits cleanly before closing the iTerm2 tab
+      let screenChanged = false;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await new Promise((r) => setTimeout(r, exitPollDelayMs));
+        const screenAfter = await readScreen(info.itermSessionId);
+        if (screenAfter !== screen) {
+          screenChanged = true;
+          if (screenAfter === null || classifyTerminalScreen(screenAfter).state === 'shell_prompt') {
+            break;
+          }
+        }
+      }
+      if (!screenChanged) {
         return {
           ok: false,
           error: 'Terminal screen did not change after sending /exit; please check the iTerm2 tab.',
@@ -415,6 +429,7 @@ export async function hibernateClaudeSession({
     previousAttention: session.attention || 'idle',
     itermWindowId: info.itermWindowId,
     itermTabIndex: info.itermTabIndex,
+    resumeCommand,
     hibernatedAt: at,
   });
   return { ok: true, data: { hibernated: info, historyEntry } };
@@ -430,7 +445,7 @@ export async function wakeClaudeSession({
 }) {
   const hib = session.hibernated;
   const cwd = hib?.cwd || session.projectPath || process.cwd();
-  const resumeCmd = `cd ${shellQuote(cwd)} && claude --resume ${shellQuote(session.id)}`;
+  const resumeCmd = hib?.resumeCommand || `cd ${shellQuote(cwd)} && claude --resume ${shellQuote(session.id)}`;
 
   // 1. Prefer waking right inside the original iTerm2 tab if it still exists (when keep-terminal was used)
   if (hib?.itermSessionId && !hib.closedTerminal) {
@@ -456,12 +471,12 @@ export async function wakeClaudeSession({
       await focusFn(hib.itermSessionId).catch(() => {});
       store.updateSessionMeta(session.id, { hibernated: null });
       store.markHibernationWoken(session.id, 'original_iterm_tab');
-      return { ok: true, data: { wokeIn: 'original_iterm_tab', itermSessionId: hib.itermSessionId } };
+      return { ok: true, data: { wokeIn: 'original_iterm_tab', itermSessionId: hib.itermSessionId, resumeCommand: resumeCmd } };
     }
   }
 
   // 2. If the tab was closed during hibernation, reopen in the original iTerm2 window if still open,
-  //    or create a new tab in the current/new iTerm2 window!
+  //    or create a new tab in iTerm2, falling back to Apple Terminal.app if iTerm2 is not running!
   if (process.platform === 'darwin') {
     try {
       const safeCmd = escapeAppleScriptString(resumeCmd);
@@ -496,17 +511,31 @@ export async function wakeClaudeSession({
               return "NEW_TAB"
             end if
           end tell
+        else
+          tell application "Terminal"
+            activate
+            do script "${safeCmd}"
+          end tell
+          return "TERMINAL_APP"
         end if
-        return "NO_ITERM"
       `;
       const { stdout } = await runner('osascript', ['-e', script], { timeout: 3000 });
       const res = stdout.trim();
-      if (res === 'ORIGINAL_WINDOW' || res === 'NEW_WINDOW' || res === 'NEW_TAB') {
+      if (
+        res === 'ORIGINAL_WINDOW' ||
+        res === 'NEW_WINDOW' ||
+        res === 'NEW_TAB' ||
+        res === 'TERMINAL_APP'
+      ) {
         const wokeIn =
-          res === 'ORIGINAL_WINDOW' ? 'original_iterm_window' : 'new_iterm_tab';
+          res === 'ORIGINAL_WINDOW'
+            ? 'original_iterm_window'
+            : res === 'TERMINAL_APP'
+              ? 'terminal_app'
+              : 'new_iterm_tab';
         store.updateSessionMeta(session.id, { hibernated: null });
         store.markHibernationWoken(session.id, wokeIn);
-        return { ok: true, data: { wokeIn } };
+        return { ok: true, data: { wokeIn, resumeCommand: resumeCmd } };
       }
     } catch {
       // fall through to clearing hibernation flag for CLI resume
@@ -521,7 +550,7 @@ export async function wakeClaudeSession({
       });
       store.updateSessionMeta(session.id, { hibernated: null });
       store.markHibernationWoken(session.id, 'windows_terminal_tab');
-      return { ok: true, data: { wokeIn: 'windows_terminal_tab' } };
+      return { ok: true, data: { wokeIn: 'windows_terminal_tab', resumeCommand: resumeCmd } };
     } catch {
       // fall through
     }
@@ -529,5 +558,5 @@ export async function wakeClaudeSession({
 
   store.updateSessionMeta(session.id, { hibernated: null });
   store.markHibernationWoken(session.id, 'resume_on_send');
-  return { ok: true, data: { wokeIn: 'resume_on_send' } };
+  return { ok: true, data: { wokeIn: 'resume_on_send', resumeCommand: resumeCmd } };
 }

@@ -7,7 +7,8 @@ import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
 import { RichMessageContent } from '@/components/RichMessageContent';
 import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
-import type { SessionMessage } from '@/lib/types';
+import { ConversationPane } from '@/components/ConversationPane';
+import type { SessionDetail, SessionMessage } from '@/lib/types';
 
 describe('IME composition safety', () => {
   it('blocks shortcuts when isComposing is true or keyCode is 229', () => {
@@ -142,5 +143,90 @@ describe('Hover-only link preview & PR status pills', () => {
     );
     expect(screen.getByText('已合併')).toBeTruthy();
     expect(screen.getByText('Open')).toBeTruthy();
+  });
+});
+
+describe('Click-to-read on open conversation & one-click hibernate header controls', () => {
+  const baseSession: SessionDetail = {
+    id: 'sess-click-read',
+    adapterId: 'claude-code',
+    projectId: '/tmp/proj',
+    projectPath: '/tmp/proj',
+    projectName: 'proj',
+    gitBranch: 'main',
+    title: 'Active session',
+    defaultTitle: 'Active session',
+    isRenamed: false,
+    lastPreview: 'Done!',
+    startedAt: '2027-01-01T10:00:00Z',
+    lastActivityAt: '2027-01-01T10:01:00Z',
+    model: 'claude-sonnet-4-5',
+    permissionMode: 'default',
+    usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+    attention: 'idle',
+    attentionAuto: 'idle',
+    attentionOverridden: false,
+    attentionReason: 'idle',
+    pendingPrompt: null,
+    unread: true,
+    hibernated: null,
+    pinned: false,
+    snoozed: false,
+    snoozedUntil: null,
+    runtimeKind: 'iterm',
+    runtime: { pid: 1234, tty: '/dev/ttys001', iterm: null },
+    hasDraft: false,
+    pendingQueueCount: 0,
+    billing: { mode: 'subscription', provider: 'anthropic' },
+    draft: '',
+    draftQuoteId: null,
+    pinnedMessageIds: [],
+    queue: [],
+    messages: [
+      {
+        id: 'm1',
+        parentId: null,
+        role: 'assistant',
+        side: 'left',
+        timestamp: '2027-01-01T10:01:00Z',
+        text: 'Ready for review.',
+        blocks: [{ type: 'text', text: 'Ready for review.' }],
+      },
+    ],
+    timeline: [],
+  };
+
+  it('keeps an open unread conversation unread until explicitly clicked, and exposes one-click hibernate button', () => {
+    const onPatch = vi.fn(async () => {});
+    const onControl = vi.fn(async () => {});
+
+    render(
+      <ConversationPane
+        session={baseSession}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={onPatch}
+        onSendMessage={async () => {}}
+        onControlSession={onControl}
+      />,
+    );
+
+    // Must NOT auto-mark read on render!
+    expect(onPatch).not.toHaveBeenCalled();
+    expect(screen.getByTestId('unread-click-banner')).toBeTruthy();
+
+    // One-click hibernate terminal button is directly accessible in header
+    const hibBtn = screen.getByText('休眠終端');
+    fireEvent.click(hibBtn);
+    expect(onControl).toHaveBeenCalledWith('sess-click-read', { type: 'hibernate' });
+
+    // Explicit click inside conversation body marks it read
+    fireEvent.mouseDown(screen.getByTestId('conversation-body'));
+    expect(onPatch).toHaveBeenCalledWith('sess-click-read', { unread: false });
   });
 });

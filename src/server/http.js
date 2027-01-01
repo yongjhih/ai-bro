@@ -528,6 +528,11 @@ export async function createApp(overrides = {}) {
         }
         if (req.method === 'PATCH') {
           const body = await readJsonBody(req);
+          if (body.unread === false && !body.lastReadAt) {
+            const current = index.getSessionSummary(sessionId);
+            const activityMs = current?.lastActivityAt ? new Date(current.lastActivityAt).getTime() : 0;
+            body.lastReadAt = new Date(Math.max(Date.now(), Number.isFinite(activityMs) ? activityMs : 0)).toISOString();
+          }
           const meta = store.updateSessionMeta(sessionId, body);
           return sendJson(res, 200, { sessionId, meta }, corsHeaders);
         }

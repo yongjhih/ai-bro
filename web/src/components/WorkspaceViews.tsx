@@ -520,7 +520,14 @@ export function HibernationView({
   const [idleCandidates, setIdleCandidates] = useState<SessionSummary[]>([]);
   const [history, setHistory] = useState<HibernationHistoryEntry[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const copyCommand = (key: string, cmd: string) => {
+    navigator.clipboard?.writeText(cmd).catch(() => {});
+    setCopiedId(key);
+    window.setTimeout(() => setCopiedId((prev) => (prev === key ? null : prev)), 1500);
+  };
 
   const load = useCallback(async () => {
     try {
@@ -647,15 +654,28 @@ export function HibernationView({
                       </span>
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    disabled={busyId === s.id}
-                    onClick={() => handleWake(s.id)}
-                    className="gap-1.5 text-xs"
-                  >
-                    <RotateCcw className="size-3.5" />
-                    <span>{t.recallSession}</span>
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    {s.hibernated?.resumeCommand && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => copyCommand(`act-${s.id}`, s.hibernated!.resumeCommand!)}
+                        className="h-7 px-2 font-mono text-[11px] text-muted-foreground"
+                        title={s.hibernated.resumeCommand}
+                      >
+                        {copiedId === `act-${s.id}` ? t.copiedResumeCmd : t.copyResumeCmd}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      disabled={busyId === s.id}
+                      onClick={() => handleWake(s.id)}
+                      className="gap-1.5 text-xs"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span>{t.recallSession}</span>
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -706,16 +726,29 @@ export function HibernationView({
                       {entry.wokeIn ? ` → ${entry.wokeIn}` : ''}
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === entry.sessionId}
-                    onClick={() => handleWake(entry.sessionId)}
-                    className="h-7 gap-1 text-xs"
-                  >
-                    <RotateCcw className="size-3" />
-                    <span>{t.recallSession}</span>
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    {entry.resumeCommand && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => copyCommand(`hist-${entry.id}`, entry.resumeCommand!)}
+                        className="h-7 px-2 font-mono text-[11px] text-muted-foreground"
+                        title={entry.resumeCommand}
+                      >
+                        {copiedId === `hist-${entry.id}` ? t.copiedResumeCmd : t.copyResumeCmd}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === entry.sessionId}
+                      onClick={() => handleWake(entry.sessionId)}
+                      className="h-7 gap-1 text-xs"
+                    >
+                      <RotateCcw className="size-3" />
+                      <span>{t.recallSession}</span>
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
