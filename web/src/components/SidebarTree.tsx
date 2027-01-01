@@ -1,0 +1,526 @@
+import { useMemo, useState } from 'react';
+import {
+  BarChart3,
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  FolderGit2,
+  Languages,
+  MessageSquare,
+  Moon,
+  Pin,
+  Plus,
+  Search,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Separator } from '@/components/ui/separator';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
+import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
+import { useImeGuard } from '@/lib/ime';
+import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+
+export type SidebarFilter = 'all' | 'waiting' | 'unread' | 'pinned' | 'snoozed';
+export type AppView = 'chat' | 'search' | 'timeline' | 'usage' | 'ai-chat';
+
+interface SidebarTreeProps {
+  open: boolean;
+  tree: WorkspaceTree | null;
+  loading: boolean;
+  activeSessionId: string | null;
+  activeView: AppView;
+  locale: Locale;
+  dark: boolean;
+  onSelectSession: (id: string) => void;
+  onSelectView: (view: AppView) => void;
+  onToggleLocale: () => void;
+  onToggleTheme: () => void;
+  onAddTodo: (payload: { title: string; projectId?: string | null; linkUrl?: string }) => Promise<void>;
+  onToggleTodo: (todo: WorkspaceTodo) => Promise<void>;
+  onDeleteTodo: (id: string) => Promise<void>;
+}
+
+function matchesFilter(s: SessionSummary, filter: SidebarFilter): boolean {
+  if (filter === 'waiting') return s.attention === 'needs_input' || s.attention === 'needs_approval';
+  if (filter === 'unread') return s.unread;
+  if (filter === 'pinned') return s.pinned;
+  if (filter === 'snoozed') return s.snoozed;
+  return !s.snoozed;
+}
+
+export function SidebarTree({
+  open,
+  tree,
+  loading,
+  activeSessionId,
+  activeView,
+  locale,
+  dark,
+  onSelectSession,
+  onSelectView,
+  onToggleLocale,
+  onToggleTheme,
+  onAddTodo,
+  onToggleTodo,
+  onDeleteTodo,
+}: SidebarTreeProps) {
+  const t = getMessages(locale);
+  const { compositionProps, isComposingEvent } = useImeGuard();
+  const [filter, setFilter] = useState<SidebarFilter>('all');
+  const [quickQuery, setQuickQuery] = useState('');
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  const [addingProjectId, setAddingProjectId] = useState<string | null>(null);
+  const [todoTitle, setTodoTitle] = useState('');
+  const [todoLink, setTodoLink] = useState('');
+
+  const filteredProjects = useMemo(() => {
+    if (!tree) return [];
+    const q = quickQuery.trim().toLowerCase();
+    return tree.projects
+      .map((p) => {
+        const sessions = p.sessions.filter((s) => {
+          if (!matchesFilter(s, filter)) return false;
+          if (!q) return true;
+          return (
+            s.title.toLowerCase().includes(q) ||
+            s.projectName.toLowerCase().includes(q) ||
+            s.lastPreview.toLowerCase().includes(q)
+          );
+        });
+        const todos = p.todos.filter((item) => {
+          if (filter === 'waiting' || filter === 'unread') return false;
+          if (filter === 'pinned' && !item.pinned) return false;
+          if (!q) return true;
+          return item.title.toLowerCase().includes(q);
+        });
+        return { ...p, sessions, todos };
+      })
+      .filter((p) => p.sessions.length > 0 || p.todos.length > 0 || addingProjectId === p.id);
+  }, [tree, filter, quickQuery, addingProjectId]);
+
+  const submitTodo = async (projectId: string | null) => {
+    const trimmed = todoTitle.trim();
+    if (!trimmed) return;
+    await onAddTodo({ title: trimmed, projectId, linkUrl: todoLink.trim() || undefined });
+    setTodoTitle('');
+    setTodoLink('');
+    setAddingProjectId(null);
+  };
+
+  const navItems: Array<{ view: AppView; label: string; Icon: typeof MessageSquare }> = [
+    { view: 'chat', label: t.navChats, Icon: MessageSquare },
+    { view: 'search', label: t.navSearch, Icon: Search },
+    { view: 'timeline', label: t.navTimeline, Icon: Clock },
+    { view: 'usage', label: t.navUsage, Icon: BarChart3 },
+    { view: 'ai-chat', label: t.navAiChat, Icon: Bot },
+  ];
+
+  const filterChips: Array<{ id: SidebarFilter; label: string; count?: number }> = [
+    { id: 'all', label: t.filterAll, count: tree?.counts.total },
+    { id: 'waiting', label: t.filterWaiting, count: tree?.counts.waiting },
+    { id: 'unread', label: t.filterUnread, count: tree?.counts.unread },
+    { id: 'pinned', label: t.filterPinned, count: tree?.counts.pinned },
+    { id: 'snoozed', label: t.filterSnoozed, count: tree?.counts.snoozed },
+  ];
+
+  return (
+    /* Clean width-clipping rail with fixed-width inner container: ZERO text squishing during collapse */
+    <aside
+      aria-label="Workspace sidebar"
+      aria-hidden={!open}
+      className={cn(
+        'h-full shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out motion-reduce:transition-none',
+        open ? 'w-[312px]' : 'w-0 border-r-0',
+      )}
+    >
+      <div className="flex h-full w-[312px] shrink-0 flex-col">
+        {/* Top Brand + Controls */}
+        <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
+              ab
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-semibold leading-tight">{t.appTitle}</div>
+              <div className="truncate text-[11px] text-muted-foreground tabular-nums">
+                {tree && !tree.progress.complete
+                  ? t.indexing(tree.progress.indexed, tree.progress.total)
+                  : t.waitingSummary(tree?.counts.waiting || 0)}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={onToggleLocale}
+              title={locale === 'zh-TW' ? 'Switch to English' : '切換繁體中文'}
+              aria-label="Toggle language"
+            >
+              <Languages className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-7"
+              onClick={onToggleTheme}
+              title={dark ? 'Light theme' : 'Dark theme'}
+              aria-label="Toggle theme"
+            >
+              {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+            </Button>
+          </div>
+        </div>
+
+        {/* Navigation strip */}
+        <div className="grid grid-cols-5 gap-1 px-2.5 pb-2">
+          {navItems.map(({ view, label, Icon }) => {
+            const active = activeView === view;
+            return (
+              <button
+                key={view}
+                type="button"
+                onClick={() => onSelectView(view)}
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 rounded-md py-1.5 text-[11px] font-medium transition-colors',
+                  active
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+                )}
+              >
+                <Icon className="size-3.5" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quick filter input */}
+        <div className="px-2.5 pb-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              {...compositionProps}
+              onKeyDown={(e) => {
+                if (isComposingEvent(e)) return;
+                if (e.key === 'Escape' && quickQuery) {
+                  e.stopPropagation();
+                  setQuickQuery('');
+                }
+              }}
+              placeholder={t.searchPlaceholder}
+              className="h-8 bg-background pl-8 text-xs"
+            />
+          </div>
+        </div>
+
+        {/* Filter pills */}
+        <div className="flex flex-wrap gap-1 px-2.5 pb-2">
+          {filterChips.map((chip) => {
+            const active = filter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setFilter(chip.id)}
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors tabular-nums',
+                  active
+                    ? 'bg-primary text-primary-foreground'
+                    : 'bg-background/80 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground',
+                )}
+              >
+                <span>{chip.label}</span>
+                {typeof chip.count === 'number' && chip.count > 0 && (
+                  <span className={cn('text-[10px]', active ? 'opacity-90' : 'opacity-70')}>
+                    {chip.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <Separator />
+
+        {/* Project + Session + Todo Tree */}
+        <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="flex w-full flex-col gap-2 p-2">
+            {loading && !tree && (
+              <div className="flex flex-col gap-2 p-1">
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+                <Skeleton className="h-14 w-full" />
+              </div>
+            )}
+
+            {!loading && filteredProjects.length === 0 && (
+              <div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed p-5 text-center">
+                <div className="text-xs font-medium text-foreground">{t.emptySessions}</div>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  {t.emptySessionsHint}
+                </p>
+              </div>
+            )}
+
+            {filteredProjects.map((project) => {
+              const isCollapsed = Boolean(collapsedProjects[project.id]);
+              return (
+                <div key={project.id} className="flex flex-col gap-0.5">
+                  <div className="group flex items-center justify-between gap-1 rounded-md px-1.5 py-1 hover:bg-sidebar-accent/50">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedProjects((prev) => ({ ...prev, [project.id]: !prev[project.id] }))
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                    >
+                      {isCollapsed ? (
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="truncate text-xs font-semibold">{project.name}</span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5 tabular-nums">
+                      {project.waitingCount > 0 && (
+                        <span className="rounded-full bg-[var(--status-waiting)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--status-waiting)]">
+                          {project.waitingCount}
+                        </span>
+                      )}
+                      {project.unreadCount > 0 && (
+                        <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                          {project.unreadCount}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setAddingProjectId((cur) => (cur === project.id ? null : project.id))
+                        }
+                        title={t.addTodo}
+                        className="rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:bg-sidebar-accent hover:text-foreground group-hover:opacity-100"
+                      >
+                        <Plus className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {addingProjectId === project.id && (
+                    <div className="ml-4 flex flex-col gap-1.5 rounded-md border bg-background p-2">
+                      <Input
+                        value={todoTitle}
+                        onChange={(e) => setTodoTitle(e.target.value)}
+                        {...compositionProps}
+                        onKeyDown={(e) => {
+                          if (isComposingEvent(e)) return;
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            submitTodo(project.id);
+                          } else if (e.key === 'Escape') {
+                            setAddingProjectId(null);
+                          }
+                        }}
+                        placeholder={t.todoPlaceholder}
+                        className="h-7 text-xs"
+                        autoFocus
+                      />
+                      <Input
+                        value={todoLink}
+                        onChange={(e) => setTodoLink(e.target.value)}
+                        placeholder={t.linkPlaceholder}
+                        className="h-7 text-xs"
+                      />
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => setAddingProjectId(null)}
+                        >
+                          {t.cancel}
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="h-6 px-2 text-xs"
+                          onClick={() => submitTodo(project.id)}
+                        >
+                          {t.save}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {!isCollapsed && (
+                    <div className="flex flex-col gap-0.5 pl-2">
+                      {project.sessions.map((s) => {
+                        const selected = activeView === 'chat' && activeSessionId === s.id;
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => onSelectSession(s.id)}
+                            className={cn(
+                              'flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
+                              selected
+                                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                : 'hover:bg-sidebar-accent/55',
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <UnreadDot unread={s.unread} label={t.filterUnread} />
+                                {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
+                                <span
+                                  className={cn(
+                                    'truncate text-xs',
+                                    s.unread ? 'font-semibold text-foreground' : 'font-medium',
+                                  )}
+                                >
+                                  {s.title}
+                                </span>
+                              </div>
+                              <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                                {formatRelativeTime(s.lastActivityAt, locale)}
+                              </span>
+                            </div>
+
+                            {s.lastPreview && (
+                              <div className="truncate text-[11px] text-muted-foreground">
+                                {s.lastPreview}
+                              </div>
+                            )}
+
+                            {/* Orthogonal indicators: attention + hibernation + draft/queue NEVER overwrite each other */}
+                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                              <AttentionBadge attention={s.attention} locale={locale} compact />
+                              <HibernatedTag hibernated={s.hibernated} locale={locale} />
+                              {s.pendingQueueCount > 0 && (
+                                <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
+                                  {t.delivery.queued} {s.pendingQueueCount}
+                                </span>
+                              )}
+                              {s.hasDraft && (
+                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  {t.draftSaved}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+
+                      {/* Project To-dos inline in the same tree */}
+                      {project.todos.map((todo) => (
+                        <div
+                          key={todo.id}
+                          className="group flex items-start gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-sidebar-accent/40"
+                        >
+                          <Checkbox
+                            checked={todo.done}
+                            onCheckedChange={() => onToggleTodo(todo)}
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div
+                              className={cn(
+                                'truncate text-xs',
+                                todo.done && 'text-muted-foreground line-through',
+                              )}
+                            >
+                              {todo.title}
+                            </div>
+                            {todo.links.length > 0 && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {todo.links.map((lk, idx) => (
+                                  <a
+                                    key={`${todo.id}-lk-${idx}`}
+                                    href={lk.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-0.5 text-[10px] text-primary hover:underline"
+                                  >
+                                    <span>{lk.key || lk.type.toUpperCase()}</span>
+                                    <ExternalLink className="size-2.5" />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTodo(todo.id)}
+                            className="text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
+                            aria-label="Delete to-do"
+                          >
+                            <Trash2 className="size-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Unassigned to-dos */}
+            {tree && tree.unassignedTodos.length > 0 && (
+              <div className="flex flex-col gap-1 pt-2">
+                <div className="flex items-center justify-between px-2 text-[11px] font-semibold text-muted-foreground">
+                  <span>{t.todos}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAddingProjectId((c) => (c === '__global__' ? null : '__global__'))}
+                    className="rounded p-0.5 hover:bg-sidebar-accent hover:text-foreground"
+                    title={t.addTodo}
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                </div>
+                {tree.unassignedTodos.map((todo) => (
+                  <div
+                    key={todo.id}
+                    className="group flex items-start gap-2 rounded-md px-2.5 py-1.5 text-xs hover:bg-sidebar-accent/40"
+                  >
+                    <Checkbox
+                      checked={todo.done}
+                      onCheckedChange={() => onToggleTodo(todo)}
+                      className="mt-0.5"
+                    />
+                    <span
+                      className={cn(
+                        'min-w-0 flex-1 truncate',
+                        todo.done && 'text-muted-foreground line-through',
+                      )}
+                    >
+                      {todo.title}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteTodo(todo.id)}
+                      className="text-muted-foreground opacity-0 hover:text-destructive group-hover:opacity-100"
+                      aria-label="Delete to-do"
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
