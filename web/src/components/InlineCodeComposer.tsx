@@ -35,6 +35,9 @@ export function InlineCodeComposer({
   onKeyDown,
   onCompositionStart,
   onCompositionEnd,
+  vimMode = 'insert',
+  vimPending = '',
+  onExitNormalMode,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -44,6 +47,9 @@ export function InlineCodeComposer({
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   onCompositionStart?: () => void;
   onCompositionEnd?: () => void;
+  vimMode?: 'insert' | 'normal';
+  vimPending?: string;
+  onExitNormalMode?: () => void;
 }) {
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const [composing, setComposing] = useState(false);
@@ -73,10 +79,26 @@ export function InlineCodeComposer({
   return (
     <div
       className={cn(
-        'relative flex-1 overflow-hidden rounded-md border border-input bg-transparent shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30',
+        'relative flex-1 overflow-hidden rounded-md border bg-transparent shadow-xs transition-[color,box-shadow] focus-within:ring-[3px] dark:bg-input/30',
+        vimMode === 'normal'
+          ? 'border-[var(--status-waiting)] focus-within:border-[var(--status-waiting)] focus-within:ring-[var(--status-waiting)]/30'
+          : 'border-input focus-within:border-ring focus-within:ring-ring/50',
         hasFence ? 'min-h-[88px] max-h-56' : 'min-h-[44px] max-h-44',
       )}
     >
+      {vimMode === 'normal' && (
+        <button
+          type="button"
+          data-testid="vim-mode-pill"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onExitNormalMode?.()}
+          title="Vim NORMAL mode — press i/a or click to return to Insert mode"
+          className="absolute right-1.5 bottom-1.5 z-20 inline-flex items-center gap-1 rounded bg-[var(--status-waiting)]/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-[var(--status-waiting)] ring-1 ring-[var(--status-waiting)]/35 transition-colors hover:bg-[var(--status-waiting)]/25"
+        >
+          <span>NORMAL</span>
+          {vimPending && <span className="opacity-85">· {vimPending}</span>}
+        </button>
+      )}
       {/* Synced in-input syntax-highlighted backdrop (only active when ``` fence exists & not IME composing) */}
       {showHighlightOverlay && (
         <div
