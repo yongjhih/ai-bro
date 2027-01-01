@@ -14,6 +14,7 @@ import {
   Mail,
   MailOpen,
   Moon,
+  MoreHorizontal,
   PanelLeft,
   Paperclip,
   Pencil,
@@ -23,7 +24,6 @@ import {
   Search,
   Send,
   Shield,
-  SlidersHorizontal,
   Square,
   Sun,
   Terminal,
@@ -283,6 +283,8 @@ export function ConversationPane({
   const vimUndoRef = useRef<VimUndoEntry[]>([]);
   const readlineHistoryRef = useRef<ReadlineHistoryState>({ index: -1, savedDraft: '' });
   const dragDepthRef = useRef(0);
+  const handledDropsRef = useRef(new WeakSet<Event>());
+  const handleFilesRef = useRef<(fileList: FileList | File[]) => Promise<void>>(async () => {});
   const markReadPendingRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -743,20 +745,64 @@ export function ConversationPane({
     return [];
   };
 
-  // Prevent Chrome/Safari from navigating away to file:// if a file is dropped anywhere in the window
+  handleFilesRef.current = handleFiles;
+
+  // Capture-phase window drag-and-drop so file drops ALWAYS work even when a dropdown/popover is open
+  // (and never let Chrome/Safari navigate away to file://).
   useEffect(() => {
-    const preventNav = (e: globalThis.DragEvent) => {
-      if (isFileDrag(e.dataTransfer)) {
-        e.preventDefault();
+    const hasBlockingDialog = () =>
+      Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
+
+    const onWinDragEnter = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      if (hasBlockingDialog() || !session) return;
+      // Dismiss any open lightweight dropdown menu so it doesn't sit above the dropzone
+      if (document.querySelector('[role="menu"]')) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }
+      dragDepthRef.current += 1;
+      setDragActive(true);
+    };
+
+    const onWinDragOver = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      if (e.dataTransfer && !hasBlockingDialog() && session) {
+        e.dataTransfer.dropEffect = 'copy';
       }
     };
-    window.addEventListener('dragover', preventNav);
-    window.addEventListener('drop', preventNav);
-    return () => {
-      window.removeEventListener('dragover', preventNav);
-      window.removeEventListener('drop', preventNav);
+
+    const onWinDragLeave = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      if (hasBlockingDialog() || !session) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setDragActive(false);
     };
-  }, []);
+
+    const onWinDrop = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setDragActive(false);
+      if (hasBlockingDialog() || !session) return;
+      if (handledDropsRef.current.has(e)) return;
+      handledDropsRef.current.add(e);
+      const files = extractDroppedFiles(e.dataTransfer);
+      if (files.length > 0) handleFilesRef.current(files);
+    };
+
+    window.addEventListener('dragenter', onWinDragEnter, true);
+    window.addEventListener('dragover', onWinDragOver, true);
+    window.addEventListener('dragleave', onWinDragLeave, true);
+    window.addEventListener('drop', onWinDrop, true);
+    return () => {
+      window.removeEventListener('dragenter', onWinDragEnter, true);
+      window.removeEventListener('dragover', onWinDragOver, true);
+      window.removeEventListener('dragleave', onWinDragLeave, true);
+      window.removeEventListener('drop', onWinDrop, true);
+    };
+  }, [session?.id]);
 
   const handleSend = async () => {
     if (!session) return;
@@ -1102,11 +1148,18 @@ export function ConversationPane({
               </Button>
             )}
 
-            {/* Session actions menu: model, permission mode, snooze, hibernate/wake, interrupt */}
-            <DropdownMenu>
+            {/* Session overflow actions menu: snooze, hibernate/wake, interrupt */}
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-8" aria-label="Session controls">
-                  <SlidersHorizontal className="size-4" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  data-testid="session-more-actions-btn"
+                  title={locale === 'zh-TW' ? '更多操作' : locale === 'ja' ? 'その他の操作' : locale === 'ko' ? '더 보기' : 'More actions'}
+                  aria-label="More session actions"
+                >
+                  <MoreHorizontal className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
@@ -1204,6 +1257,8 @@ export function ConversationPane({
               e.stopPropagation();
               dragDepthRef.current = 0;
               setDragActive(false);
+              if (handledDropsRef.current.has(e.nativeEvent)) return;
+              handledDropsRef.current.add(e.nativeEvent);
               const files = extractDroppedFiles(e.dataTransfer);
               if (files.length > 0) handleFiles(files);
             }}

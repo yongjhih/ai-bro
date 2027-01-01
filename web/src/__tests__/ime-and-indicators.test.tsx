@@ -2181,4 +2181,92 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.keyDown(ta, { key: 'Enter', shiftKey: true });
     await waitFor(() => expect(sent).toEqual(['Line 1']));
   });
+
+  it('uses MoreHorizontal overflow icon and keeps drag-and-drop upload working while dropdown menu is open', async () => {
+    const uploadSpy = vi.spyOn(api, 'uploadFile').mockResolvedValue({
+      upload: {
+        id: 'up-dnd-menu',
+        filename: 'shot.png',
+        mimeType: 'image/png',
+        size: 4,
+        localPath: '/tmp/.ai-chat/uploads/up-dnd-menu-shot.png',
+        url: '/api/uploads/up-dnd-menu/shot.png',
+        isImage: true,
+      },
+    });
+    const sess: SessionDetail = {
+      id: 'agy:dnd-menu',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'DND with open menu',
+      defaultTitle: 'DND with open menu',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'Gemini Neon (High)',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'background',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    const moreBtn = screen.getByTestId('session-more-actions-btn');
+    expect(moreBtn).toBeTruthy();
+
+    // Open the overflow dropdown menu (modal={false} MUST NOT lock body pointer-events!)
+    fireEvent.pointerDown(moreBtn);
+    fireEvent.click(moreBtn);
+    expect(document.body.style.pointerEvents).not.toBe('none');
+
+    // Dropping a file on window while dropdown is open still uploads cleanly!
+    const file = new File(['data'], 'shot.png', { type: 'image/png' });
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: { types: ['Files'], files: [file], items: [{ kind: 'file', getAsFile: () => file }] },
+    });
+    window.dispatchEvent(dropEvent);
+
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
+    expect(uploadSpy.mock.calls[0][0].filename).toBe('shot.png');
+    uploadSpy.mockRestore();
+  });
 });

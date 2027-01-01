@@ -131,6 +131,8 @@ export function NewConversationPane({
   const vimUndoRef = useRef<VimUndoEntry[]>([]);
   const readlineHistoryRef = useRef<ReadlineHistoryState>({ index: -1, savedDraft: '' });
   const dragDepthRef = useRef(0);
+  const handledDropsRef = useRef(new WeakSet<Event>());
+  const handleFilesRef = useRef<(fileList: FileList | File[]) => Promise<void>>(async () => {});
 
   useEffect(() => {
     const resolved = resolveInitialProjectPath(preset, settings, knownProjects);
@@ -203,15 +205,52 @@ export function NewConversationPane({
     return types.includes('Files') || types.includes('application/x-moz-file');
   };
 
+  handleFilesRef.current = handleFiles;
+
   useEffect(() => {
-    const preventNav = (e: globalThis.DragEvent) => {
-      if (isFileDrag(e.dataTransfer)) e.preventDefault();
+    const hasBlockingDialog = () =>
+      Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'));
+    const onWinDragEnter = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      if (hasBlockingDialog()) return;
+      if (document.querySelector('[role="menu"]')) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }
+      dragDepthRef.current += 1;
+      setDragActive(true);
     };
-    window.addEventListener('dragover', preventNav);
-    window.addEventListener('drop', preventNav);
+    const onWinDragOver = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      if (e.dataTransfer && !hasBlockingDialog()) e.dataTransfer.dropEffect = 'copy';
+    };
+    const onWinDragLeave = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      if (hasBlockingDialog()) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setDragActive(false);
+    };
+    const onWinDrop = (e: globalThis.DragEvent) => {
+      if (!isFileDrag(e.dataTransfer)) return;
+      e.preventDefault();
+      dragDepthRef.current = 0;
+      setDragActive(false);
+      if (hasBlockingDialog()) return;
+      if (handledDropsRef.current.has(e)) return;
+      handledDropsRef.current.add(e);
+      const files = extractDroppedFiles(e.dataTransfer);
+      if (files.length > 0) handleFilesRef.current(files);
+    };
+    window.addEventListener('dragenter', onWinDragEnter, true);
+    window.addEventListener('dragover', onWinDragOver, true);
+    window.addEventListener('dragleave', onWinDragLeave, true);
+    window.addEventListener('drop', onWinDrop, true);
     return () => {
-      window.removeEventListener('dragover', preventNav);
-      window.removeEventListener('drop', preventNav);
+      window.removeEventListener('dragenter', onWinDragEnter, true);
+      window.removeEventListener('dragover', onWinDragOver, true);
+      window.removeEventListener('dragleave', onWinDragLeave, true);
+      window.removeEventListener('drop', onWinDrop, true);
     };
   }, []);
 
@@ -257,6 +296,8 @@ export function NewConversationPane({
     e.stopPropagation();
     dragDepthRef.current = 0;
     setDragActive(false);
+    if (handledDropsRef.current.has(e.nativeEvent)) return;
+    handledDropsRef.current.add(e.nativeEvent);
     const files = extractDroppedFiles(e.dataTransfer);
     if (files.length > 0) handleFiles(files);
   };
