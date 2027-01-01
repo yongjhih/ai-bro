@@ -30,9 +30,18 @@ function makeTempApp() {
   return { root, claudeDir, dataDir, sid };
 }
 
-test('Cross-origin access enforces local approval + WebAuthn ES256 Passkey login', async () => {
+test('Cross-origin access enforces automatic local popup + WebAuthn ES256 Passkey login', async () => {
   const { root, claudeDir, dataDir } = makeTempApp();
-  const app = await createApp({ dataDir, claudeDir, port: 0, pollIntervalMs: 0, adapters: ['claude-code'] });
+  const openedAuthUrls = [];
+  const app = await createApp({
+    dataDir,
+    claudeDir,
+    port: 0,
+    pollIntervalMs: 0,
+    adapters: ['claude-code'],
+    autoOpenAuth: true,
+    openAuthPrompt: (url) => openedAuthUrls.push(url),
+  });
   const { host, port } = await app.listen();
   const base = `http://${host}:${port}`;
   const externalOrigin = 'https://yongjhih.github.io';
@@ -42,7 +51,7 @@ test('Cross-origin access enforces local approval + WebAuthn ES256 Passkey login
     const denied = await fetch(`${base}/api/tree`, { headers: { Origin: externalOrigin } });
     assert.equal(denied.status, 403);
 
-    // 2. External origin requests access
+    // 2. External origin requests access -> server automatically triggers local /authorize popup!
     const reqRes = await (
       await fetch(`${base}/api/auth/origin-request`, {
         method: 'POST',
@@ -52,8 +61,19 @@ test('Cross-origin access enforces local approval + WebAuthn ES256 Passkey login
     ).json();
     assert.equal(reqRes.status, 'pending');
     assert.match(reqRes.code, /^\d{6}$/);
+    assert.equal(openedAuthUrls.length, 1);
+    assert.match(openedAuthUrls[0], /\/authorize\?origin=https%3A%2F%2Fyongjhih\.github\.io&code=\d{6}/);
 
-    // 3. External origin CANNOT self-approve
+    // 2b. Remote client can poll origin-status cleanly
+    const statusPending = await (
+      await fetch(`${base}/api/auth/origin-status?origin=${encodeURIComponent(externalOrigin)}`, {
+        headers: { Origin: externalOrigin },
+      })
+    ).json();
+    assert.equal(statusPending.status, 'pending');
+    assert.equal(statusPending.code, reqRes.code);
+
+    // 3. External origin CANNOT self-approve or self-deny
     const selfApprove = await fetch(`${base}/api/auth/origin-approve`, {
       method: 'POST',
       headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
@@ -61,13 +81,21 @@ test('Cross-origin access enforces local approval + WebAuthn ES256 Passkey login
     });
     assert.equal(selfApprove.status, 403);
 
-    // 4. Local user approves origin (no external Origin header)
+    // 4. Local user approves origin via /authorize UI (no external Origin header)
     const localApprove = await fetch(`${base}/api/auth/origin-approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ origin: externalOrigin }),
     });
     assert.equal(localApprove.status, 200);
+
+    const statusApproved = await (
+      await fetch(`${base}/api/auth/origin-status?origin=${encodeURIComponent(externalOrigin)}`, {
+        headers: { Origin: externalOrigin },
+      })
+    ).json();
+    assert.equal(statusApproved.status, 'approved');
+    assert.equal(statusApproved.hasPasskey, false);
 
     // 5. Even after approval, missing Passkey bearer token returns 401
     const noToken = await fetch(`${base}/api/tree`, { headers: { Origin: externalOrigin } });

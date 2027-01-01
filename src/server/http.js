@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { execFile } from 'node:child_process';
 import { URL } from 'node:url';
 import { resolveConfig } from '../config.js';
 import { StateStore } from '../state/store.js';
@@ -67,11 +68,26 @@ function isLocalOrigin(origin) {
   }
 }
 
+function openLocalBrowser(url) {
+  if (process.platform === 'win32') {
+    execFile('cmd', ['/c', 'start', '', url], () => {});
+  } else if (process.platform === 'darwin') {
+    execFile('open', [url], () => {});
+  } else {
+    execFile('xdg-open', [url], () => {});
+  }
+}
+
 export async function createApp(overrides = {}) {
   const config = resolveConfig(overrides);
   const store = new StateStore(config);
   const auth = new PasskeyAuthManager(config);
   const registry = overrides.registry || createDefaultRegistry(config, overrides);
+  const autoOpenAuth =
+    overrides.autoOpenAuth ??
+    (process.env.AI_BRO_AUTO_OPEN_AUTH !== '0' && !process.env.NODE_TEST_CONTEXT);
+  const openAuthPrompt = overrides.openAuthPrompt || openLocalBrowser;
+  const lastAuthPopupByOrigin = new Map();
 
   const index = new SessionIndex({
     registry,
@@ -109,8 +125,14 @@ export async function createApp(overrides = {}) {
     const origin = req.headers.origin;
     const localOrigin = isLocalOrigin(origin);
     const approvedExternalOrigin = Boolean(origin && !localOrigin && auth.isOriginApproved(origin));
+    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || `${config.host}:${config.port}`}`);
+    const pathname = reqUrl.pathname;
+    const isAuthHandshakeRoute =
+      pathname === '/api/auth/origin-request' ||
+      pathname === '/api/auth/origin-status' ||
+      pathname.startsWith('/api/auth/passkey/');
     const corsHeaders = {};
-    if (origin && (localOrigin || approvedExternalOrigin || req.url?.startsWith('/api/auth/origin-request'))) {
+    if (origin && (localOrigin || approvedExternalOrigin || isAuthHandshakeRoute)) {
       corsHeaders['Access-Control-Allow-Origin'] = origin;
       corsHeaders['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS';
       corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
@@ -123,14 +145,8 @@ export async function createApp(overrides = {}) {
       return;
     }
 
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || `${config.host}:${config.port}`}`);
-    const pathname = reqUrl.pathname;
-
     // Cross-origin protection: external origins MUST have local consent + valid Passkey token
-    // except for the public origin-request / passkey handshake endpoints.
-    const isAuthHandshakeRoute =
-      pathname === '/api/auth/origin-request' ||
-      pathname.startsWith('/api/auth/passkey/');
+    // except for the public origin-request / origin-status / passkey handshake endpoints.
     if (origin && !localOrigin && !isAuthHandshakeRoute) {
       if (!approvedExternalOrigin) {
         return sendJson(
@@ -165,12 +181,29 @@ export async function createApp(overrides = {}) {
         return sendJson(res, 200, auth.listOrigins(), corsHeaders);
       }
 
+      if (pathname === '/api/auth/origin-status' && req.method === 'GET') {
+        const targetOrigin = origin || reqUrl.searchParams.get('origin');
+        if (!targetOrigin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
+        return sendJson(res, 200, auth.getOriginStatus(targetOrigin), corsHeaders);
+      }
+
       if (pathname === '/api/auth/origin-request' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
         if (!targetOrigin) return sendJson(res, 400, { error: 'Origin is required' }, corsHeaders);
         const result = auth.requestOriginAccess(targetOrigin);
-        broadcast('auth.origin_requested', result);
+        if (result.status === 'pending') {
+          broadcast('auth.origin_requested', result);
+          const now = Date.now();
+          const lastPopup = lastAuthPopupByOrigin.get(result.origin) || 0;
+          if (autoOpenAuth && (result.isNewRequest || now - lastPopup > 15_000)) {
+            lastAuthPopupByOrigin.set(result.origin, now);
+            const addr = server.address();
+            const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
+            const authUrl = `http://${config.host}:${boundPort}/authorize?origin=${encodeURIComponent(result.origin)}&code=${encodeURIComponent(result.code)}`;
+            openAuthPrompt(authUrl, result);
+          }
+        }
         return sendJson(res, 200, result, corsHeaders);
       }
 
@@ -183,6 +216,17 @@ export async function createApp(overrides = {}) {
         const grant = auth.approveOrigin(body.origin, 'local-web');
         broadcast('auth.origin_approved', grant);
         return sendJson(res, 200, { ok: true, grant }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/origin-deny' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Origin denial MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
+        const denied = auth.denyOrigin(body.origin);
+        broadcast('auth.origin_denied', denied);
+        return sendJson(res, 200, { ok: true, ...denied }, corsHeaders);
       }
 
       if (pathname === '/api/auth/origin-revoke' && req.method === 'POST') {

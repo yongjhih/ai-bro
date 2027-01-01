@@ -67,9 +67,9 @@ src/
     <section class="section">
       <h2>3. 跨站授權與 Passkey 流程（GitHub Pages <code>/app</code>）</h2>
       <ol>
-        <li>外部網域（如 <code>https://yongjhih.github.io</code>）呼叫 <code>POST /api/auth/origin-request</code> 取得 6 碼核對碼。</li>
-        <li>使用者於本機執行 <code>ai-bro auth approve https://yongjhih.github.io</code> 或從本機頁同意。</li>
-        <li>瀏覽器使用 WebAuthn 註冊/驗證 ES256（P-256）Passkey，Server 以 Node 內建 <code>node:crypto</code> 驗證簽章並簽發短效 HMAC token。</li>
+        <li>外部網域（如 <code>https://yongjhih.github.io</code>）開啟 <code>/app</code> 時自動呼叫 <code>POST /api/auth/origin-request</code> 取得 6 碼核對碼。</li>
+        <li>本機 <code>ai-bro serve</code> 自動開啟本機授權頁（<code>/authorize</code>）並同步透過 SSE 彈出授權確認視窗，使用者無需輸入任何指令，直接點選「同意連線」。</li>
+        <li>遠端 <code>/app</code> 偵測已核准後自動喚起 WebAuthn Passkey（ES256 / P-256），Server 以 Node 內建 <code>node:crypto</code> 驗證 <code>rpIdHash</code>、UP 旗標、<code>signCount</code> 與簽章後簽發短效 HMAC token。</li>
         <li>Token 僅存於分頁隔離的 <code>sessionStorage</code>，絕不寫入跨 GitHub Pages 共用的 <code>localStorage</code>。</li>
       </ol>
     </section>

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { CheckCircle2, KeyRound, Laptop, ShieldCheck, Terminal } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, KeyRound, Laptop, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -37,51 +37,18 @@ export function RemoteConnectGate({
   const [serverUrl, setServerUrl] = useState(
     () => window.localStorage.getItem('ai-bro:server-url') || 'http://127.0.0.1:3847',
   );
-  const [step, setStep] = useState<'request' | 'consent' | 'passkey'>('request');
+  const [step, setStep] = useState<'connecting' | 'waiting_local' | 'passkey' | 'offline'>('connecting');
   const [code, setCode] = useState<string | null>(null);
+  const [hasPasskey, setHasPasskey] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const autoPasskeyAttemptedRef = useRef(false);
 
   const origin = window.location.origin;
   const base = serverUrl.replace(/\/+$/, '');
 
-  const handleRequestConsent = async () => {
-    setBusy(true);
-    setErrorMsg(null);
-    setStatusMsg(null);
-    try {
-      window.localStorage.setItem('ai-bro:server-url', base);
-      const res = await fetch(`${base}/api/auth/origin-request`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      if (data.status === 'approved') {
-        setStep('passkey');
-        setStatusMsg(
-          locale === 'zh-TW'
-            ? '本機已授權此來源，請繼續使用 Passkey 登入。'
-            : 'This origin is already approved locally. Continue with Passkey sign-in.',
-        );
-      } else {
-        setCode(data.code);
-        setStep('consent');
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Unable to reach local ai-bro serve. Make sure `ai-bro serve --daemon` is running.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRegisterPasskey = async () => {
+  const runPasskeyRegister = useCallback(async () => {
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -108,11 +75,11 @@ export function RemoteConnectGate({
         },
       })) as PublicKeyCredential | null;
 
-      if (!cred) throw new Error('Passkey registration was cancelled.');
+      if (!cred) throw new Error(locale === 'zh-TW' ? '已取消 Passkey 註冊。' : 'Passkey registration cancelled.');
       const response = cred.response as AuthenticatorAttestationResponse;
       const spki = response.getPublicKey?.();
       if (!spki) {
-        throw new Error('Browser did not expose SPKI public key (getPublicKey). Use Chrome/Safari/Edge.');
+        throw new Error('Browser did not expose SPKI public key (getPublicKey). Use Chrome, Safari, or Edge.');
       }
 
       const verifyRes = await fetch(`${base}/api/auth/passkey/register/verify`, {
@@ -129,17 +96,26 @@ export function RemoteConnectGate({
       const verify = await verifyRes.json();
       if (!verifyRes.ok) throw new Error(verify.error || `HTTP ${verifyRes.status}`);
 
-      // Store auth token strictly in tab-scoped sessionStorage (never shared localStorage on github.io)
       window.sessionStorage.setItem('ai-bro:auth-token', verify.token);
       onConnected();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      // If browser requires explicit click gesture after async polling, prompt cleanly without scary error
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        setStatusMsg(
+          locale === 'zh-TW'
+            ? '本機已同意連線！請點擊下方按鈕彈出 Passkey 完成驗證。'
+            : 'Approved locally! Click below to trigger Passkey verification.',
+        );
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setBusy(false);
     }
-  };
+  }, [base, origin, locale, onConnected]);
 
-  const handleLoginPasskey = async () => {
+  const runPasskeyLogin = useCallback(async () => {
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -164,7 +140,7 @@ export function RemoteConnectGate({
         },
       })) as PublicKeyCredential | null;
 
-      if (!cred) throw new Error('Passkey sign-in was cancelled.');
+      if (!cred) throw new Error(locale === 'zh-TW' ? '已取消 Passkey 登入。' : 'Passkey sign-in cancelled.');
       const response = cred.response as AuthenticatorAssertionResponse;
 
       const verifyRes = await fetch(`${base}/api/auth/passkey/login/verify`, {
@@ -184,11 +160,113 @@ export function RemoteConnectGate({
       window.sessionStorage.setItem('ai-bro:auth-token', verify.token);
       onConnected();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        setStatusMsg(
+          locale === 'zh-TW'
+            ? '本機已授權！請點擊下方按鈕以 Passkey（Touch ID / Windows Hello）登入。'
+            : 'Origin approved! Click below to sign in with your Passkey.',
+        );
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setBusy(false);
     }
-  };
+  }, [base, origin, locale, onConnected]);
+
+  const initiateConnection = useCallback(async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    setStep('connecting');
+    autoPasskeyAttemptedRef.current = false;
+    try {
+      window.localStorage.setItem('ai-bro:server-url', base);
+      const res = await fetch(`${base}/api/auth/origin-request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+
+      if (data.status === 'approved') {
+        setHasPasskey(Boolean(data.hasPasskey));
+        setStep('passkey');
+        setStatusMsg(
+          locale === 'zh-TW'
+            ? '本機已授權此網域，正在啟動 Passkey 驗證…'
+            : 'Origin approved locally. Starting Passkey verification…',
+        );
+      } else {
+        setCode(data.code);
+        setStep('waiting_local');
+        setStatusMsg(
+          locale === 'zh-TW'
+            ? '已自動在本機彈出授權確認視窗，點選「同意連線」後將自動啟用 Passkey。'
+            : 'An authorization window has opened locally. Click Approve there to trigger Passkey automatically.',
+        );
+      }
+    } catch {
+      setStep('offline');
+      setErrorMsg(
+        locale === 'zh-TW'
+          ? '找不到執行中的本機 ai-bro Server。請確認本機已啟動桌面版或 `ai-bro serve --daemon`。'
+          : 'Could not reach local ai-bro serve. Start the Desktop App or run `ai-bro serve --daemon`.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }, [base, origin, locale]);
+
+  // Automatically start handshake on page load — zero manual CLI steps!
+  useEffect(() => {
+    initiateConnection();
+  }, [initiateConnection]);
+
+  // Poll local server while waiting for the user to click Approve in the auto-opened localhost popup
+  useEffect(() => {
+    if (step !== 'waiting_local') return;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(
+          `${base}/api/auth/origin-status?origin=${encodeURIComponent(origin)}`,
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status === 'approved') {
+          setHasPasskey(Boolean(data.hasPasskey));
+          setStep('passkey');
+          setStatusMsg(
+            locale === 'zh-TW'
+              ? '本機已同意連線！正在自動彈出 Passkey…'
+              : 'Approved locally! Prompting for Passkey…',
+          );
+        } else if (data.status === 'denied') {
+          setStep('offline');
+          setErrorMsg(
+            locale === 'zh-TW'
+              ? '本機已拒絕本次連線請求。'
+              : 'The local authorization request was denied.',
+          );
+        }
+      } catch {
+        // ignore transient poll failure
+      }
+    }, 1200);
+    return () => window.clearInterval(timer);
+  }, [step, base, origin, locale]);
+
+  // Automatically pop Passkey as soon as local consent is approved
+  useEffect(() => {
+    if (step !== 'passkey' || autoPasskeyAttemptedRef.current) return;
+    autoPasskeyAttemptedRef.current = true;
+    if (hasPasskey) {
+      runPasskeyLogin();
+    } else {
+      runPasskeyRegister();
+    }
+  }, [step, hasPasskey, runPasskeyLogin, runPasskeyRegister]);
 
   return (
     <div className="flex h-full w-full items-center justify-center bg-background p-4">
@@ -202,8 +280,8 @@ export function RemoteConnectGate({
           </CardTitle>
           <CardDescription className="text-xs">
             {locale === 'zh-TW'
-              ? '對話紀錄只留在你的本機。跨站連線需先於本機同意此網域，再以 Passkey 登入。'
-              : 'Your conversations never leave your machine. Cross-origin access requires local origin approval followed by WebAuthn Passkey sign-in.'}
+              ? '對話內容只留在本機。首次連線會自動在本機彈出授權畫面，同意後直接以 Passkey 登入，不需要手動輸入指令。'
+              : 'Your sessions stay local. First-time connection automatically opens a local approval window and prompts Passkey sign-in — no terminal commands needed.'}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -218,48 +296,68 @@ export function RemoteConnectGate({
                 onChange={(e) => setServerUrl(e.target.value)}
                 className="font-mono text-xs"
               />
-              <Button onClick={handleRequestConsent} disabled={busy}>
-                {locale === 'zh-TW' ? '檢查授權' : 'Check access'}
+              <Button variant="outline" onClick={initiateConnection} disabled={busy} className="gap-1.5">
+                <RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
+                <span>{locale === 'zh-TW' ? '重新連線' : 'Reconnect'}</span>
               </Button>
             </div>
           </div>
 
-          {step === 'consent' && (
-            <Alert>
-              <Terminal className="size-4" />
-              <AlertDescription className="flex flex-col gap-2 text-xs">
-                <div>
-                  {locale === 'zh-TW'
-                    ? `請在本機終端機執行以下指令核准來源（核對碼：${code}）：`
-                    : `Run this command locally to approve this origin (code: ${code}):`}
+          {step === 'connecting' && (
+            <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+              <Loader2 className="size-4 animate-spin text-primary" />
+              <span>{locale === 'zh-TW' ? '正在偵測本機 ai-bro Server…' : 'Detecting local ai-bro Server…'}</span>
+            </div>
+          )}
+
+          {step === 'waiting_local' && (
+            <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4">
+              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
+                <span>{statusMsg}</span>
+              </div>
+              {code && (
+                <div className="flex items-baseline justify-between rounded-md border bg-background px-3 py-2">
+                  <span className="text-xs text-muted-foreground">
+                    {locale === 'zh-TW' ? '本機視窗核對碼' : 'Verification code'}
+                  </span>
+                  <span className="font-mono text-2xl font-bold tracking-[0.2em] text-foreground tabular-nums">
+                    {code}
+                  </span>
                 </div>
-                <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">
-                  ai-bro auth approve {origin}
-                </pre>
-                <div className="flex justify-end">
-                  <Button size="sm" variant="outline" onClick={handleRequestConsent} disabled={busy}>
-                    {locale === 'zh-TW' ? '我已在本地同意' : 'I approved it locally'}
-                  </Button>
-                </div>
-              </AlertDescription>
-            </Alert>
+              )}
+              <p className="text-[11px] text-muted-foreground">
+                {locale === 'zh-TW'
+                  ? '若瀏覽器未自動切換到本機分頁，請檢查系統彈出的 localhost 授權分頁或本機 ai-bro 視窗。'
+                  : 'If the local approval tab opened in the background, switch to it and click Approve.'}
+              </p>
+            </div>
           )}
 
           {step === 'passkey' && (
-            <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3">
+            <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4">
               <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                <ShieldCheck className="size-4 text-primary" />
+                <ShieldCheck className="size-4 shrink-0 text-primary" />
                 <span>{statusMsg}</span>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button onClick={handleLoginPasskey} disabled={busy} className="gap-1.5">
-                  <KeyRound className="size-4" />
-                  <span>{locale === 'zh-TW' ? '使用 Passkey 登入' : 'Sign in with Passkey'}</span>
-                </Button>
-                <Button variant="outline" onClick={handleRegisterPasskey} disabled={busy} className="gap-1.5">
-                  <CheckCircle2 className="size-4" />
-                  <span>{locale === 'zh-TW' ? '首次註冊 Passkey' : 'Register new Passkey'}</span>
-                </Button>
+                {hasPasskey ? (
+                  <>
+                    <Button onClick={runPasskeyLogin} disabled={busy} className="gap-1.5">
+                      <KeyRound className="size-4" />
+                      <span>{locale === 'zh-TW' ? '使用 Passkey 登入' : 'Sign in with Passkey'}</span>
+                    </Button>
+                    <Button variant="outline" onClick={runPasskeyRegister} disabled={busy} className="gap-1.5">
+                      <CheckCircle2 className="size-4" />
+                      <span>{locale === 'zh-TW' ? '新增另一把 Passkey' : 'Register another Passkey'}</span>
+                    </Button>
+                  </>
+                ) : (
+                  <Button onClick={runPasskeyRegister} disabled={busy} className="gap-1.5">
+                    <KeyRound className="size-4" />
+                    <span>{locale === 'zh-TW' ? '使用 Passkey 建立並登入' : 'Create Passkey & Sign in'}</span>
+                  </Button>
+                )}
               </div>
             </div>
           )}
