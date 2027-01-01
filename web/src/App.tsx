@@ -50,6 +50,8 @@ export default function App() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(initialRoute.sessionId);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
   activeSessionIdRef.current = activeSessionId;
+  const loadedSliceRef = useRef<{ sessionId: string; startIndex: number } | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
   const [tree, setTree] = useState<WorkspaceTree | null>(null);
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
@@ -135,13 +137,61 @@ export default function App() {
   const refreshSession = useCallback(async (id: string, { silent = false } = {}) => {
     if (!silent) setLoadingSession(true);
     try {
-      const detail = await api.session(id);
+      const slice = loadedSliceRef.current;
+      const opts =
+        slice && slice.sessionId === id ? { fromIndex: slice.startIndex } : { limit: 120 };
+      const detail = await api.session(id, opts);
+      if (detail.pagination) {
+        loadedSliceRef.current = { sessionId: id, startIndex: detail.pagination.startIndex };
+      }
       setActiveSession(detail);
     } catch {
       if (!silent) setActiveSession(null);
     } finally {
       if (!silent) setLoadingSession(false);
     }
+  }, []);
+
+  const handleLoadOlderMessages = useCallback(async (id: string) => {
+    if (loadingOlder) return;
+    const current = loadedSliceRef.current;
+    const before = current && current.sessionId === id ? current.startIndex : 0;
+    if (before <= 0) return;
+    setLoadingOlder(true);
+    try {
+      const older = await api.session(id, { limit: 120, before });
+      if (older.pagination) {
+        loadedSliceRef.current = { sessionId: id, startIndex: older.pagination.startIndex };
+      }
+      setActiveSession((prev) => {
+        if (!prev || prev.id !== id) return prev;
+        const existingIds = new Set(prev.messages.map((m) => m.id));
+        const prepended = older.messages.filter((m) => !existingIds.has(m.id));
+        return {
+          ...prev,
+          messages: [...prepended, ...prev.messages],
+          pagination: older.pagination
+            ? {
+                ...older.pagination,
+                endIndex: prev.pagination?.endIndex ?? older.pagination.totalMessages,
+              }
+            : prev.pagination,
+        };
+      });
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [loadingOlder]);
+
+  const handleEnsureMessageLoaded = useCallback(async (id: string, messageIndex: number) => {
+    const current = loadedSliceRef.current;
+    if (current && current.sessionId === id && messageIndex >= current.startIndex) return;
+    const fromIndex = Math.max(0, messageIndex - 15);
+    const detail = await api.session(id, { fromIndex });
+    if (detail.pagination) {
+      loadedSliceRef.current = { sessionId: id, startIndex: detail.pagination.startIndex };
+    }
+    setActiveSession(detail);
   }, []);
 
   useEffect(() => {
@@ -416,6 +466,9 @@ export default function App() {
             onPatchQueueItem={handlePatchQueueItem}
             onDeleteQueueItem={handleDeleteQueueItem}
             onClearFailedQueue={handleClearFailedQueue}
+            loadingOlder={loadingOlder}
+            onLoadOlderMessages={handleLoadOlderMessages}
+            onEnsureMessageLoaded={handleEnsureMessageLoaded}
           />
         )}
 

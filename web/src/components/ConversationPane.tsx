@@ -1,15 +1,15 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   BarChart3,
   Check,
   ChevronDown,
-  ChevronUp,
   Clock,
   Cpu,
   FileText,
   GitBranch,
+  Loader2,
   Mail,
   MailOpen,
   Moon,
@@ -53,6 +53,7 @@ import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
 import { SessionResourcesPanel, SessionResourcesPopover } from './SessionResourcesView';
+import { SessionSearchPanel } from './SessionSearchPanel';
 import { LiveActivityFeed } from './LiveActivityFeed';
 import { InlineCodeComposer } from './InlineCodeComposer';
 import { TokenMixBar } from './UsageCharts';
@@ -74,8 +75,14 @@ import type {
   MessageBlock,
   SessionDetail,
   SessionMessage,
+  SessionSearchResultItem,
+  SessionSearchRole,
   UploadedAttachment,
 } from '@/lib/types';
+
+const INITIAL_RENDER_ITEMS = 60;
+const RENDER_INCREMENT = 60;
+const SERVER_SEARCH_PAGE_SIZE = 30;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -123,6 +130,9 @@ interface ConversationPaneProps {
   ) => Promise<void>;
   onDeleteQueueItem?: (sessionId: string, queueId: string) => Promise<void>;
   onClearFailedQueue?: (sessionId: string) => Promise<void>;
+  loadingOlder?: boolean;
+  onLoadOlderMessages?: (sessionId: string) => Promise<void>;
+  onEnsureMessageLoaded?: (sessionId: string, messageIndex: number) => Promise<void>;
 }
 
 const ATTENTION_OPTIONS: AttentionState[] = [
@@ -203,6 +213,9 @@ export function ConversationPane({
   onPatchQueueItem,
   onDeleteQueueItem,
   onClearFailedQueue,
+  loadingOlder = false,
+  onLoadOlderMessages,
+  onEnsureMessageLoaded,
 }: ConversationPaneProps) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
@@ -212,7 +225,17 @@ export function ConversationPane({
   const [renameValue, setRenameValue] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [searchRole, setSearchRole] = useState<SessionSearchRole>('all');
+  const [searchIncludeThinking, setSearchIncludeThinking] = useState(false);
+  const [searchListExpanded, setSearchListExpanded] = useState(true);
+  const [activeSearchTarget, setActiveSearchTarget] = useState<SessionSearchResultItem | null>(null);
+  const [pendingScrollElementId, setPendingScrollElementId] = useState<string | null>(null);
+  const [serverSearchItems, setServerSearchItems] = useState<SessionSearchResultItem[]>([]);
+  const [serverSearchTotal, setServerSearchTotal] = useState(0);
+  const [serverSearchHasMore, setServerSearchHasMore] = useState(false);
+  const [serverSearchLoading, setServerSearchLoading] = useState(false);
+  const [renderedCount, setRenderedCount] = useState(INITIAL_RENDER_ITEMS);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem('ai-chat:inspector-width'));
@@ -229,6 +252,11 @@ export function ConversationPane({
   const [dragActive, setDragActive] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const messageScrollRef = useRef<HTMLDivElement | null>(null);
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
+  const scrollRestoreRef = useRef<number | null>(null);
+  const prevSessionIdRef = useRef<string | null>(null);
+  const prevLastMsgIdRef = useRef<string | null>(null);
   const draftTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -275,18 +303,209 @@ export function ConversationPane({
     [session?.messages],
   );
 
-  const searchMatches = useMemo(
-    () => (searchOpen ? findConversationMatches(groupedStream, searchQuery) : []),
-    [searchOpen, groupedStream, searchQuery],
+  // Incremental rendering window: render latest `renderedCount` items first, expanding upward on scroll
+  const visibleStartIdx = Math.max(0, groupedStream.length - renderedCount);
+  const visibleStream = useMemo(
+    () => groupedStream.slice(visibleStartIdx),
+    [groupedStream, visibleStartIdx],
+  );
+  const hiddenLocalCount = visibleStartIdx;
+  const hiddenServerCount = session?.pagination?.hasMoreBefore ? session.pagination.startIndex : 0;
+  const totalHiddenOlder = hiddenLocalCount + hiddenServerCount;
+
+  const useServerSearch = Boolean(session?.pagination?.hasMoreBefore);
+
+  // Fast local deferred search when all messages are already in memory
+  const localSearchMatches = useMemo(
+    () =>
+      searchOpen && !useServerSearch
+        ? findConversationMatches(groupedStream, deferredSearchQuery, {
+            role: searchRole,
+            includeThinking: searchIncludeThinking,
+          })
+        : [],
+    [searchOpen, useServerSearch, groupedStream, deferredSearchQuery, searchRole, searchIncludeThinking],
   );
 
-  const matchedIdSet = useMemo(() => new Set(searchMatches.map((m) => m.id)), [searchMatches]);
-  const activeSearchMatch =
-    searchMatches.length > 0 ? searchMatches[activeMatchIdx % searchMatches.length] : null;
-
+  // Debounced paginated server search when session has unloaded older history on server
   useEffect(() => {
-    setActiveMatchIdx(0);
-  }, [searchQuery, session?.id]);
+    if (!searchOpen || !useServerSearch || !session?.id) {
+      setServerSearchItems([]);
+      setServerSearchTotal(0);
+      setServerSearchHasMore(false);
+      setServerSearchLoading(false);
+      return;
+    }
+    const q = deferredSearchQuery.trim();
+    if (!q) {
+      setServerSearchItems([]);
+      setServerSearchTotal(0);
+      setServerSearchHasMore(false);
+      setServerSearchLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setServerSearchLoading(true);
+    const timer = window.setTimeout(() => {
+      api
+        .searchSession(session.id, {
+          q,
+          role: searchRole,
+          includeThinking: searchIncludeThinking,
+          offset: 0,
+          limit: SERVER_SEARCH_PAGE_SIZE,
+        })
+        .then((res) => {
+          if (cancelled) return;
+          setServerSearchItems(res.items);
+          setServerSearchTotal(res.total);
+          setServerSearchHasMore(res.hasMore);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setServerSearchItems([]);
+          setServerSearchTotal(0);
+          setServerSearchHasMore(false);
+        })
+        .finally(() => {
+          if (!cancelled) setServerSearchLoading(false);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchOpen, useServerSearch, session?.id, deferredSearchQuery, searchRole, searchIncludeThinking]);
+
+  const handleLoadMoreServerSearch = useCallback(() => {
+    if (!session?.id || serverSearchLoading || !serverSearchHasMore) return;
+    const q = deferredSearchQuery.trim();
+    if (!q) return;
+    setServerSearchLoading(true);
+    api
+      .searchSession(session.id, {
+        q,
+        role: searchRole,
+        includeThinking: searchIncludeThinking,
+        offset: serverSearchItems.length,
+        limit: SERVER_SEARCH_PAGE_SIZE,
+      })
+      .then((res) => {
+        setServerSearchItems((prev) => [...prev, ...res.items]);
+        setServerSearchTotal(res.total);
+        setServerSearchHasMore(res.hasMore);
+      })
+      .finally(() => setServerSearchLoading(false));
+  }, [
+    session?.id,
+    serverSearchLoading,
+    serverSearchHasMore,
+    deferredSearchQuery,
+    searchRole,
+    searchIncludeThinking,
+    serverSearchItems.length,
+  ]);
+
+  const searchResults = useServerSearch ? serverSearchItems : localSearchMatches;
+  const searchTotalCount = useServerSearch ? serverSearchTotal : localSearchMatches.length;
+
+  const matchedIdSet = useMemo(() => new Set(searchResults.map((m) => m.id)), [searchResults]);
+
+  // Preserve scroll position when prepending older messages (zero jump!)
+  useLayoutEffect(() => {
+    const prevHeight = scrollRestoreRef.current;
+    const el = messageScrollRef.current;
+    if (prevHeight !== null && el) {
+      scrollRestoreRef.current = null;
+      const diff = el.scrollHeight - prevHeight;
+      if (diff > 0) el.scrollTop += diff;
+    }
+  }, [visibleStream.length, session?.messages.length]);
+
+  const handleRevealOlder = useCallback(() => {
+    if (messageScrollRef.current) {
+      scrollRestoreRef.current = messageScrollRef.current.scrollHeight;
+    }
+    if (hiddenLocalCount > 0) {
+      setRenderedCount((c) => c + RENDER_INCREMENT);
+    } else if (session?.id && session.pagination?.hasMoreBefore && onLoadOlderMessages && !loadingOlder) {
+      setRenderedCount((c) => c + 120);
+      onLoadOlderMessages(session.id);
+    }
+  }, [hiddenLocalCount, session?.id, session?.pagination?.hasMoreBefore, onLoadOlderMessages, loadingOlder]);
+
+  // Auto-load older messages incrementally when scrolling near top of message list
+  useEffect(() => {
+    if (totalHiddenOlder <= 0 || loadingOlder) return;
+    const sentinel = topSentinelRef.current;
+    const root = messageScrollRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          handleRevealOlder();
+        }
+      },
+      { root, rootMargin: '180px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [totalHiddenOlder, loadingOlder, handleRevealOlder]);
+
+  // Click a search result item -> ensure loaded & rendered, expand trace if needed, scroll to exact bubble
+  const handleSelectSearchResult = useCallback(
+    async (item: SessionSearchResultItem) => {
+      if (!session) return;
+      setActiveSearchTarget(item);
+      setSearchListExpanded(false);
+
+      if (
+        typeof item.messageIndex === 'number' &&
+        session.pagination &&
+        item.messageIndex < session.pagination.startIndex &&
+        onEnsureMessageLoaded
+      ) {
+        await onEnsureMessageLoaded(session.id, item.messageIndex);
+      }
+
+      // Compute target elementId and ensure incremental render window covers it
+      const targetElemId =
+        item.elementId || (item.kind === 'trace_group' ? `trace-${item.id}` : `msg-${item.id}`);
+
+      // Expand renderedCount to cover target stream item (using totalMessages when server-loaded)
+      const targetStreamIdx =
+        typeof item.streamIndex === 'number'
+          ? item.streamIndex
+          : groupedStream.findIndex((entry) =>
+              entry.kind === 'trace_group' ? entry.id === item.id : entry.message.id === item.id,
+            );
+      if (targetStreamIdx >= 0) {
+        const needed = groupedStream.length - targetStreamIdx + 15;
+        setRenderedCount((cur) => Math.max(cur, needed));
+      } else if (typeof item.messageIndex === 'number' && session.pagination) {
+        const needed = session.pagination.totalMessages - item.messageIndex + 25;
+        setRenderedCount((cur) => Math.max(cur, needed));
+      } else {
+        setRenderedCount((cur) => Math.max(cur, groupedStream.length + 120));
+      }
+
+      setPendingScrollElementId(targetElemId);
+    },
+    [session, groupedStream, onEnsureMessageLoaded],
+  );
+
+  // Execute crisp post-layout scroll once target bubble is mounted in DOM
+  useEffect(() => {
+    if (!pendingScrollElementId) return;
+    const el = document.getElementById(pendingScrollElementId);
+    if (!el) return;
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollIntoView?.({ behavior: 'auto', block: 'center' });
+      setPendingScrollElementId(null);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pendingScrollElementId, visibleStream.length, session?.messages.length]);
 
   // Cmd/Ctrl+F opens in-session search (IME-safe)
   useEffect(() => {
@@ -296,6 +515,7 @@ export function ConversationPane({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setSearchOpen(true);
+        setSearchListExpanded(true);
         window.requestAnimationFrame(() => {
           searchInputRef.current?.focus();
           searchInputRef.current?.select();
@@ -305,13 +525,6 @@ export function ConversationPane({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [session?.id]);
-
-  // Scroll active in-session search match into view
-  useEffect(() => {
-    if (!searchOpen || !activeSearchMatch) return;
-    const el = document.getElementById(activeSearchMatch.elementId);
-    el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-  }, [searchOpen, activeSearchMatch?.elementId, activeMatchIdx]);
 
   // Sync draft when switching sessions (prefers server draft, falls back to localStorage)
   useEffect(() => {
@@ -325,7 +538,12 @@ export function ConversationPane({
     setRenameValue(session.title);
     setSearchOpen(false);
     setSearchQuery('');
-    setActiveMatchIdx(0);
+    setSearchRole('all');
+    setSearchIncludeThinking(false);
+    setSearchListExpanded(true);
+    setActiveSearchTarget(null);
+    setPendingScrollElementId(null);
+    setRenderedCount(INITIAL_RENDER_ITEMS);
     setEditingQueueId(null);
     setEditingQueueText('');
     setEditingQueueSuffix('');
@@ -335,26 +553,51 @@ export function ConversationPane({
     setActionNotice(null);
   }, [session?.id]);
 
-  // Auto-scroll to bottom or highlighted message
+  // Auto-scroll to bottom on session switch or new appended tail message (NOT when prepending older history!)
   useEffect(() => {
     if (!session) return;
     if (highlightMessageId) {
+      const idx = groupedStream.findIndex(
+        (entry) => entry.kind === 'message' && entry.message.id === highlightMessageId,
+      );
+      if (idx >= 0) {
+        const needed = groupedStream.length - idx + 10;
+        if (needed > renderedCount) setRenderedCount(needed);
+      }
       const el = document.getElementById(`msg-${highlightMessageId}`);
       if (el) {
         el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         return;
       }
     }
-    endRef.current?.scrollIntoView?.({ behavior: 'auto' });
+    const isNewSession = prevSessionIdRef.current !== session.id;
+    const lastMsgId = session.messages[session.messages.length - 1]?.id || null;
+    const hasNewTailMsg = Boolean(lastMsgId && lastMsgId !== prevLastMsgIdRef.current);
+    prevSessionIdRef.current = session.id;
+    prevLastMsgIdRef.current = lastMsgId;
+
+    // Only auto-scroll to bottom on initial session open or when a genuinely new tail message arrives
+    // (NEVER when prepending older history or jumping to a search hit!)
+    if (
+      (isNewSession || (hasNewTailMsg && scrollRestoreRef.current === null)) &&
+      !pendingScrollElementId &&
+      !activeSearchTarget
+    ) {
+      endRef.current?.scrollIntoView?.({ behavior: 'auto' });
+    }
   }, [
     session?.id,
-    session?.messages.length,
+    session?.messages,
     session?.queue.length,
     session?.attention,
     session?.liveActivity?.kind,
     session?.liveActivity?.actions?.length,
     session?.liveActivity?.thought,
     highlightMessageId,
+    groupedStream,
+    renderedCount,
+    pendingScrollElementId,
+    activeSearchTarget,
   ]);
 
   const quotedMessage = useMemo(() => {
@@ -630,9 +873,11 @@ export function ConversationPane({
                 setSearchOpen((prev) => {
                   const next = !prev;
                   if (next) {
+                    setSearchListExpanded(true);
                     window.requestAnimationFrame(() => searchInputRef.current?.focus());
                   } else {
                     setSearchQuery('');
+                    setActiveSearchTarget(null);
                   }
                   return next;
                 });
@@ -845,98 +1090,39 @@ export function ConversationPane({
               </div>
             )}
             {searchOpen && (
-              <div
-                data-testid="session-search-bar"
-                onMouseDown={(e) => e.stopPropagation()}
-                className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2"
-              >
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    ref={searchInputRef}
-                    data-testid="session-search-input"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    {...compositionProps}
-                    onKeyDown={(e) => {
-                      if (isComposingEvent(e)) return;
-                      if (e.key === 'Escape') {
-                        e.stopPropagation();
-                        setSearchOpen(false);
-                        setSearchQuery('');
-                      } else if (e.key === 'Enter' && searchMatches.length > 0) {
-                        e.preventDefault();
-                        setActiveMatchIdx((idx) =>
-                          e.shiftKey
-                            ? (idx - 1 + searchMatches.length) % searchMatches.length
-                            : (idx + 1) % searchMatches.length,
-                        );
-                      }
-                    }}
-                    placeholder={t.searchInSessionPlaceholder}
-                    className="h-8 bg-background pl-8 text-xs"
-                    autoFocus
-                  />
-                </div>
-                <span
-                  data-testid="session-search-count"
-                  className="min-w-16 text-right font-mono text-[11px] tabular-nums text-muted-foreground"
-                >
-                  {searchQuery.trim()
-                    ? searchMatches.length > 0
-                      ? `${(activeMatchIdx % searchMatches.length) + 1} / ${searchMatches.length}`
-                      : t.noSearchMatches
-                    : ''}
-                </span>
-                <div className="flex items-center gap-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    data-testid="session-search-prev"
-                    disabled={searchMatches.length === 0}
-                    onClick={() =>
-                      setActiveMatchIdx(
-                        (idx) => (idx - 1 + searchMatches.length) % searchMatches.length,
-                      )
-                    }
-                    title={t.prevMatch}
-                    aria-label={t.prevMatch}
-                  >
-                    <ChevronUp className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    data-testid="session-search-next"
-                    disabled={searchMatches.length === 0}
-                    onClick={() =>
-                      setActiveMatchIdx((idx) => (idx + 1) % searchMatches.length)
-                    }
-                    title={t.nextMatch}
-                    aria-label={t.nextMatch}
-                  >
-                    <ChevronDown className="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setSearchQuery('');
-                    }}
-                    title={t.cancel}
-                    aria-label={t.cancel}
-                  >
-                    <X className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
+              <SessionSearchPanel
+                query={searchQuery}
+                role={searchRole}
+                includeThinking={searchIncludeThinking}
+                results={searchResults}
+                totalCount={searchTotalCount}
+                hasMoreServer={useServerSearch && serverSearchHasMore}
+                loading={useServerSearch && serverSearchLoading}
+                activeResultId={activeSearchTarget?.id || null}
+                listExpanded={searchListExpanded}
+                locale={locale}
+                inputRef={searchInputRef}
+                onQueryChange={(q) => {
+                  setSearchQuery(q);
+                  setSearchListExpanded(true);
+                }}
+                onRoleChange={(r) => {
+                  setSearchRole(r);
+                  setSearchListExpanded(true);
+                }}
+                onIncludeThinkingChange={(next) => {
+                  setSearchIncludeThinking(next);
+                  setSearchListExpanded(true);
+                }}
+                onToggleListExpanded={() => setSearchListExpanded((v) => !v)}
+                onLoadMoreServer={handleLoadMoreServerSearch}
+                onSelectResult={handleSelectSearchResult}
+                onClose={() => {
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                  setActiveSearchTarget(null);
+                }}
+              />
             )}
 
             {session.unread && (
@@ -951,10 +1137,31 @@ export function ConversationPane({
               </button>
             )}
 
-            {/* Message Stream — full-width Messenger lane (AI hugs left edge, user hugs right edge) */}
-            <div className="flex-1 overflow-y-auto px-5 py-4">
+            {/* Message Stream — full-width Messenger lane with incremental loading & rendering */}
+            <div ref={messageScrollRef} className="flex-1 overflow-y-auto px-5 py-4">
               <div className="flex w-full flex-col gap-3">
-                {groupedStream.map((entry) => {
+                {totalHiddenOlder > 0 && (
+                  <div ref={topSentinelRef} className="flex items-center justify-center py-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="load-older-messages-btn"
+                      disabled={loadingOlder}
+                      onClick={handleRevealOlder}
+                      className="h-7 gap-1.5 rounded-full text-[11px] text-muted-foreground hover:text-foreground"
+                    >
+                      {loadingOlder && <Loader2 className="size-3 animate-spin" />}
+                      <span>
+                        {loadingOlder
+                          ? t.loadingOlderMessages
+                          : t.loadOlderMessages(totalHiddenOlder)}
+                      </span>
+                    </Button>
+                  </div>
+                )}
+
+                {visibleStream.map((entry) => {
                   // Consecutive thinking / tool-only messages collapse into ONE subtle disclosure row (no timestamp clutter)
                   if (entry.kind === 'trace_group') {
                     const toolCount = entry.blocks.filter(
@@ -967,8 +1174,8 @@ export function ConversationPane({
                         : `${entry.blocks.length} thinking / tool step${entry.blocks.length === 1 ? '' : 's'} collapsed`;
 
                     const isTraceActiveMatch =
-                      activeSearchMatch?.kind === 'trace_group' &&
-                      activeSearchMatch.id === entry.id;
+                      activeSearchTarget?.kind === 'trace_group' &&
+                      activeSearchTarget.id === entry.id;
                     const isTraceMatch = matchedIdSet.has(entry.id);
 
                     return (
@@ -1002,7 +1209,9 @@ export function ConversationPane({
                   const isUser = msg.side === 'right';
                   const isPinned = session.pinnedMessageIds.includes(msg.id);
                   const isActiveSearchMatch =
-                    activeSearchMatch?.kind === 'message' && activeSearchMatch.id === msg.id;
+                    activeSearchTarget !== null &&
+                    activeSearchTarget.kind !== 'trace_group' &&
+                    activeSearchTarget.id === msg.id;
                   const isSearchMatch = matchedIdSet.has(msg.id);
                   const isHighlighted = highlightMessageId === msg.id || isActiveSearchMatch;
                   const toolBlocks = msg.blocks.filter(

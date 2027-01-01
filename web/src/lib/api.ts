@@ -5,6 +5,8 @@ import type {
   LinkPreviewData,
   SearchResult,
   SessionDetail,
+  SessionSearchResponse,
+  SessionSearchRole,
   SessionSummary,
   TimelineEvent,
   UploadedAttachment,
@@ -53,7 +55,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<HealthInfo>('/api/health'),
   tree: () => request<WorkspaceTree>('/api/tree'),
-  session: (id: string) => request<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}`),
+  session: (id: string, opts?: { limit?: number; before?: number; fromIndex?: number }) => {
+    const q = new URLSearchParams();
+    if (opts?.limit !== undefined) q.set('limit', String(opts.limit));
+    if (opts?.before !== undefined) q.set('before', String(opts.before));
+    if (opts?.fromIndex !== undefined) q.set('fromIndex', String(opts.fromIndex));
+    const qs = q.toString();
+    return request<SessionDetail>(`/api/sessions/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`);
+  },
+  searchSession: (
+    id: string,
+    opts: {
+      q: string;
+      role?: SessionSearchRole;
+      includeThinking?: boolean;
+      offset?: number;
+      limit?: number;
+    },
+  ) => {
+    const params = new URLSearchParams({ q: opts.q });
+    if (opts.role) params.set('role', opts.role);
+    if (opts.includeThinking) params.set('includeThinking', 'true');
+    if (opts.offset !== undefined) params.set('offset', String(opts.offset));
+    if (opts.limit !== undefined) params.set('limit', String(opts.limit));
+    return request<SessionSearchResponse>(
+      `/api/sessions/${encodeURIComponent(id)}/search?${params.toString()}`,
+    );
+  },
   patchSession: (id: string, patch: Record<string, unknown>) =>
     request<{ sessionId: string; meta: Record<string, unknown> }>(
       `/api/sessions/${encodeURIComponent(id)}`,

@@ -10,6 +10,7 @@ import { createDefaultRegistry } from '../adapters/default-registry.js';
 import { SessionIndex } from '../services/session-index.js';
 import { DeliveryQueueService } from '../services/delivery-queue.js';
 import { searchWorkspace } from '../services/search.js';
+import { searchSessionMessages } from '../services/session-search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
 import { detectCapabilities } from '../services/capabilities.js';
 import {
@@ -568,6 +569,21 @@ export async function createApp(overrides = {}) {
         );
       }
 
+      const sessionSearchMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/search$/);
+      if (sessionSearchMatch && req.method === 'GET') {
+        const sessionId = decodeURIComponent(sessionSearchMatch[1]);
+        const detail = await index.getSessionDetail(sessionId);
+        if (!detail) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
+        const result = searchSessionMessages(detail.messages, {
+          query: reqUrl.searchParams.get('q') || '',
+          role: reqUrl.searchParams.get('role') || 'all',
+          includeThinking: reqUrl.searchParams.get('includeThinking') === 'true',
+          offset: Number(reqUrl.searchParams.get('offset') || 0),
+          limit: Number(reqUrl.searchParams.get('limit') || 30),
+        });
+        return sendJson(res, 200, result, corsHeaders);
+      }
+
       const sessionMatch = pathname.match(/^\/api\/sessions\/([^/]+)$/);
       if (sessionMatch) {
         const sessionId = decodeURIComponent(sessionMatch[1]);
@@ -581,7 +597,52 @@ export async function createApp(overrides = {}) {
             queue: detail.queue || [],
             uploadsDir: config.uploadsDir,
           });
-          return sendJson(res, 200, { ...detail, githubRepo, mentionedPrs, resources }, corsHeaders);
+
+          const allMessages = detail.messages || [];
+          const totalMessages = allMessages.length;
+          const limitParam = reqUrl.searchParams.get('limit');
+          const beforeParam = reqUrl.searchParams.get('before');
+          const fromIndexParam = reqUrl.searchParams.get('fromIndex');
+
+          let startIndex = 0;
+          let endIndex = totalMessages;
+          let slicedMessages = allMessages;
+
+          if (fromIndexParam !== null) {
+            const parsedFrom = Number(fromIndexParam);
+            if (Number.isFinite(parsedFrom)) {
+              startIndex = Math.max(0, Math.min(totalMessages, Math.floor(parsedFrom)));
+              slicedMessages = allMessages.slice(startIndex, totalMessages);
+            }
+          } else if (limitParam !== null) {
+            const limitNum = Math.min(500, Math.max(1, Number(limitParam) || 120));
+            const beforeNum =
+              beforeParam !== null && Number.isFinite(Number(beforeParam))
+                ? Math.max(0, Math.min(totalMessages, Math.floor(Number(beforeParam))))
+                : totalMessages;
+            endIndex = beforeNum;
+            startIndex = Math.max(0, endIndex - limitNum);
+            slicedMessages = allMessages.slice(startIndex, endIndex);
+          }
+
+          return sendJson(
+            res,
+            200,
+            {
+              ...detail,
+              messages: slicedMessages,
+              pagination: {
+                totalMessages,
+                startIndex,
+                endIndex,
+                hasMoreBefore: startIndex > 0,
+              },
+              githubRepo,
+              mentionedPrs,
+              resources,
+            },
+            corsHeaders,
+          );
         }
         if (req.method === 'PATCH') {
           const body = await readJsonBody(req);
