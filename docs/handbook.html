@@ -72,11 +72,11 @@ node bin/ai-chat.js serve --daemon --no-web</code></pre>
     <section class="section">
       <h2>真實 Session 驗收清單</h2>
       <ol>
-        <li>分別對 iTerm2 分頁中、背景執行中、與已結束的三種對話從網頁回覆並確認實際收到。</li>
+        <li>分別對 iTerm2 分頁中、背景執行中、休眠與已結束的對話（含 <code>claude-code</code> 與 <code>agy</code>）從網頁回覆，確認無頭掛上送訊或自動恢復終端皆實際收到並回覆。</li>
         <li>觸發選擇題（<code>AskUserQuestion</code>），在網頁點選選項後確認 AI 繼續執行。</li>
-        <li>以中文輸入法（注音／倉頡／拼音）選字時按 <code>Esc</code> 與上下鍵，確認不誤觸任何快捷鍵。</li>
-        <li>輸入草稿與排隊訊息後重新整理並重啟 <code>ai-chat serve --restart</code>，確認草稿與排隊皆保留。</li>
-        <li>休眠多個閒置對話後再喚醒，確認回到原本的 iTerm2 分頁且未蓋掉原狀態／未讀標記。</li>
+        <li>以中文輸入法（注音／倉頡／拼音）選字時按 <code>Esc</code> 與上下鍵，確認不誤觸 Vim Normal 模式或其他快捷鍵；於偏好設定切換 <code>Enter</code>／<code>Shift+Enter</code> 送出與中／英／日／韓語系。</li>
+        <li>輸入草稿、拖曳附圖與排隊訊息後重新整理並重啟 <code>ai-chat serve --restart</code>，確認文字草稿、草稿附件與排隊皆保留。</li>
+        <li>休眠多個閒置對話後再喚醒，確認回到原本終端且未蓋掉原狀態／未讀標記；撤銷遠端 Web Client 後確認進入閉鎖倒數、不會轟炸本機彈窗。</li>
       </ol>
     </section>
   </main>

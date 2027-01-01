@@ -40,9 +40,9 @@
       </div>
 
       <div class="media-frame">
-        <video controls autoplay muted loop playsinline poster="./assets/messenger.png?v=20270102b">
-          <source src="./assets/demo.mp4?v=20270102b" type="video/mp4" />
-          <img src="./assets/messenger.png?v=20270102b" alt="ai-chat Messenger 介面截圖" />
+        <video controls autoplay muted loop playsinline poster="./assets/messenger.png?v=20270102c">
+          <source src="./assets/demo.mp4?v=20270102c" type="video/mp4" />
+          <img src="./assets/messenger.png?v=20270102c" alt="ai-chat Messenger 介面截圖" />
         </video>
       </div>
     </section>
@@ -63,25 +63,25 @@
             <td><strong>Claude Code</strong></td>
             <td><code>~/.claude/projects</code>、<code>~/.claude/sessions</code></td>
             <td>iTerm2／背景／已結束自動辨識、選擇題與權限批准偵測、自動計費偵測</td>
-            <td>送前送後畫面驗證、持久化排隊、<code>claude --resume</code>、一鍵跳分頁、休眠與喚醒回原分頁</td>
+            <td>送前送後畫面驗證、持久化排隊、休眠無頭 <code>claude --resume -p</code>、一鍵跳分頁、休眠與喚醒回原分頁</td>
           </tr>
           <tr>
             <td><strong>Antigravity（<code>agy</code>）</strong></td>
             <td><code>~/.gemini/antigravity-cli/brain</code></td>
-            <td>自動歸類專案、即時偵測執行中終端與記憶體佔用、工具呼叫紀錄與全文搜尋</td>
-            <td>統一 Messenger 對話視圖、開啟新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取檔案與連結</td>
+            <td>自動歸類專案、即時偵測執行中終端與記憶體佔用、子代理收折與單對話增量搜尋</td>
+            <td>無頭 <code>agy --conversation -p</code> 掛上送訊（失敗自動恢復終端 <code>-i</code>）、免彈窗開新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取附件與連結</td>
           </tr>
           <tr>
             <td><strong>Codex</strong></td>
             <td><code>~/.codex/sessions</code></td>
-            <td>專案與 Git 分支、對話歷史、Token 統計、搜尋與時間軸</td>
-            <td>透過 <code>codex exec resume</code> 延續對話</td>
+            <td>專案與 Git 分支、對話歷史、Token 統計、搜尋與用量圖表</td>
+            <td>透過 <code>codex exec resume</code> 無頭延續對話</td>
           </tr>
           <tr>
             <td><strong>opencode</strong></td>
             <td><code>~/.local/share/opencode</code></td>
             <td>有安裝自動偵測，未安裝零干擾優雅降級</td>
-            <td>統一專案樹整理、搜尋與待辦關聯</td>
+            <td>透過 <code>opencode run --session</code> 送訊、統一專案樹整理與搜尋</td>
           </tr>
         </tbody>
       </table>
@@ -119,10 +119,10 @@
       <h2>實機畫面截圖</h2>
       <div class="two-col">
         <figure class="media-frame" style="margin:0">
-          <img src="./assets/messenger.png?v=20270102b" alt="ai-chat 左側專案樹與右側對話視窗" />
+          <img src="./assets/messenger.png?v=20270102c" alt="ai-chat 左側專案樹、輸入框模型與權限選擇器、底部 Status Bar" />
         </figure>
         <figure class="media-frame" style="margin:0">
-          <img src="./assets/usage.png?v=20270102b" alt="ai-chat 用量與計費模式分析" />
+          <img src="./assets/usage.png?v=20270102c" alt="ai-chat 每日用量趨勢、Token 組成與計費模式分析" />
         </figure>
       </div>
     </section>
@@ -131,20 +131,20 @@
       <h2>核心設計與不可妥協的安全底線</h2>
       <div class="two-col">
         <div class="panel">
-          <h3>寧可不送，也不要送錯</h3>
-          <p>打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報，絕不盲目送鍵。忙碌時自動排隊，重啟 server 後佇列與草稿依然保留。</p>
+          <h3>寧可不送，也不要送錯；休眠也能無頭續聊</h3>
+          <p>打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。</p>
         </div>
         <div class="panel">
-          <h3>對對話紀錄目錄嚴格唯讀、資料不離開本機</h3>
-          <p>對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey。</p>
+          <h3>嚴格唯讀、Passkey 授權與可撤銷閉鎖保護</h3>
+          <p>對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。</p>
         </div>
         <div class="panel">
-          <h3>獨立三軸標記、休眠關閉終端與叫回紀錄</h3>
-          <p>「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；對閒置對話按「休眠」可安全關閉對應終端來省記憶體，並保留完整「休眠紀錄」隨時一鍵叫回復原。中文輸入法選字時 Esc 與上下鍵絕不誤觸。</p>
+          <h3>獨立三軸標記、一鍵休眠與單對話增量搜尋</h3>
+          <p>「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；一鍵休眠閒置終端可釋放數 GB 記憶體並保留完整叫回紀錄；支援單對話角色篩選（預設排除思考步驟）增量搜尋與點擊精準定位、通用跳至終端機（cmux／iTerm2／Terminal.app）與捲動鎖定新訊提示。</p>
         </div>
         <div class="panel">
-          <h3>像通訊軟體一樣順手的對話體驗</h3>
-          <p>預設依最近互動排序（支援切換專案樹）、子代理收折於主對話底下、連續思考／工具紀錄合併收折、CLI 風格即時進度流與單一「停止思考」鈕、左右側欄可拖拉調寬、支援語法高亮與 <code>rejson</code> 遞迴展開、輸入框內直接高亮 <code>```</code> 與 <code>`inline`</code> 程式碼、拖曳／貼上上傳附圖預覽、排隊訊息即時編輯／取消與失敗訊息一鍵消除、提及 PR 檢視器、純 Hover 連結預覽，以及點擊對話才標為已讀。</p>
+          <h3>為工程師打磨的即時通訊輸入體驗</h3>
+          <p>輸入框直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。</p>
         </div>
         <div class="panel">
           <h3>多工具轉接器與雙模式 MCP</h3>

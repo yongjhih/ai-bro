@@ -44,15 +44,18 @@ src/
 │   ├── agy/                      # Antigravity (agy) 唯讀轉接器
 │   └── opencode/                 # opencode 唯讀轉接器
 ├── services/
-│   ├── session-index.js          # 最新優先漸進式索引（先載入最新 30 筆，其餘非同步補齊）
-│   ├── delivery-queue.js         # 持久化 FIFO 佇列（sending → queued → delivered → read_by_ai）
-│   ├── search.js                 # 單對話與全局搜尋
-│   ├── analytics.js              # 時間軸與 Token/花費統計
-│   └── integrations.js           # 選配 Jira / GitHub (gh) 整合（優雅降級）
-├── auth/passkey.js               # 跨站本機同意 + WebAuthn ES256 Passkey 驗證
+│   ├── session-index.js          # 最新優先漸進式索引、總用量彙總、子代理歸屬與即時思考流
+│   ├── delivery-queue.js         # 持久化 FIFO 佇列（sending → queued → delivered → read_by_ai，回覆後自動清理）
+│   ├── cli-spawn.js              # 跨平台安全 cwd／CLI 解析與無頭新對話啟動
+│   ├── terminal-launcher.js      # cmux / iTerm2 / Terminal.app / Windows Terminal 啟動與跳轉
+│   ├── session-search.js         # 單對話增量搜尋（角色篩選、預設排除思考步驟）
+│   ├── search.js                 # 全局搜尋
+│   ├── analytics.js              # 時間軸與 Token/花費統計圖表資料
+│   └── integrations.js           # 選配 Jira / GitHub (gh) 整合與對話資源自動提取
+├── auth/passkey.js               # 跨站本機同意 + WebAuthn ES256 Passkey + 連線細粒度撤銷、閉鎖期與稽核紀錄
 ├── mcp/server.js                 # 雙模式零依賴 MCP（stdio / HTTP + Web 導航）
-├── state/store.js                # 原子寫入 ~/.ai-chat/state.json（永不寫入 ~/.claude）
-└── server/http.js                # HTTP REST + SSE + /mcp + 靜態 Web UI</code></pre>
+├── state/store.js                # 原子寫入 ~/.ai-chat/state.json（草稿／附件／偏好設定，永不寫入 ~/.claude）
+└── server/http.js                # HTTP REST + SSE + /mcp + /api/settings + /authorize + 靜態 Web UI</code></pre>
     </section>
 
     <section class="section">
@@ -74,6 +77,7 @@ src/
         <li>本機 <code>ai-chat serve</code> 自動開啟本機授權頁（<code>/authorize</code>）並同步透過 SSE 彈出授權確認視窗，使用者無需輸入任何指令，直接點選「同意連線」。</li>
         <li>遠端 <code>/app</code> 偵測已核准後自動喚起 WebAuthn Passkey（ES256 / P-256），Server 以 Node 內建 <code>node:crypto</code> 驗證 <code>rpIdHash</code>、UP 旗標、<code>signCount</code> 與簽章後簽發短效 HMAC token。</li>
         <li>Token 僅存於分頁隔離的 <code>sessionStorage</code>，絕不寫入跨 GitHub Pages 共用的 <code>localStorage</code>。</li>
+        <li><strong>細粒度撤銷與防轟炸閉鎖</strong>：每個簽發的 client session（<code>jti</code>）、Passkey 與網站皆可在本機即時撤銷並立即中斷對應 SSE 連線；撤銷或拒絕後自動進入可設定閉鎖期（1 分鐘／5 分鐘／1 小時／24 小時或永久封鎖 <code>forever</code>），閉鎖期間回傳 <code>429</code>／<code>403</code> 並附上安全 CORS 標頭，不干擾本機畫面，同時記錄於授權請求稽核紀錄。</li>
       </ol>
     </section>
     <section class="section">
