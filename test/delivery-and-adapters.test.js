@@ -691,3 +691,40 @@ test('Settings API persists defaults, remembers lastUsedWorkdir, and AgyAdapter 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('DeliveryQueueService prunes completed read_by_ai items after reply and StateStore persists draftAttachments', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-prune-att-'));
+  try {
+    const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
+    const store = new StateStore(config);
+
+    // 1. Draft attachments persist across reload
+    const att = {
+      id: 'att-1',
+      filename: 'diagram.png',
+      mimeType: 'image/png',
+      size: 2048,
+      localPath: '/tmp/uploads/att-1-diagram.png',
+      url: '/api/uploads/att-1/diagram.png',
+      isImage: true,
+    };
+    store.updateSessionMeta('s-draft', { draft: 'look at this', draftAttachments: [att] });
+    const reloaded = new StateStore(config);
+    assert.equal(reloaded.getSessionMeta('s-draft').draftAttachments.length, 1);
+    assert.equal(reloaded.getSessionMeta('s-draft').draftAttachments[0].filename, 'diagram.png');
+
+    // 2. reconcileDelivered prunes completed read_by_ai items once session advances past updatedAt & is not running
+    const item = store.enqueueMessage({ sessionId: 's-done', text: 'Done msg', delivery: 'read_by_ai' });
+    const laterIso = new Date(new Date(item.updatedAt).getTime() + 5000).toISOString();
+    const fakeIndex = {
+      on() {},
+      listSessions: () => [{ id: 's-done', lastActivityAt: laterIso, attention: 'idle' }],
+      scan: async () => {},
+    };
+    const dq = new DeliveryQueueService({ store, index: fakeIndex, registry: new AdapterRegistry(), drainIntervalMs: 0 });
+    dq.reconcileDelivered();
+    assert.equal(store.listQueue('s-done').length, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

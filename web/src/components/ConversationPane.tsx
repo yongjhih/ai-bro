@@ -590,7 +590,21 @@ export function ConversationPane({
     setEditingQueueId(null);
     setEditingQueueText('');
     setEditingQueueSuffix('');
-    setAttachments([]);
+    let hydratedAttachments: UploadedAttachment[] = Array.isArray(session.draftAttachments)
+      ? session.draftAttachments
+      : [];
+    if (hydratedAttachments.length === 0) {
+      try {
+        const savedAtts = window.localStorage.getItem(`ai-chat:draft-attachments:${session.id}`);
+        if (savedAtts) {
+          const parsed = JSON.parse(savedAtts);
+          if (Array.isArray(parsed) && parsed.length > 0) hydratedAttachments = parsed;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setAttachments(hydratedAttachments);
     setDragActive(false);
     dragDepthRef.current = 0;
     setActionNotice(null);
@@ -698,6 +712,22 @@ export function ConversationPane({
     if (session) persistDraft(session.id, draft, msg.id);
   };
 
+  const persistDraftAttachments = (sessionId: string, nextAttachments: UploadedAttachment[]) => {
+    try {
+      if (nextAttachments.length > 0) {
+        window.localStorage.setItem(
+          `ai-chat:draft-attachments:${sessionId}`,
+          JSON.stringify(nextAttachments),
+        );
+      } else {
+        window.localStorage.removeItem(`ai-chat:draft-attachments:${sessionId}`);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    api.patchSession(sessionId, { draftAttachments: nextAttachments }).catch(() => {});
+  };
+
   const handleFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList || []);
     if (files.length === 0 || !session) return;
@@ -714,7 +744,11 @@ export function ConversationPane({
         });
         uploaded.push(res.upload);
       }
-      setAttachments((prev) => [...prev, ...uploaded]);
+      setAttachments((prev) => {
+        const next = [...prev, ...uploaded];
+        persistDraftAttachments(session.id, next);
+        return next;
+      });
     } catch (err) {
       setActionNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -856,16 +890,19 @@ export function ConversationPane({
         payload: currentAttachments.length > 0 ? { attachments: currentAttachments } : undefined,
       });
       window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
+      window.localStorage.removeItem(`ai-chat:draft-attachments:${session.id}`);
     } catch (err) {
       const status = (err as { status?: number })?.status;
       if (status && status >= 400 && status < 500) {
         // Server persisted the queue item (e.g. HTTP 409 delivery failed) -> safe to clear local draft
         window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
+        window.localStorage.removeItem(`ai-chat:draft-attachments:${session.id}`);
       } else {
         // Network failure / server restarting -> restore draft & attachments so NOTHING is ever lost!
         setDraft(prevDraft);
         setQuoteId(currentQuote);
         setAttachments(currentAttachments);
+        persistDraftAttachments(session.id, currentAttachments);
       }
       setActionNotice(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1518,21 +1555,47 @@ export function ConversationPane({
                   )}
 
                 {/* Outbound Queued / Sending / Delivered / AI Read / Failed messages appear immediately on the right.
-                    Deduplicate delivered/read_by_ai bubbles once the exact user message appears in the synced transcript. */}
-                {session.queue
-                  .filter((q) => {
+                    Deduplicate delivered/read_by_ai bubbles once the user message appears in the synced transcript
+                    OR once an assistant reply has already landed after this message! */}
+                {(() => {
+                  const latestAssistantReplyMs = session.messages.reduce((maxMs, m) => {
+                    if (m.role !== 'assistant' || !m.text?.trim() || !m.timestamp) return maxMs;
+                    const ts = new Date(m.timestamp).getTime();
+                    return Number.isFinite(ts) && ts > maxMs ? ts : maxMs;
+                  }, 0);
+                  const normText = (s: string) =>
+                    s
+                      .replace(/\[Attachment:[^\]]+\]/g, '')
+                      .replace(/\s+/g, ' ')
+                      .trim();
+                  return session.queue.filter((q) => {
                     if (q.delivery !== 'delivered' && q.delivery !== 'read_by_ai') return true;
-                    const qText = q.text.trim();
                     const qCreatedMs = q.createdAt ? new Date(q.createdAt).getTime() : 0;
+                    // If the AI already sent a reply AFTER this outbound message, never leave a stale bubble below it
+                    if (qCreatedMs && latestAssistantReplyMs > qCreatedMs + 1000) return false;
+                    const qRaw = q.text.trim();
+                    const qClean = normText(qRaw);
+                    const qFirstLine =
+                      qRaw
+                        .split('\n')
+                        .map((l) => l.trim())
+                        .find((l) => l && !l.startsWith('[Attachment:')) || '';
                     const alreadyInTranscript = session.messages.some((m) => {
                       if (m.role !== 'user' && m.side !== 'right') return false;
-                      if (m.text.trim() !== qText) return false;
-                      if (!qCreatedMs || !m.timestamp) return true;
-                      return new Date(m.timestamp).getTime() >= qCreatedMs - 15_000;
+                      if (qCreatedMs && m.timestamp) {
+                        const mTs = new Date(m.timestamp).getTime();
+                        if (Number.isFinite(mTs) && mTs < qCreatedMs - 30_000) return false;
+                      }
+                      const mRaw = m.text.trim();
+                      if (mRaw === qRaw) return true;
+                      const mClean = normText(mRaw);
+                      if (qClean && mClean && (mClean === qClean || mClean.includes(qClean))) return true;
+                      if (qFirstLine.length >= 4 && mRaw.includes(qFirstLine)) return true;
+                      return false;
                     });
                     return !alreadyInTranscript;
-                  })
-                  .map((q) => {
+                  });
+                })().map((q) => {
                   const explicitAtts = Array.isArray(q.payload?.attachments)
                     ? (q.payload.attachments as UploadedAttachment[])
                     : null;
@@ -1896,7 +1959,11 @@ export function ConversationPane({
                         <button
                           type="button"
                           onClick={() =>
-                            setAttachments((prev) => prev.filter((item) => item.id !== att.id))
+                            setAttachments((prev) => {
+                              const next = prev.filter((item) => item.id !== att.id);
+                              persistDraftAttachments(session.id, next);
+                              return next;
+                            })
                           }
                           title={t.removeAttachment}
                           aria-label={t.removeAttachment}

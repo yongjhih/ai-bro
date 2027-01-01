@@ -29,6 +29,28 @@ function createDefaultState() {
   };
 }
 
+function sanitizeDraftAttachments(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const a of list) {
+    if (!a || typeof a !== 'object' || !a.id || !a.localPath || !a.url) continue;
+    const id = String(a.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      filename: String(a.filename || 'file'),
+      mimeType: String(a.mimeType || 'application/octet-stream'),
+      size: Number(a.size || 0),
+      localPath: String(a.localPath),
+      url: String(a.url),
+      isImage: Boolean(a.isImage),
+    });
+  }
+  return out;
+}
+
 function normalizeSessionMeta(meta = {}) {
   return {
     title: typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : null,
@@ -43,6 +65,7 @@ function normalizeSessionMeta(meta = {}) {
     hibernated: meta.hibernated && typeof meta.hibernated === 'object' ? meta.hibernated : null,
     draft: typeof meta.draft === 'string' ? meta.draft : '',
     draftQuoteId: typeof meta.draftQuoteId === 'string' ? meta.draftQuoteId : null,
+    draftAttachments: sanitizeDraftAttachments(meta.draftAttachments),
     pinnedMessageIds: Array.isArray(meta.pinnedMessageIds) ? [...new Set(meta.pinnedMessageIds)] : [],
     modelOverride: typeof meta.modelOverride === 'string' && meta.modelOverride.trim() ? meta.modelOverride.trim() : null,
     permissionModeOverride:
@@ -143,6 +166,9 @@ export class StateStore extends EventEmitter {
     }
     if ('draftQuoteId' in patch) {
       next.draftQuoteId = typeof patch.draftQuoteId === 'string' ? patch.draftQuoteId : null;
+    }
+    if ('draftAttachments' in patch) {
+      next.draftAttachments = sanitizeDraftAttachments(patch.draftAttachments);
     }
     if ('pinnedMessageIds' in patch && Array.isArray(patch.pinnedMessageIds)) {
       next.pinnedMessageIds = [...new Set(patch.pinnedMessageIds.map(String))];

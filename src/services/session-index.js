@@ -286,7 +286,10 @@ export class SessionIndex extends EventEmitter {
       snoozedUntil: meta.snoozedUntil,
       runtimeKind: runtime ? runtime.runtimeKind : 'ended',
       runtime,
-      hasDraft: Boolean(meta.draft && meta.draft.trim()),
+      hasDraft: Boolean(
+        (meta.draft && meta.draft.trim()) ||
+          (Array.isArray(meta.draftAttachments) && meta.draftAttachments.length > 0),
+      ),
       pendingQueueCount,
       failedQueueCount,
       fileSize: summary.size,
@@ -697,6 +700,7 @@ export class SessionIndex extends EventEmitter {
       liveActivity: this._computeLiveActivity(session.attention, detailEntry.data.messages),
       draft: meta.draft,
       draftQuoteId: meta.draftQuoteId,
+      draftAttachments: meta.draftAttachments || [],
       pinnedMessageIds: meta.pinnedMessageIds,
       queue,
       messages: detailEntry.data.messages,

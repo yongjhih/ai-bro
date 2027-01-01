@@ -314,6 +314,7 @@ export interface SessionDetail extends SessionSummary {
   pagination?: SessionPagination;
   draft: string;
   draftQuoteId: string | null;
+  draftAttachments?: UploadedAttachment[];
   pinnedMessageIds: string[];
   queue: QueueItem[];
   messages: SessionMessage[];
