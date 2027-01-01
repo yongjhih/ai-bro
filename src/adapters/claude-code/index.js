@@ -58,20 +58,47 @@ export class ClaudeCodeAdapter extends BaseAdapter {
         continue;
       }
       for (const f of files) {
-        if (!f.isFile() || !f.name.endsWith('.jsonl')) continue;
-        const filePath = path.join(projPath, f.name);
-        try {
-          const stat = await fs.promises.stat(filePath);
-          descriptors.push({
-            adapterId: this.id,
-            sessionId: f.name.slice(0, -'.jsonl'.length),
-            encodedProjectDir: dirent.name,
-            filePath,
-            size: stat.size,
-            mtimeMs: stat.mtimeMs,
-          });
-        } catch {
-          // file vanished mid-scan
+        if (f.isFile() && f.name.endsWith('.jsonl')) {
+          const filePath = path.join(projPath, f.name);
+          try {
+            const stat = await fs.promises.stat(filePath);
+            descriptors.push({
+              adapterId: this.id,
+              sessionId: f.name.slice(0, -'.jsonl'.length),
+              parentSessionId: null,
+              isSubagent: false,
+              encodedProjectDir: dirent.name,
+              filePath,
+              size: stat.size,
+              mtimeMs: stat.mtimeMs,
+            });
+          } catch {
+            // file vanished mid-scan
+          }
+        } else if (f.isDirectory() && !f.name.startsWith('.') && f.name !== 'memory') {
+          // Discover Claude Code subagent transcripts under <project>/<parentSessionId>/subagents/*.jsonl
+          const subDir = path.join(projPath, f.name, 'subagents');
+          if (!fs.existsSync(subDir)) continue;
+          try {
+            const subFiles = await fs.promises.readdir(subDir, { withFileTypes: true });
+            for (const sf of subFiles) {
+              if (!sf.isFile() || !sf.name.endsWith('.jsonl')) continue;
+              const sfPath = path.join(subDir, sf.name);
+              const stat = await fs.promises.stat(sfPath);
+              descriptors.push({
+                adapterId: this.id,
+                sessionId: `${f.name}::${sf.name.slice(0, -'.jsonl'.length)}`,
+                parentSessionId: f.name,
+                isSubagent: true,
+                encodedProjectDir: dirent.name,
+                filePath: sfPath,
+                size: stat.size,
+                mtimeMs: stat.mtimeMs,
+              });
+            }
+          } catch {
+            // ignore unreadable subagents dir
+          }
         }
       }
     }

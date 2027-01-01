@@ -78,6 +78,11 @@ export class AgyAdapter extends BaseAdapter {
     let lastRole = null;
     let lastStatus = null;
     let workspaceHint = null;
+    let parentSessionId = null;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let cacheReadTokens = 0;
+    let model = 'antigravity';
     const messages = [];
     const timeline = [];
 
@@ -97,6 +102,27 @@ export class AgyAdapter extends BaseAdapter {
         lastActivityAt = ts;
       }
       lastStatus = obj.status || lastStatus;
+
+      // Detect subagent parent from the opening SYSTEM_MESSAGE (`sender=<parentUuid>`)
+      if (
+        !parentSessionId &&
+        idx <= 3 &&
+        (obj.source === 'SYSTEM' || obj.type === 'SYSTEM_MESSAGE') &&
+        typeof obj.content === 'string'
+      ) {
+        const senderMatch = obj.content.match(/sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\s|$)/i);
+        if (senderMatch) {
+          parentSessionId = `agy:${senderMatch[1]}`;
+          const contentMatch = obj.content.match(/content=([^\n]+)/);
+          if (contentMatch && !firstPrompt) {
+            firstPrompt = contentMatch[1].trim();
+          }
+          const wsMatch = obj.content.match(/(\/Users\/[^/\s]+\/works\/[^/\s.,;:'"]+)/);
+          if (wsMatch && !workspaceHint) {
+            workspaceHint = wsMatch[1];
+          }
+        }
+      }
 
       if (obj.source === 'USER_EXPLICIT' || obj.type === 'USER_INPUT') {
         const text = String(obj.content || '')
@@ -125,6 +151,11 @@ export class AgyAdapter extends BaseAdapter {
           });
         }
       } else if (obj.source === 'MODEL' && obj.type === 'PLANNER_RESPONSE') {
+        if (obj.model) model = obj.model;
+        inputTokens += Number(obj.input_tokens || 0);
+        outputTokens += Number(obj.output_tokens || 0);
+        cacheReadTokens += Number(obj.cache_read_tokens || 0);
+
         const text = String(obj.content || '').trim();
         const blocks = [];
         if (text) blocks.push({ type: 'text', text });
@@ -156,7 +187,7 @@ export class AgyAdapter extends BaseAdapter {
             timestamp: ts,
             text,
             blocks,
-            model: 'antigravity',
+            model,
           });
         }
       }
@@ -170,6 +201,20 @@ export class AgyAdapter extends BaseAdapter {
       lastRole,
       lastStatus,
       workspaceHint,
+      parentSessionId,
+      model,
+      usage: {
+        inputTokens,
+        outputTokens,
+        cacheReadTokens,
+        cacheCreationTokens: 0,
+        totalTokens: inputTokens + outputTokens + cacheReadTokens,
+        costUSD: 0,
+        byModel:
+          inputTokens + outputTokens > 0
+            ? [{ model, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens: 0, costUSD: 0 }]
+            : [],
+      },
       messages,
       timeline,
     };
@@ -181,6 +226,8 @@ export class AgyAdapter extends BaseAdapter {
     const projectName = parsed.workspaceHint ? path.basename(parsed.workspaceHint) : 'Antigravity';
     return {
       sessionId: descriptor.sessionId,
+      parentSessionId: parsed.parentSessionId,
+      isSubagent: Boolean(parsed.parentSessionId),
       adapterId: this.id,
       filePath: descriptor.filePath,
       size: descriptor.size,
@@ -193,9 +240,9 @@ export class AgyAdapter extends BaseAdapter {
       lastPreview: parsed.lastPreview,
       startedAt: parsed.startedAt || new Date(descriptor.mtimeMs).toISOString(),
       lastActivityAt: parsed.lastActivityAt || new Date(descriptor.mtimeMs).toISOString(),
-      model: 'antigravity',
+      model: parsed.model,
       permissionMode: 'default',
-      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, totalTokens: 0, costUSD: 0 },
+      usage: parsed.usage,
       lastEventRole: parsed.lastRole,
       lastStatus: parsed.lastStatus,
       pendingTools: [],
@@ -209,20 +256,12 @@ export class AgyAdapter extends BaseAdapter {
       cwd: parsed.workspaceHint,
       gitBranch: null,
       permissionMode: 'default',
-      model: 'antigravity',
+      model: parsed.model,
       messages: parsed.messages,
       timeline: parsed.timeline,
       pendingTools: [],
       pendingChoice: null,
-      usage: {
-        inputTokens: 0,
-        outputTokens: 0,
-        cacheReadTokens: 0,
-        cacheCreationTokens: 0,
-        totalTokens: 0,
-        costUSD: 0,
-        byModel: [],
-      },
+      usage: parsed.usage,
     };
   }
 

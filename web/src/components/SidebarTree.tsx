@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  CornerDownRight,
   ExternalLink,
   FolderGit2,
   Languages,
@@ -76,6 +77,7 @@ export function SidebarTree({
   const [filter, setFilter] = useState<SidebarFilter>('all');
   const [quickQuery, setQuickQuery] = useState('');
   const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({});
+  const [expandedSubagents, setExpandedSubagents] = useState<Record<string, boolean>>({});
   const [addingProjectId, setAddingProjectId] = useState<string | null>(null);
   const [todoTitle, setTodoTitle] = useState('');
   const [todoLink, setTodoLink] = useState('');
@@ -83,17 +85,28 @@ export function SidebarTree({
   const filteredProjects = useMemo(() => {
     if (!tree) return [];
     const q = quickQuery.trim().toLowerCase();
+    const matchesSearch = (s: SessionSummary) =>
+      !q ||
+      s.title.toLowerCase().includes(q) ||
+      s.projectName.toLowerCase().includes(q) ||
+      s.lastPreview.toLowerCase().includes(q);
+
     return tree.projects
       .map((p) => {
-        const sessions = p.sessions.filter((s) => {
-          if (!matchesFilter(s, filter)) return false;
-          if (!q) return true;
-          return (
-            s.title.toLowerCase().includes(q) ||
-            s.projectName.toLowerCase().includes(q) ||
-            s.lastPreview.toLowerCase().includes(q)
-          );
-        });
+        const sessions = p.sessions
+          .map((s) => {
+            const allSubs = s.subagents || [];
+            const matchingSubs = allSubs.filter((sub) => matchesFilter(sub, filter) && matchesSearch(sub));
+            const selfMatches = matchesFilter(s, filter) && matchesSearch(s);
+            if (!selfMatches && matchingSubs.length === 0) return null;
+            return {
+              ...s,
+              // When searching/filtering specifically matched subagents, show matched ones; otherwise keep all subagents nested under parent
+              subagents: q || filter !== 'all' ? (matchingSubs.length > 0 ? matchingSubs : allSubs) : allSubs,
+              _forceExpandSubs: matchingSubs.length > 0 && (Boolean(q) || filter !== 'all'),
+            };
+          })
+          .filter((s): s is NonNullable<typeof s> => s !== null);
         const todos = p.todos.filter((item) => {
           if (filter === 'waiting' || filter === 'unread') return false;
           if (filter === 'pinned' && !item.pinned) return false;
@@ -366,63 +379,145 @@ export function SidebarTree({
                     <div className="flex flex-col gap-0.5 pl-2">
                       {project.sessions.map((s) => {
                         const selected = activeView === 'chat' && activeSessionId === s.id;
+                        const subagents = s.subagents || [];
+                        const hasActiveSub = subagents.some((sub) => sub.id === activeSessionId);
+                        const subsOpen = Boolean(
+                          expandedSubagents[s.id] || hasActiveSub || s._forceExpandSubs,
+                        );
+                        const hasBusySub = subagents.some(
+                          (sub) =>
+                            sub.attention === 'running' ||
+                            sub.attention === 'needs_input' ||
+                            sub.attention === 'needs_approval',
+                        );
+
                         return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => onSelectSession(s.id)}
-                            className={cn(
-                              'flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
-                              selected
-                                ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                                : 'hover:bg-sidebar-accent/55',
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-1.5">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <UnreadDot unread={s.unread} label={t.filterUnread} />
-                                {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
-                                <span
-                                  className={cn(
-                                    'truncate text-xs',
-                                    s.unread ? 'font-semibold text-foreground' : 'font-medium',
-                                  )}
-                                >
-                                  {s.title}
-                                </span>
+                          <div key={s.id} className="flex flex-col gap-0.5">
+                            <div
+                              className={cn(
+                                'flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors',
+                                selected
+                                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                  : 'hover:bg-sidebar-accent/55',
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => onSelectSession(s.id)}
+                                className="flex w-full flex-col gap-1 text-left"
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <UnreadDot unread={s.unread} label={t.filterUnread} />
+                                    {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
+                                    <span
+                                      className={cn(
+                                        'truncate text-xs',
+                                        s.unread ? 'font-semibold text-foreground' : 'font-medium',
+                                      )}
+                                    >
+                                      {s.title}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                                    {formatRelativeTime(s.lastActivityAt, locale)}
+                                  </span>
+                                </div>
+
+                                {s.lastPreview && (
+                                  <div className="truncate text-[11px] text-muted-foreground">
+                                    {s.lastPreview}
+                                  </div>
+                                )}
+                              </button>
+
+                              {/* Orthogonal indicators + collapsible subagent count pill */}
+                              <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                                <AttentionBadge attention={s.attention} locale={locale} compact />
+                                <HibernatedTag hibernated={s.hibernated} locale={locale} />
+                                {s.adapterId !== 'claude-code' && (
+                                  <span className="rounded-full border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                                    {s.adapterId}
+                                  </span>
+                                )}
+                                {s.pendingQueueCount > 0 && (
+                                  <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
+                                    {t.delivery.queued} {s.pendingQueueCount}
+                                  </span>
+                                )}
+                                {s.hasDraft && (
+                                  <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                    {t.draftSaved}
+                                  </span>
+                                )}
+                                {subagents.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedSubagents((prev) => ({
+                                        ...prev,
+                                        [s.id]: !subsOpen,
+                                      }));
+                                    }}
+                                    aria-expanded={subsOpen}
+                                    className={cn(
+                                      'inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-medium transition-colors tabular-nums',
+                                      hasBusySub
+                                        ? 'border-[var(--status-running)]/40 bg-[var(--status-running)]/10 text-[var(--status-running)]'
+                                        : 'border-border bg-background/70 text-muted-foreground hover:text-foreground',
+                                    )}
+                                  >
+                                    {subsOpen ? (
+                                      <ChevronDown className="size-2.5" />
+                                    ) : (
+                                      <ChevronRight className="size-2.5" />
+                                    )}
+                                    <span>{t.subagentsCount(subagents.length)}</span>
+                                  </button>
+                                )}
                               </div>
-                              <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                                {formatRelativeTime(s.lastActivityAt, locale)}
-                              </span>
                             </div>
 
-                            {s.lastPreview && (
-                              <div className="truncate text-[11px] text-muted-foreground">
-                                {s.lastPreview}
+                            {/* Collapsed-by-default nested subagent sessions */}
+                            {subagents.length > 0 && subsOpen && (
+                              <div className="ml-3.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-2">
+                                {subagents.map((sub) => {
+                                  const subSelected = activeView === 'chat' && activeSessionId === sub.id;
+                                  return (
+                                    <button
+                                      key={sub.id}
+                                      type="button"
+                                      onClick={() => onSelectSession(sub.id)}
+                                      className={cn(
+                                        'flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors',
+                                        subSelected
+                                          ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                                          : 'hover:bg-sidebar-accent/45',
+                                      )}
+                                    >
+                                      <div className="flex items-center justify-between gap-1.5">
+                                        <div className="flex min-w-0 items-center gap-1">
+                                          <CornerDownRight className="size-3 shrink-0 text-muted-foreground/70" />
+                                          <UnreadDot unread={sub.unread} label={t.filterUnread} />
+                                          <span className="truncate text-[11px] font-medium">
+                                            {sub.title}
+                                          </span>
+                                        </div>
+                                        <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                                          {formatRelativeTime(sub.lastActivityAt, locale)}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center gap-1 pl-4">
+                                        <AttentionBadge attention={sub.attention} locale={locale} compact />
+                                        <HibernatedTag hibernated={sub.hibernated} locale={locale} />
+                                      </div>
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
-
-                            {/* Orthogonal indicators: attention + hibernation + draft/queue NEVER overwrite each other */}
-                            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                              <AttentionBadge attention={s.attention} locale={locale} compact />
-                              <HibernatedTag hibernated={s.hibernated} locale={locale} />
-                              {s.adapterId !== 'claude-code' && (
-                                <span className="rounded-full border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                                  {s.adapterId}
-                                </span>
-                              )}
-                              {s.pendingQueueCount > 0 && (
-                                <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums">
-                                  {t.delivery.queued} {s.pendingQueueCount}
-                                </span>
-                              )}
-                              {s.hasDraft && (
-                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                  {t.draftSaved}
-                                </span>
-                              )}
-                            </div>
-                          </button>
+                          </div>
                         );
                       })}
 

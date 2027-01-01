@@ -53,6 +53,9 @@ export interface HibernatedInfo {
 
 export interface SessionSummary {
   id: string;
+  parentSessionId?: string | null;
+  isSubagent?: boolean;
+  subagents?: SessionSummary[];
   adapterId: string;
   projectId: string;
   projectPath: string;

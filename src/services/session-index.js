@@ -234,6 +234,8 @@ export class SessionIndex extends EventEmitter {
 
     return {
       id: summary.sessionId,
+      parentSessionId: summary.parentSessionId || null,
+      isSubagent: Boolean(summary.isSubagent || summary.parentSessionId),
       adapterId: summary.adapterId,
       projectId: summary.projectId,
       projectPath: summary.projectPath,
@@ -291,14 +293,37 @@ export class SessionIndex extends EventEmitter {
   }
 
   /**
-   * Builds the messenger left sidebar tree: projects grouping sessions + todos together.
+   * Builds the messenger left sidebar tree: projects grouping primary sessions
+   * (with child subagent sessions nested under their parent) + todos together.
    */
   getTree() {
     const sessions = this.listSessions();
     const todos = this.store.listTodos();
+
+    // Group subagent sessions under their parent session when the parent exists
+    const byId = new Map(sessions.map((s) => [s.id, { ...s, subagents: [] }]));
+    const topLevelSessions = [];
+
+    for (const s of byId.values()) {
+      if (s.parentSessionId && byId.has(s.parentSessionId)) {
+        byId.get(s.parentSessionId).subagents.push(s);
+      } else {
+        topLevelSessions.push(s);
+      }
+    }
+
+    // Sort nested subagents newest-first under each parent
+    for (const s of topLevelSessions) {
+      if (s.subagents.length > 1) {
+        s.subagents.sort(
+          (a, b) => new Date(b.lastActivityAt).getTime() - new Date(a.lastActivityAt).getTime(),
+        );
+      }
+    }
+
     const projectsMap = new Map();
 
-    for (const s of sessions) {
+    for (const s of topLevelSessions) {
       let proj = projectsMap.get(s.projectId);
       if (!proj) {
         proj = {
@@ -315,11 +340,18 @@ export class SessionIndex extends EventEmitter {
         projectsMap.set(s.projectId, proj);
       }
       proj.sessions.push(s);
-      if (s.unread) proj.unreadCount += 1;
-      if (s.attention === 'needs_input' || s.attention === 'needs_approval') proj.waitingCount += 1;
-      if (s.attention === 'running') proj.runningCount += 1;
-      if (new Date(s.lastActivityAt) > new Date(proj.lastActivityAt)) {
-        proj.lastActivityAt = s.lastActivityAt;
+
+      // Include nested subagent urgency in project rollups so nothing waiting is hidden
+      const group = [s, ...s.subagents];
+      for (const item of group) {
+        if (item.unread) proj.unreadCount += 1;
+        if (item.attention === 'needs_input' || item.attention === 'needs_approval') {
+          proj.waitingCount += 1;
+        }
+        if (item.attention === 'running') proj.runningCount += 1;
+        if (new Date(item.lastActivityAt) > new Date(proj.lastActivityAt)) {
+          proj.lastActivityAt = item.lastActivityAt;
+        }
       }
     }
 
@@ -340,13 +372,14 @@ export class SessionIndex extends EventEmitter {
       projects,
       unassignedTodos,
       counts: {
-        total: sessions.length,
+        total: topLevelSessions.length,
+        totalWithSubagents: sessions.length,
         waiting: sessions.filter((s) => s.attention === 'needs_input' || s.attention === 'needs_approval').length,
         unread: sessions.filter((s) => s.unread).length,
         running: sessions.filter((s) => s.attention === 'running').length,
-        pinned: sessions.filter((s) => s.pinned).length,
-        snoozed: sessions.filter((s) => s.snoozed).length,
-        hibernated: sessions.filter((s) => Boolean(s.hibernated)).length,
+        pinned: topLevelSessions.filter((s) => s.pinned).length,
+        snoozed: topLevelSessions.filter((s) => s.snoozed).length,
+        hibernated: topLevelSessions.filter((s) => Boolean(s.hibernated)).length,
         todosOpen: todos.filter((t) => !t.done).length,
       },
       progress: { ...this.progress },
