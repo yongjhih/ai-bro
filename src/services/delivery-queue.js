@@ -45,19 +45,43 @@ export class DeliveryQueueService {
 
   /**
    * Promotes 'delivered' messages to 'read_by_ai' when the session transcript advances
-   * after the message timestamp.
+   * after the message timestamp, and prunes completed 'read_by_ai' items once the turn
+   * has finished so stale outbound bubbles never remain stuck at the bottom of a chat.
    */
   reconcileDelivered() {
-    const delivered = this.store.listQueue().filter((q) => q.delivery === 'delivered');
-    if (delivered.length === 0) return;
+    const queue = this.store.listQueue();
+    if (queue.length === 0) return;
     const byId = new Map(this.index.listSessions().map((s) => [s.id, s]));
-    for (const item of delivered) {
+    const now = Date.now();
+
+    for (const item of queue) {
       const s = byId.get(item.sessionId);
       if (!s) continue;
+      const createdMs = new Date(item.createdAt).getTime();
       const updatedMs = new Date(item.updatedAt).getTime();
       const sessionMs = new Date(s.lastActivityAt).getTime();
-      if (sessionMs > updatedMs + 200 || s.attention === 'running') {
-        this.store.updateQueueItem(item.id, { delivery: 'read_by_ai' });
+
+      if (item.delivery === 'delivered') {
+        if (sessionMs > updatedMs + 200 || s.attention === 'running') {
+          this.store.updateQueueItem(item.id, { delivery: 'read_by_ai' });
+        }
+      } else if (item.delivery === 'read_by_ai') {
+        // Once the AI has finished replying past this message (or after 3 min past synced activity),
+        // prune the completed queue record so it cannot get stuck below newer replies.
+        const repliedAfter =
+          Number.isFinite(sessionMs) &&
+          Number.isFinite(updatedMs) &&
+          sessionMs > updatedMs + 1500 &&
+          s.attention !== 'running';
+        const staleSynced =
+          Number.isFinite(createdMs) &&
+          Number.isFinite(sessionMs) &&
+          sessionMs >= createdMs - 5000 &&
+          now - updatedMs > 3 * 60 * 1000 &&
+          s.attention !== 'running';
+        if (repliedAfter || staleSynced) {
+          this.store.removeQueueItem(item.id);
+        }
       }
     }
   }

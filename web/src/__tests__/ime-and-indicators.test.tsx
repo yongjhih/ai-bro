@@ -2269,4 +2269,146 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(uploadSpy.mock.calls[0][0].filename).toBe('shot.png');
     uploadSpy.mockRestore();
   });
+
+  it('persists draft attachments across refresh and hides stale read_by_ai queue bubbles after AI replies or batched transcript match', async () => {
+    const patchSpy = vi.spyOn(api, 'patchSession').mockResolvedValue({ sessionId: 'agy:draft-att', meta: {} });
+    const uploadSpy = vi.spyOn(api, 'uploadFile').mockResolvedValue({
+      upload: {
+        id: 'att-persist-1',
+        filename: 'spec.png',
+        mimeType: 'image/png',
+        size: 1024,
+        localPath: '/tmp/uploads/att-persist-1-spec.png',
+        url: '/api/uploads/att-persist-1/spec.png',
+        isImage: true,
+      },
+    });
+
+    const baseSess: SessionDetail = {
+      id: 'agy:draft-att',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Draft attachments & stale queue test',
+      defaultTitle: 'Draft attachments & stale queue test',
+      isRenamed: false,
+      lastPreview: 'Done',
+      startedAt: '2027-01-02T03:00:00Z',
+      lastActivityAt: '2027-01-02T03:05:00Z',
+      model: 'Gemini Neon (High)',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: true,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: 'Check attached image',
+      draftQuoteId: null,
+      draftAttachments: [
+        {
+          id: 'att-saved-0',
+          filename: 'reloaded-diagram.png',
+          mimeType: 'image/png',
+          size: 512,
+          localPath: '/tmp/uploads/att-saved-0-reloaded-diagram.png',
+          url: '/api/uploads/att-saved-0/reloaded-diagram.png',
+          isImage: true,
+        },
+      ],
+      pinnedMessageIds: [],
+      timeline: [],
+      messages: [
+        {
+          id: 'u-batch',
+          parentId: null,
+          role: 'user',
+          side: 'right',
+          timestamp: '2027-01-02T03:02:00Z',
+          text: 'First batched prompt\nSecond batched prompt',
+          blocks: [{ type: 'text', text: 'First batched prompt\nSecond batched prompt' }],
+        },
+        {
+          id: 'a-reply',
+          parentId: 'u-batch',
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-02T03:03:00Z',
+          text: 'Both handled!',
+          blocks: [{ type: 'text', text: 'Both handled!' }],
+        },
+      ],
+      queue: [
+        {
+          id: 'q-stale-read',
+          sessionId: 'agy:draft-att',
+          text: 'First batched prompt',
+          quoteId: null,
+          kind: 'reply',
+          payload: null,
+          delivery: 'read_by_ai',
+          error: null,
+          createdAt: '2027-01-02T03:01:55Z',
+          updatedAt: '2027-01-02T03:01:58Z',
+        },
+      ],
+    };
+
+    render(
+      <ConversationPane
+        session={baseSess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    // 1. Persisted draft attachment is hydrated immediately after refresh!
+    expect(screen.getByText('reloaded-diagram.png')).toBeTruthy();
+
+    // 2. Stale read_by_ai bubble is hidden because it's already in the transcript AND AI replied after it!
+    expect(screen.queryByTestId('queue-item-q-stale-read')).toBeNull();
+
+    // 3. Uploading another file persists the updated draftAttachments array to server & localStorage
+    const file = new File(['img'], 'spec.png', { type: 'image/png' });
+    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dropEvent, 'dataTransfer', {
+      value: { types: ['Files'], files: [file], items: [{ kind: 'file', getAsFile: () => file }] },
+    });
+    window.dispatchEvent(dropEvent);
+
+    await waitFor(() => expect(screen.getByText('spec.png')).toBeTruthy());
+    expect(patchSpy).toHaveBeenCalledWith(
+      'agy:draft-att',
+      expect.objectContaining({
+        draftAttachments: expect.arrayContaining([
+          expect.objectContaining({ id: 'att-saved-0' }),
+          expect.objectContaining({ id: 'att-persist-1' }),
+        ]),
+      }),
+    );
+
+    window.localStorage.removeItem('ai-chat:draft-attachments:agy:draft-att');
+    patchSpy.mockRestore();
+    uploadSpy.mockRestore();
+  });
 });

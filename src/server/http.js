@@ -939,9 +939,9 @@ export async function createApp(overrides = {}) {
           kind: body.kind || 'reply',
           payload: body.payload || null,
         });
-        // Atomically clear persisted draft once the message is safely stored in the queue
+        // Atomically clear persisted draft & attachments once the message is safely stored in the queue
         if (body.clearDraft !== false) {
-          store.updateSessionMeta(sessionId, { draft: '', draftQuoteId: null });
+          store.updateSessionMeta(sessionId, { draft: '', draftQuoteId: null, draftAttachments: [] });
         }
         return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
       }

@@ -111,8 +111,27 @@ export function NewConversationPane({
     () => settings?.defaultPermissionMode || 'default',
   );
 
-  const [draft, setDraft] = useState('');
-  const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [draft, setDraft] = useState(() => {
+    try {
+      const saved = window.sessionStorage.getItem('ai-chat:new-chat-draft');
+      if (saved) return JSON.parse(saved).draft || '';
+    } catch {
+      // ignore
+    }
+    return '';
+  });
+  const [attachments, setAttachments] = useState<UploadedAttachment[]>(() => {
+    try {
+      const saved = window.sessionStorage.getItem('ai-chat:new-chat-draft');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.attachments)) return parsed.attachments;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -141,6 +160,21 @@ export function NewConversationPane({
     setModel(settings?.defaultModel || '');
     setPermissionMode(settings?.defaultPermissionMode || 'default');
   }, [preset, settings, knownProjects]);
+
+  useEffect(() => {
+    try {
+      if (draft || attachments.length > 0) {
+        window.sessionStorage.setItem(
+          'ai-chat:new-chat-draft',
+          JSON.stringify({ draft, attachments }),
+        );
+      } else {
+        window.sessionStorage.removeItem('ai-chat:new-chat-draft');
+      }
+    } catch {
+      // ignore
+    }
+  }, [draft, attachments]);
 
   useEffect(() => {
     textareaRef.current?.focus();
