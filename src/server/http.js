@@ -24,6 +24,7 @@ import {
   listJiraIssues,
 } from '../services/integrations.js';
 import { buildNewSessionCommand, launchInTerminal } from '../services/terminal-launcher.js';
+import { startHeadlessNewSession } from '../services/cli-spawn.js';
 import { resolveUploadedFile, saveUploadedFile } from '../services/uploads.js';
 import { fetchLinkPreview } from '../services/link-preview.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
@@ -152,6 +153,7 @@ export async function createApp(overrides = {}) {
     (process.env.AI_CHAT_AUTO_OPEN_AUTH !== '0' && !process.env.NODE_TEST_CONTEXT);
   const openAuthPrompt = overrides.openAuthPrompt || openLocalBrowser;
   const terminalLauncher = overrides.launchTerminal || launchInTerminal;
+  const headlessStarter = overrides.startHeadlessNewSession || startHeadlessNewSession;
   const lastAuthPopupByOrigin = new Map();
 
   const index = new SessionIndex({
@@ -619,8 +621,82 @@ export async function createApp(overrides = {}) {
           );
         }
         const prompt = String(body.prompt || '').trim();
+        const mode = body.mode === 'headless' ? 'headless' : 'terminal';
         const command = buildNewSessionCommand({ adapterId, cwd: projectPath, prompt });
         const title = `${path.basename(projectPath)} · ${adapterId}`;
+
+        // Direct-in-Messenger headless new conversation (no terminal window required!)
+        if (mode === 'headless' && prompt) {
+          const started = await headlessStarter({
+            adapterId,
+            projectPath,
+            prompt,
+            index,
+            onComplete: () => {
+              index.scan({ progressive: false }).catch(() => {});
+            },
+          });
+          if (started.ok) {
+            return sendJson(
+              res,
+              200,
+              {
+                ok: true,
+                mode: 'headless',
+                sessionId: started.sessionId || null,
+                adapterId,
+                projectPath,
+                projectName: path.basename(projectPath),
+                launchedIn: 'headless',
+                command,
+                error: null,
+              },
+              corsHeaders,
+            );
+          }
+          // If headless failed (and binary wasn't missing), auto-fallback to launching in terminal!
+          if (started.code !== 'ENOENT') {
+            const launch = await terminalLauncher({ cwd: projectPath, command, title });
+            if (launch.ok) {
+              setTimeout(() => {
+                index.scan({ progressive: false }).catch(() => {});
+              }, 1200).unref?.();
+              return sendJson(
+                res,
+                200,
+                {
+                  ok: true,
+                  mode: 'terminal',
+                  sessionId: null,
+                  adapterId,
+                  projectPath,
+                  projectName: path.basename(projectPath),
+                  launchedIn: launch.launchedIn,
+                  command,
+                  error: null,
+                },
+                corsHeaders,
+              );
+            }
+          }
+          return sendJson(
+            res,
+            500,
+            {
+              ok: false,
+              mode: 'headless',
+              sessionId: null,
+              adapterId,
+              projectPath,
+              projectName: path.basename(projectPath),
+              launchedIn: null,
+              command,
+              error: started.error || 'Failed to start new conversation',
+            },
+            corsHeaders,
+          );
+        }
+
         const launch = await terminalLauncher({
           cwd: projectPath,
           command,
@@ -635,6 +711,8 @@ export async function createApp(overrides = {}) {
           launch.ok ? 200 : 500,
           {
             ok: launch.ok,
+            mode: 'terminal',
+            sessionId: null,
             adapterId,
             projectPath,
             projectName: path.basename(projectPath),

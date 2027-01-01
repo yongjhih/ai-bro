@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { inspectItermTabs } from '../claude-code/runtime.js';
 import { closeItermSession, focusItermSession } from '../claude-code/delivery.js';
 import { focusTerminalByTty, launchInTerminal, shellQuote } from '../../services/terminal-launcher.js';
+import { resolveCliBinary, resolveSafeCwd } from '../../services/cli-spawn.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -160,7 +161,7 @@ export async function inspectAgyRuntimes({
 
 export function buildAgyResumeCommand(session) {
   const rawId = String(session.id || '').replace(/^agy:/, '');
-  const cwd = session.runtime?.cwd || session.projectPath || process.cwd();
+  const cwd = resolveSafeCwd(session.runtime?.cwd, session.hibernated?.cwd, session.projectPath);
   const skipPerms = /-dangerously-skip-permissions/.test(session.runtime?.command || '');
   const flag = skipPerms ? ' --dangerously-skip-permissions' : '';
   return `cd ${shellQuote(cwd)} && agy --conversation ${shellQuote(rawId)}${flag}`;
@@ -292,6 +293,9 @@ export async function deliverAgyMessage({
   launchTerminalFn = launchInTerminal,
   runner = execFileAsync,
   allowTerminalFallback = true,
+  startupGraceMs = 900,
+  onBackgroundComplete = null,
+  onBackgroundFailure = null,
 }) {
   if (item.kind === 'approve' || item.kind === 'deny') {
     return {
@@ -301,27 +305,71 @@ export async function deliverAgyMessage({
   }
 
   const rawId = String(session.id || '').replace(/^agy:/, '');
-  const cwd = session.runtime?.cwd || session.hibernated?.cwd || session.projectPath || process.cwd();
+  const cwd = resolveSafeCwd(session.runtime?.cwd, session.hibernated?.cwd, session.projectPath);
   const skipPerms = /-dangerously-skip-permissions/.test(
     session.runtime?.command || session.hibernated?.resumeCommand || '',
   );
 
+  const agyBin = spawnFn === spawn ? resolveCliBinary('agy') : 'agy';
   const args = ['--conversation', rawId, '-p', String(item.text || ''), '--output-format', 'json'];
   if (skipPerms) args.push('--dangerously-skip-permissions');
 
+  const tryTerminalFallback = async (reason) => {
+    if (!allowTerminalFallback) return { ok: false, error: reason };
+    const flag = skipPerms ? ' --dangerously-skip-permissions' : '';
+    const interactiveCmd = `cd ${shellQuote(cwd)} && agy --conversation ${shellQuote(rawId)}${flag} -i ${shellQuote(String(item.text || ''))}`;
+    try {
+      const launch = await launchTerminalFn({
+        cwd,
+        command: interactiveCmd,
+        title: session.title || 'agy',
+        itermWindowId: session.hibernated?.itermWindowId || session.runtime?.iterm?.windowId || '',
+        runner,
+      });
+      if (launch?.ok) {
+        return {
+          ok: true,
+          status: 'delivered',
+          deliveryMethod: 'terminal_wake',
+          wokeIn: launch.launchedIn || 'terminal_wake',
+          fallbackReason: reason,
+        };
+      }
+      return {
+        ok: false,
+        error: `${reason} (auto terminal fallback also failed: ${launch?.error || 'unknown error'})`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `${reason} (auto terminal fallback failed: ${err.message})`,
+      };
+    }
+  };
+
   const headless = await new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(result);
+    };
+
     let child;
     try {
-      child = spawnFn('agy', args, {
+      child = spawnFn(agyBin, args, {
         cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: process.env,
         shell: process.platform === 'win32',
       });
     } catch (err) {
-      resolve({ ok: false, code: 'SPAWN_ERROR', error: `Failed to invoke agy CLI: ${err.message}` });
+      finish({ ok: false, code: err.code || 'SPAWN_ERROR', error: `Failed to invoke agy CLI: ${err.message}` });
       return;
     }
+
     let stdout = '';
     let stderr = '';
     child.stdout?.on('data', (chunk) => {
@@ -330,70 +378,70 @@ export async function deliverAgyMessage({
     child.stderr?.on('data', (chunk) => {
       stderr += chunk.toString('utf8');
     });
+
     child.on('error', (err) => {
-      resolve({
-        ok: false,
-        code: err.code || 'SPAWN_ERROR',
-        error: `Failed to invoke agy CLI: ${err.message}`,
-      });
+      const msg = `Failed to invoke agy CLI: ${err.message}`;
+      if (!settled) {
+        finish({ ok: false, code: err.code || 'SPAWN_ERROR', error: msg });
+      } else {
+        onBackgroundFailure?.(msg);
+      }
     });
-    child.on('close', (code) => {
+
+    child.on('close', async (code) => {
       if (code === 0) {
-        resolve({
+        if (!settled) {
+          finish({
+            ok: true,
+            status: 'read_by_ai',
+            deliveryMethod: 'headless',
+            wokeIn: 'headless_delivery',
+            output: stdout.slice(0, 4000),
+          });
+        } else {
+          onBackgroundComplete?.({ output: stdout.slice(0, 4000) });
+        }
+      } else {
+        let parsedErr = '';
+        try {
+          const j = JSON.parse(stdout.trim());
+          if (j?.error) parsedErr = String(j.error);
+        } catch {
+          // ignore
+        }
+        const errMsg = (parsedErr || stderr || stdout || `agy --conversation -p exited with code ${code}`)
+          .trim()
+          .slice(0, 500);
+        if (!settled) {
+          finish({ ok: false, code: `EXIT_${code}`, error: errMsg });
+        } else {
+          const fb = await tryTerminalFallback(errMsg);
+          if (!fb.ok) onBackgroundFailure?.(fb.error || errMsg);
+          else onBackgroundComplete?.({ wokeIn: fb.wokeIn });
+        }
+      }
+    });
+
+    // If `agy` is still running cleanly past the startup check window, unblock the Messenger UI immediately!
+    if (startupGraceMs > 0) {
+      timer = setTimeout(() => {
+        finish({
           ok: true,
           status: 'read_by_ai',
           deliveryMethod: 'headless',
           wokeIn: 'headless_delivery',
-          output: stdout.slice(0, 4000),
+          background: true,
         });
-      } else {
-        resolve({
-          ok: false,
-          code: `EXIT_${code}`,
-          error: (stderr || stdout || `agy --conversation -p exited with code ${code}`)
-            .trim()
-            .slice(0, 500),
-        });
-      }
-    });
+      }, startupGraceMs);
+    }
   });
 
   if (headless.ok) return headless;
 
-  // If `agy` binary itself is not installed (ENOENT), restoring a terminal cannot succeed either
+  // If `agy` binary itself is genuinely not installed (ENOENT), restoring a terminal cannot succeed either
   if (!allowTerminalFallback || headless.code === 'ENOENT') {
     return { ok: false, error: headless.error };
   }
 
-  // Automatic fallback: restore/open terminal with `agy --conversation <id> -i <text>` so the user's
-  // message is delivered cleanly inside the resumed terminal session instead of failing!
-  const flag = skipPerms ? ' --dangerously-skip-permissions' : '';
-  const interactiveCmd = `cd ${shellQuote(cwd)} && agy --conversation ${shellQuote(rawId)}${flag} -i ${shellQuote(String(item.text || ''))}`;
-  try {
-    const launch = await launchTerminalFn({
-      cwd,
-      command: interactiveCmd,
-      title: session.title || 'agy',
-      itermWindowId: session.hibernated?.itermWindowId || session.runtime?.iterm?.windowId || '',
-      runner,
-    });
-    if (launch?.ok) {
-      return {
-        ok: true,
-        status: 'delivered',
-        deliveryMethod: 'terminal_wake',
-        wokeIn: launch.launchedIn || 'terminal_wake',
-        fallbackReason: headless.error,
-      };
-    }
-    return {
-      ok: false,
-      error: `${headless.error} (auto terminal fallback also failed: ${launch?.error || 'unknown error'})`,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error: `${headless.error} (auto terminal fallback failed: ${err.message})`,
-    };
-  }
+  return tryTerminalFallback(headless.error);
 }

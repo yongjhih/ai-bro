@@ -1,0 +1,682 @@
+import { type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  FolderGit2,
+  Loader2,
+  Paperclip,
+  PanelLeft,
+  Send,
+  Sparkles,
+  Terminal,
+  Upload,
+  X,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import { InlineCodeComposer } from './InlineCodeComposer';
+import { LiveActivityFeed } from './LiveActivityFeed';
+import { RichMessageContent } from './RichMessageContent';
+import type { LaunchableAdapterId, NewSessionPreset } from './NewSessionDialog';
+import { api } from '@/lib/api';
+import {
+  handleFenceEnter,
+  insertCodeIndent,
+  isCursorInsideCodeFence,
+  wrapSelectionWithBacktick,
+} from '@/lib/code-fence';
+import { getMessages, type Locale } from '@/lib/i18n';
+import { useImeGuard } from '@/lib/ime';
+import { applyReadlineKey, type ReadlineHistoryState } from '@/lib/readline';
+import { applyVimNormalKey, type VimMode, type VimPendingOp, type VimUndoEntry } from '@/lib/vim-mode';
+import type { ProjectNode, UploadedAttachment } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+const ADAPTER_OPTIONS: Array<{ id: LaunchableAdapterId; label: string }> = [
+  { id: 'agy', label: 'Antigravity (agy)' },
+  { id: 'claude-code', label: 'Claude Code' },
+  { id: 'codex', label: 'Codex' },
+  { id: 'opencode', label: 'opencode' },
+];
+
+const LAST_ADAPTER_KEY = 'ai-chat:new-chat-adapter';
+
+export function NewConversationPane({
+  preset,
+  projects,
+  locale,
+  sidebarOpen,
+  onToggleSidebar,
+  onBack,
+  onForward,
+  onSessionStarted,
+}: {
+  preset: NewSessionPreset | null;
+  projects: ProjectNode[];
+  locale: Locale;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  onBack: () => void;
+  onForward: () => void;
+  onSessionStarted: (sessionId: string | null) => void;
+}) {
+  const t = getMessages(locale);
+  const { isComposingEvent, compositionProps } = useImeGuard();
+
+  const knownProjects = useMemo(
+    () =>
+      projects.filter(
+        (p) => p.path && p.path !== 'antigravity' && (p.path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p.path)),
+      ),
+    [projects],
+  );
+
+  const [projectPath, setProjectPath] = useState(() => preset?.projectPath || knownProjects[0]?.path || '');
+  const [customPathOpen, setCustomPathOpen] = useState(false);
+  const [adapterId, setAdapterId] = useState<LaunchableAdapterId>(() => {
+    if (preset?.adapterId) return preset.adapterId;
+    const saved = window.localStorage.getItem(LAST_ADAPTER_KEY);
+    if (saved === 'agy' || saved === 'claude-code' || saved === 'codex' || saved === 'opencode') {
+      return saved;
+    }
+    return 'agy';
+  });
+
+  const [draft, setDraft] = useState('');
+  const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startingTerminal, setStartingTerminal] = useState(false);
+  const [submittedPrompt, setSubmittedPrompt] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [vimMode, setVimMode] = useState<VimMode>('insert');
+  const [vimPending, setVimPending] = useState<VimPendingOp>('');
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCursorRef = useRef<number | null>(null);
+  const killRingRef = useRef('');
+  const registerLinewiseRef = useRef(false);
+  const vimUndoRef = useRef<VimUndoEntry[]>([]);
+  const readlineHistoryRef = useRef<ReadlineHistoryState>({ index: -1, savedDraft: '' });
+  const dragDepthRef = useRef(0);
+
+  useEffect(() => {
+    if (preset?.projectPath) {
+      setProjectPath(preset.projectPath);
+    } else if (!projectPath && knownProjects[0]?.path) {
+      setProjectPath(knownProjects[0].path);
+    }
+    if (preset?.adapterId) {
+      setAdapterId(preset.adapterId);
+    }
+  }, [preset, knownProjects, projectPath]);
+
+  useEffect(() => {
+    window.localStorage.setItem(LAST_ADAPTER_KEY, adapterId);
+  }, [adapterId]);
+
+  useEffect(() => {
+    textareaRef.current?.focus();
+  }, [preset]);
+
+  useLayoutEffect(() => {
+    const pos = pendingCursorRef.current;
+    if (pos === null) return;
+    pendingCursorRef.current = null;
+    const el = textareaRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(pos, pos);
+    }
+  }, [draft]);
+
+  const applyDraftWithCursor = (nextText: string, nextCursor: number) => {
+    pendingCursorRef.current = nextCursor;
+    setDraft(nextText);
+  };
+
+  const handleFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const uploaded: UploadedAttachment[] = [];
+      for (const file of files) {
+        if (file.size > 15 * 1024 * 1024) {
+          setError(`${file.name}: max 15 MB`);
+          continue;
+        }
+        const dataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const res = String(reader.result || '');
+            resolve(res.includes(',') ? res.split(',')[1] : res);
+          };
+          reader.onerror = () => reject(new Error('Failed to read file'));
+          reader.readAsDataURL(file);
+        });
+        const res = await api.uploadFile({
+          filename: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          dataBase64,
+        });
+        uploaded.push(res.upload);
+      }
+      if (uploaded.length > 0) setAttachments((prev) => [...prev, ...uploaded]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const onDragEnter = (e: DragEvent) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  };
+
+  const onDragOver = (e: DragEvent) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const onDragLeave = (e: DragEvent) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragActive(false);
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files);
+  };
+
+  const handleSend = async () => {
+    const cleanText = draft.trim();
+    if ((!cleanText && attachments.length === 0) || starting) return;
+    const targetPath = projectPath.trim();
+    if (!targetPath) {
+      setError(locale === 'zh-TW' ? '請先選擇專案目錄' : 'Please select a project directory');
+      return;
+    }
+
+    const attachmentLines = attachments.map((a) => `[Attachment: ${a.localPath}]`);
+    const finalPrompt = [cleanText, ...attachmentLines].filter(Boolean).join('\n');
+
+    setStarting(true);
+    setError(null);
+    setNotice(null);
+    setSubmittedPrompt(finalPrompt);
+    setDraft('');
+    setAttachments([]);
+    setVimMode('insert');
+    setVimPending('');
+
+    try {
+      const res = await api.createSession({
+        projectPath: targetPath,
+        adapterId,
+        prompt: finalPrompt,
+        mode: 'headless',
+      });
+      if (!res.ok) {
+        setError(res.error || 'Failed to start conversation');
+        setDraft(cleanText);
+        setSubmittedPrompt(null);
+        return;
+      }
+      if (res.sessionId) {
+        onSessionStarted(res.sessionId);
+      } else {
+        setNotice(t.newSessionLaunched(res.launchedIn || adapterId));
+        onSessionStarted(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setDraft(cleanText);
+      setSubmittedPrompt(null);
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const handleOpenInTerminal = async () => {
+    const targetPath = projectPath.trim();
+    if (!targetPath || startingTerminal) return;
+    setStartingTerminal(true);
+    setError(null);
+    try {
+      const res = await api.createSession({
+        projectPath: targetPath,
+        adapterId,
+        prompt: draft.trim() || undefined,
+        mode: 'terminal',
+      });
+      if (!res.ok) {
+        setError(res.error || 'Failed to open terminal');
+      } else {
+        setNotice(t.newSessionLaunched(res.launchedIn || 'terminal'));
+        setDraft('');
+        onSessionStarted(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStartingTerminal(false);
+    }
+  };
+
+  const selectedProjectName =
+    knownProjects.find((p) => p.path === projectPath)?.name ||
+    projectPath.split(/[\\/]/).filter(Boolean).pop() ||
+    (locale === 'zh-TW' ? '選擇專案' : 'Select project');
+
+  return (
+    <div
+      data-testid="new-conversation-pane"
+      className="relative flex min-w-0 flex-1 flex-col bg-background"
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {dragActive && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center bg-background/85 backdrop-blur-xs">
+          <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-primary bg-card px-8 py-6 text-center shadow-lg">
+            <Upload className="size-8 text-primary" />
+            <div className="text-sm font-semibold">{t.dropFilesHint}</div>
+            <div className="text-xs text-muted-foreground">{t.dropFilesSub}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Messenger Top Bar — inline Project & AI Tool selectors, zero modal! */}
+      <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 shrink-0"
+            onClick={onToggleSidebar}
+            title={t.toggleSidebar}
+            aria-label={t.toggleSidebar}
+          >
+            <PanelLeft className={cn('size-4', !sidebarOpen && 'text-primary')} />
+          </Button>
+          <div className="flex items-center gap-0.5">
+            <Button variant="ghost" size="icon" className="size-7" onClick={onBack} title={t.back} aria-label={t.back}>
+              <ArrowLeft className="size-3.5" />
+            </Button>
+            <Button variant="ghost" size="icon" className="size-7" onClick={onForward} title={t.forward} aria-label={t.forward}>
+              <ArrowRight className="size-3.5" />
+            </Button>
+          </div>
+          <Separator orientation="vertical" className="mx-1 h-5" />
+          <Sparkles className="size-4 shrink-0 text-primary" />
+          <h1 className="truncate text-sm font-semibold">{t.newSession}</h1>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Compact Project selector */}
+          <div className="flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-1 text-xs">
+            <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
+            {customPathOpen || knownProjects.length === 0 ? (
+              <Input
+                data-testid="new-chat-project-input"
+                value={projectPath}
+                onChange={(e) => setProjectPath(e.target.value)}
+                onBlur={() => {
+                  if (knownProjects.some((p) => p.path === projectPath)) setCustomPathOpen(false);
+                }}
+                placeholder={t.newSessionProjectPlaceholder}
+                className="h-6 w-48 border-0 bg-transparent px-1 font-mono text-xs shadow-none focus-visible:ring-0"
+              />
+            ) : (
+              <select
+                data-testid="new-chat-project-select"
+                aria-label={t.newSessionProjectLabel}
+                value={knownProjects.some((p) => p.path === projectPath) ? projectPath : '__custom__'}
+                onChange={(e) => {
+                  if (e.target.value === '__custom__') {
+                    setCustomPathOpen(true);
+                  } else {
+                    setProjectPath(e.target.value);
+                  }
+                }}
+                className="h-6 max-w-[180px] bg-transparent pr-1 text-xs font-medium text-foreground outline-none"
+              >
+                {knownProjects.map((p) => (
+                  <option key={p.id} value={p.path}>
+                    {p.name}
+                  </option>
+                ))}
+                <option value="__custom__">{locale === 'zh-TW' ? '自訂路徑…' : 'Custom path…'}</option>
+              </select>
+            )}
+          </div>
+
+          {/* Compact AI Tool selector */}
+          <select
+            data-testid="new-chat-adapter-select"
+            aria-label={t.newSessionToolLabel}
+            value={adapterId}
+            onChange={(e) => setAdapterId(e.target.value as LaunchableAdapterId)}
+            className="h-8 rounded-md border bg-muted/40 px-2 text-xs font-medium text-foreground outline-none transition-colors hover:bg-muted"
+          >
+            {ADAPTER_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1 text-xs"
+            disabled={startingTerminal || !projectPath.trim()}
+            onClick={handleOpenInTerminal}
+            title={locale === 'zh-TW' ? '在終端機開啟互動分頁' : 'Open interactive terminal tab'}
+          >
+            {startingTerminal ? <Loader2 className="size-3.5 animate-spin" /> : <Terminal className="size-3.5" />}
+            <span className="hidden md:inline">{locale === 'zh-TW' ? '終端開啟' : 'Terminal'}</span>
+          </Button>
+        </div>
+      </header>
+
+      {/* Main thread canvas */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
+        {submittedPrompt ? (
+          <div className="flex flex-1 flex-col gap-4">
+            <div className="flex justify-end">
+              <div className="max-w-[78%] rounded-2xl rounded-br-sm bg-[var(--chat-user-bg)] px-3.5 py-2.5 text-sm text-[var(--chat-user-fg)] shadow-xs">
+                <RichMessageContent text={submittedPrompt} variant="user" locale={locale} />
+              </div>
+            </div>
+            {starting && (
+              <LiveActivityFeed
+                locale={locale}
+                liveActivity={{
+                  kind: 'thinking',
+                  detail: `${ADAPTER_OPTIONS.find((a) => a.id === adapterId)?.label || adapterId} · ${selectedProjectName}`,
+                }}
+              />
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
+            <div className="flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <Sparkles className="size-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                {t.newSessionInProject(selectedProjectName)}
+              </h2>
+              <p className="mt-1 max-w-md text-xs text-muted-foreground">
+                {locale === 'zh-TW'
+                  ? '直接在下方輸入訊息即可開始對話（不需另外開終端機視窗），對話建立後會自動同步至此聊天串。'
+                  : 'Type your first message below to start immediately — no modal or terminal window required.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+              {ADAPTER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAdapterId(opt.id)}
+                  className={cn(
+                    'rounded-full border px-2.5 py-1 text-xs transition-colors',
+                    adapterId === opt.id
+                      ? 'border-primary/60 bg-primary/12 font-medium text-primary'
+                      : 'border-border/80 bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Notices / Errors */}
+      {error && (
+        <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
+          <span className="min-w-0 truncate">{error}</span>
+          <button type="button" onClick={() => setError(null)} aria-label="Dismiss">
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+      {notice && (
+        <div className="mx-3 mb-2 flex items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs text-primary">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss">
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Full Messenger Composer (Readline + Vim + Inline Code + Uploads) */}
+      <div className="shrink-0 border-t bg-background px-3 py-2.5">
+        {attachments.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {attachments.map((att) => (
+              <div
+                key={att.id}
+                className="flex items-center gap-2 rounded-lg border bg-muted/60 px-2 py-1 text-xs"
+              >
+                {att.isImage ? (
+                  <img
+                    src={api.resolveUploadUrl(att.url)}
+                    alt={att.filename}
+                    className="size-7 rounded object-cover"
+                  />
+                ) : (
+                  <Paperclip className="size-3.5 text-muted-foreground" />
+                )}
+                <span className="max-w-[160px] truncate">{att.filename}</span>
+                <button
+                  type="button"
+                  onClick={() => setAttachments((prev) => prev.filter((a) => a.id !== att.id))}
+                  aria-label={t.removeAttachment}
+                  className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-end gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) handleFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-11 shrink-0"
+            disabled={uploading || starting}
+            onClick={() => fileInputRef.current?.click()}
+            title={uploading ? t.uploading : t.uploadFile}
+            aria-label={uploading ? t.uploading : t.uploadFile}
+          >
+            <Paperclip className={cn('size-4', uploading && 'animate-pulse')} />
+          </Button>
+          <InlineCodeComposer
+            textareaRef={textareaRef}
+            value={draft}
+            placeholder={t.composerPlaceholder}
+            vimMode={vimMode}
+            vimPending={vimPending}
+            onExitNormalMode={() => {
+              setVimMode('insert');
+              setVimPending('');
+              textareaRef.current?.focus();
+            }}
+            onChange={(next) => {
+              readlineHistoryRef.current = { index: -1, savedDraft: '' };
+              setDraft(next);
+            }}
+            onPaste={(e) => {
+              const files = e.clipboardData?.files;
+              if (files && files.length > 0) {
+                e.preventDefault();
+                handleFiles(files);
+              }
+            }}
+            onCompositionStart={compositionProps.onCompositionStart}
+            onCompositionEnd={compositionProps.onCompositionEnd}
+            onKeyDown={(e) => {
+              if (isComposingEvent(e)) return;
+              const el = e.currentTarget;
+              const currentText = el.value;
+              const start = el.selectionStart ?? currentText.length;
+              const end = el.selectionEnd ?? currentText.length;
+
+              if (e.key === '`' && start !== end && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                const wrapped = wrapSelectionWithBacktick(currentText, start, end);
+                if (wrapped) {
+                  e.preventDefault();
+                  setDraft(wrapped.nextText);
+                  window.requestAnimationFrame(() => {
+                    const ta = textareaRef.current;
+                    if (ta) {
+                      ta.focus();
+                      ta.setSelectionRange(wrapped.nextCursorStart, wrapped.nextCursorEnd);
+                    }
+                  });
+                  return;
+                }
+              }
+
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                handleSend();
+                return;
+              }
+
+              if (vimMode === 'normal') {
+                const vr = applyVimNormalKey(e, currentText, start, {
+                  pending: vimPending,
+                  registerText: killRingRef.current,
+                  registerLinewise: registerLinewiseRef.current,
+                });
+                if (vr?.handled) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setVimMode(vr.nextMode);
+                  setVimPending(vr.nextPending);
+                  if (vr.yankedText !== undefined) {
+                    killRingRef.current = vr.yankedText;
+                    registerLinewiseRef.current = Boolean(vr.yankedLinewise);
+                  }
+                  if (vr.submit) {
+                    handleSend();
+                    return;
+                  }
+                  if (vr.popUndo) {
+                    const prev = vimUndoRef.current.pop();
+                    if (prev) applyDraftWithCursor(prev.text, prev.cursor);
+                    return;
+                  }
+                  if (vr.pushUndo) {
+                    vimUndoRef.current.push({ text: currentText, cursor: start });
+                    if (vimUndoRef.current.length > 50) vimUndoRef.current.shift();
+                  }
+                  if (vr.nextText !== undefined && vr.nextText !== currentText) {
+                    applyDraftWithCursor(vr.nextText, vr.nextCursor);
+                  } else {
+                    el.setSelectionRange(vr.nextCursor, vr.nextCursor);
+                  }
+                  return;
+                }
+              }
+
+              if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                e.preventDefault();
+                e.stopPropagation();
+                setVimMode('normal');
+                setVimPending('');
+                const lineStart = currentText.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+                const nextPos = start > lineStart ? start - 1 : start;
+                el.setSelectionRange(nextPos, nextPos);
+                return;
+              }
+
+              const rl = applyReadlineKey(e, currentText, start, end, {
+                killRing: killRingRef.current,
+                history: [],
+                historyState: readlineHistoryRef.current,
+              });
+              if (rl?.handled) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (rl.killedText !== undefined) {
+                  killRingRef.current = rl.killedText;
+                  registerLinewiseRef.current = false;
+                }
+                if (rl.nextHistory) readlineHistoryRef.current = rl.nextHistory;
+                if (rl.nextText !== undefined && rl.nextText !== currentText) {
+                  applyDraftWithCursor(rl.nextText, rl.nextCursor);
+                } else {
+                  el.setSelectionRange(rl.nextCursor, rl.nextCursor);
+                }
+                return;
+              }
+
+              if (e.key === 'Tab' && isCursorInsideCodeFence(currentText, start)) {
+                e.preventDefault();
+                const res = insertCodeIndent(currentText, start, end);
+                applyDraftWithCursor(res.nextText, res.nextCursor);
+                return;
+              }
+
+              if (e.key === 'Enter' && !e.shiftKey) {
+                const fenceResult = handleFenceEnter(currentText, start, end);
+                if (fenceResult) {
+                  e.preventDefault();
+                  applyDraftWithCursor(fenceResult.nextText, fenceResult.nextCursor);
+                  return;
+                }
+                e.preventDefault();
+                handleSend();
+              }
+            }}
+          />
+          <Button
+            type="button"
+            data-testid="new-chat-send-btn"
+            className="h-11 shrink-0 gap-1.5 px-4"
+            disabled={starting || (!draft.trim() && attachments.length === 0)}
+            onClick={handleSend}
+          >
+            {starting ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+            <span>{t.send}</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

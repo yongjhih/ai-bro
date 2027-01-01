@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { BaseAdapter } from '../interface.js';
+import { resolveCliBinary, resolveSafeCwd } from '../../services/cli-spawn.js';
 
 /**
  * Read-only adapter for opencode sessions (~/.local/share/opencode/storage/session).
@@ -104,9 +105,11 @@ export class OpenCodeAdapter extends BaseAdapter {
 
   async deliverMessage(session, item) {
     const rawId = String(session.id || '').replace(/^opencode:/, '');
+    const cwd = resolveSafeCwd(session.projectPath);
+    const bin = resolveCliBinary('opencode');
     return new Promise((resolve) => {
-      const child = spawn('opencode', ['run', '--session', rawId, String(item.text || '')], {
-        cwd: session.projectPath || process.cwd(),
+      const child = spawn(bin, ['run', '--session', rawId, String(item.text || '')], {
+        cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: process.platform === 'win32',
       });

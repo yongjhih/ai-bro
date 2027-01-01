@@ -215,7 +215,7 @@ export class ClaudeCodeAdapter extends BaseAdapter {
     };
   }
 
-  async deliverMessage(session, queueItem) {
+  async deliverMessage(session, queueItem, hooks = {}) {
     if (!session.hibernated && session.runtimeKind === 'iterm' && session.runtime?.iterm?.itermSessionId) {
       return deliverToItermSession({
         itermSessionId: session.runtime.iterm.itermSessionId,
@@ -238,6 +238,8 @@ export class ClaudeCodeAdapter extends BaseAdapter {
       text: queueItem.text,
       model: session.model,
       permissionMode: session.permissionMode,
+      onBackgroundComplete: hooks.onBackgroundComplete || null,
+      onBackgroundFailure: hooks.onBackgroundFailure || null,
     });
   }
 

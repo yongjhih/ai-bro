@@ -4,6 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { BaseAdapter } from '../interface.js';
+import { resolveCliBinary, resolveSafeCwd } from '../../services/cli-spawn.js';
 
 function walkJsonl(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
@@ -275,17 +276,23 @@ export class CodexAdapter extends BaseAdapter {
 
   async deliverMessage(session, item) {
     const rawId = session.id.replace(/^codex:/, '');
+    const cwd = resolveSafeCwd(session.projectPath);
+    const bin = resolveCliBinary('codex');
     return new Promise((resolve) => {
-      const child = spawn('codex', ['exec', 'resume', rawId, item.text], {
-        cwd: session.projectPath || process.cwd(),
+      const child = spawn(bin, ['exec', 'resume', rawId, item.text], {
+        cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
       });
       let stderr = '';
       child.stderr?.on('data', (c) => (stderr += c.toString('utf8')));
       child.on('error', (err) => resolve({ ok: false, error: `Codex CLI unavailable: ${err.message}` }));
       child.on('close', (code) => {
-        if (code === 0) resolve({ ok: true, status: 'read_by_ai' });
-        else resolve({ ok: false, error: stderr.trim().slice(0, 400) || `codex exited with ${code}` });
+        if (code === 0) {
+          resolve({ ok: true, status: 'read_by_ai', deliveryMethod: 'headless', wokeIn: 'headless_delivery' });
+        } else {
+          resolve({ ok: false, error: stderr.trim().slice(0, 400) || `codex exited with ${code}` });
+        }
       });
     });
   }
