@@ -2,11 +2,13 @@ import { type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import {
   ArrowLeft,
   ArrowRight,
+  Cpu,
   FolderGit2,
   Loader2,
   Paperclip,
   PanelLeft,
   Send,
+  Shield,
   Sparkles,
   Terminal,
   Upload,
@@ -28,22 +30,46 @@ import {
 } from '@/lib/code-fence';
 import { getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
+import {
+  ADAPTER_LIST,
+  getModelOptions,
+  getPermissionModeOptions,
+} from '@/lib/model-options';
 import { applyReadlineKey, type ReadlineHistoryState } from '@/lib/readline';
 import { applyVimNormalKey, type VimMode, type VimPendingOp, type VimUndoEntry } from '@/lib/vim-mode';
-import type { ProjectNode, UploadedAttachment } from '@/lib/types';
+import type { AppSettings, ProjectNode, UploadedAttachment } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const ADAPTER_OPTIONS: Array<{ id: LaunchableAdapterId; label: string }> = [
-  { id: 'agy', label: 'Antigravity (agy)' },
-  { id: 'claude-code', label: 'Claude Code' },
-  { id: 'codex', label: 'Codex' },
-  { id: 'opencode', label: 'opencode' },
-];
+const ADAPTER_OPTIONS = ADAPTER_LIST;
 
-const LAST_ADAPTER_KEY = 'ai-chat:new-chat-adapter';
+function resolveInitialProjectPath(
+  preset: NewSessionPreset | null,
+  settings: AppSettings | null | undefined,
+  knownProjects: ProjectNode[],
+): string {
+  if (preset?.source === 'project' && preset.projectPath) {
+    return preset.projectPath;
+  }
+  if (preset?.projectPath) {
+    return preset.projectPath;
+  }
+  if (settings) {
+    if (settings.defaultWorkdirMode === 'fixed' && settings.defaultWorkdirPath) {
+      return settings.defaultWorkdirPath;
+    }
+    if (settings.lastUsedWorkdir) {
+      return settings.lastUsedWorkdir;
+    }
+    if (settings.defaultWorkdirPath) {
+      return settings.defaultWorkdirPath;
+    }
+  }
+  return knownProjects[0]?.path || '';
+}
 
 export function NewConversationPane({
   preset,
+  settings,
   projects,
   locale,
   sidebarOpen,
@@ -53,6 +79,7 @@ export function NewConversationPane({
   onSessionStarted,
 }: {
   preset: NewSessionPreset | null;
+  settings?: AppSettings | null;
   projects: ProjectNode[];
   locale: Locale;
   sidebarOpen: boolean;
@@ -72,16 +99,17 @@ export function NewConversationPane({
     [projects],
   );
 
-  const [projectPath, setProjectPath] = useState(() => preset?.projectPath || knownProjects[0]?.path || '');
+  const [projectPath, setProjectPath] = useState(() =>
+    resolveInitialProjectPath(preset, settings, knownProjects),
+  );
   const [customPathOpen, setCustomPathOpen] = useState(false);
-  const [adapterId, setAdapterId] = useState<LaunchableAdapterId>(() => {
-    if (preset?.adapterId) return preset.adapterId;
-    const saved = window.localStorage.getItem(LAST_ADAPTER_KEY);
-    if (saved === 'agy' || saved === 'claude-code' || saved === 'codex' || saved === 'opencode') {
-      return saved;
-    }
-    return 'agy';
-  });
+  const [adapterId, setAdapterId] = useState<LaunchableAdapterId>(
+    () => preset?.adapterId || settings?.defaultAdapter || 'agy',
+  );
+  const [model, setModel] = useState(() => settings?.defaultModel || '');
+  const [permissionMode, setPermissionMode] = useState(
+    () => settings?.defaultPermissionMode || 'default',
+  );
 
   const [draft, setDraft] = useState('');
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
@@ -105,19 +133,12 @@ export function NewConversationPane({
   const dragDepthRef = useRef(0);
 
   useEffect(() => {
-    if (preset?.projectPath) {
-      setProjectPath(preset.projectPath);
-    } else if (!projectPath && knownProjects[0]?.path) {
-      setProjectPath(knownProjects[0].path);
-    }
-    if (preset?.adapterId) {
-      setAdapterId(preset.adapterId);
-    }
-  }, [preset, knownProjects, projectPath]);
-
-  useEffect(() => {
-    window.localStorage.setItem(LAST_ADAPTER_KEY, adapterId);
-  }, [adapterId]);
+    const resolved = resolveInitialProjectPath(preset, settings, knownProjects);
+    if (resolved) setProjectPath(resolved);
+    setAdapterId(preset?.adapterId || settings?.defaultAdapter || 'agy');
+    setModel(settings?.defaultModel || '');
+    setPermissionMode(settings?.defaultPermissionMode || 'default');
+  }, [preset, settings, knownProjects]);
 
   useEffect(() => {
     textareaRef.current?.focus();
@@ -229,6 +250,8 @@ export function NewConversationPane({
         adapterId,
         prompt: finalPrompt,
         mode: 'headless',
+        model: model || undefined,
+        permissionMode: permissionMode || undefined,
       });
       if (!res.ok) {
         setError(res.error || 'Failed to start conversation');
@@ -262,6 +285,8 @@ export function NewConversationPane({
         adapterId,
         prompt: draft.trim() || undefined,
         mode: 'terminal',
+        model: model || undefined,
+        permissionMode: permissionMode || undefined,
       });
       if (!res.ok) {
         setError(res.error || 'Failed to open terminal');
@@ -469,8 +494,43 @@ export function NewConversationPane({
         </div>
       )}
 
-      {/* Full Messenger Composer (Readline + Vim + Inline Code + Uploads) */}
+      {/* Full Messenger Composer (Model/Permission + Readline + Vim + Inline Code + Uploads) */}
       <div className="shrink-0 border-t bg-background px-3 py-2.5">
+        <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <label className="inline-flex items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
+            <Cpu className="size-3 shrink-0 text-muted-foreground" />
+            <select
+              data-testid="composer-model-select"
+              aria-label={t.modelLabel}
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="max-w-[180px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none"
+            >
+              {getModelOptions(adapterId, model, locale).map((opt) => (
+                <option key={opt.value || '__default'} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-flex items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
+            <Shield className="size-3 shrink-0 text-muted-foreground" />
+            <select
+              data-testid="composer-permission-select"
+              aria-label={t.modeLabel}
+              value={permissionMode}
+              onChange={(e) => setPermissionMode(e.target.value)}
+              className="max-w-[160px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none"
+            >
+              {getPermissionModeOptions(adapterId, locale).map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {attachments.map((att) => (

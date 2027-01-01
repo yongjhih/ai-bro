@@ -1,4 +1,4 @@
-import { BarChart3, CheckCircle2, Globe, Loader2, Moon, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { BarChart3, CheckCircle2, Globe, Loader2, Moon, Settings, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { getMessages, type Locale } from '@/lib/i18n';
 import type { HealthInfo, WorkspaceTree } from '@/lib/types';
 import type { AppView } from '@/components/SidebarTree';
@@ -19,6 +19,7 @@ export function StatusBar({
   isRemote,
   onSelectView,
   onOpenClients,
+  onOpenSettings,
 }: {
   tree: WorkspaceTree | null;
   health: HealthInfo | null;
@@ -26,6 +27,7 @@ export function StatusBar({
   isRemote: boolean;
   onSelectView: (view: AppView) => void;
   onOpenClients: () => void;
+  onOpenSettings?: () => void;
 }) {
   const t = getMessages(locale);
   const counts = tree?.counts;
@@ -151,6 +153,19 @@ export function StatusBar({
                 ? t.statusPendingClients(pendingCount)
                 : t.statusClientsLabel(authorizedCount)}
             </span>
+          </button>
+        )}
+
+        {onOpenSettings && (
+          <button
+            type="button"
+            data-testid="status-bar-settings"
+            onClick={onOpenSettings}
+            title={t.settingsTitle}
+            className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Settings className="size-3" />
+            <span className="hidden sm:inline">{t.settingsTitle}</span>
           </button>
         )}
       </div>

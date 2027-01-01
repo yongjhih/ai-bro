@@ -306,13 +306,24 @@ export async function deliverAgyMessage({
 
   const rawId = String(session.id || '').replace(/^agy:/, '');
   const cwd = resolveSafeCwd(session.runtime?.cwd, session.hibernated?.cwd, session.projectPath);
-  const skipPerms = /-dangerously-skip-permissions/.test(
-    session.runtime?.command || session.hibernated?.resumeCommand || '',
-  );
+  const skipPerms =
+    session.permissionMode === 'bypassPermissions' ||
+    session.permissionMode === 'dangerously-skip-permissions' ||
+    /-dangerously-skip-permissions/.test(
+      session.runtime?.command || session.hibernated?.resumeCommand || '',
+    );
 
   const agyBin = spawnFn === spawn ? resolveCliBinary('agy') : 'agy';
   const args = ['--conversation', rawId, '-p', String(item.text || ''), '--output-format', 'json'];
-  if (skipPerms) args.push('--dangerously-skip-permissions');
+  if (session.modelOverride) args.push('--model', session.modelOverride);
+  if (skipPerms) {
+    args.push('--dangerously-skip-permissions');
+  } else if (
+    session.permissionModeOverride &&
+    ['accept-edits', 'auto', 'plan'].includes(session.permissionModeOverride)
+  ) {
+    args.push('--mode', session.permissionModeOverride);
+  }
 
   const tryTerminalFallback = async (reason) => {
     if (!allowTerminalFallback) return { ok: false, error: reason };

@@ -36,25 +36,47 @@ async function isProcessRunning(name, runner = execFileAsync) {
 /**
  * Builds the exact shell command for starting a new interactive AI coding session.
  */
-export function buildNewSessionCommand({ adapterId = 'claude-code', cwd, prompt = '' }) {
+export function buildNewSessionCommand({
+  adapterId = 'claude-code',
+  cwd,
+  prompt = '',
+  model = '',
+  permissionMode = '',
+}) {
   const safeCwd = cwd || process.cwd();
   const trimmedPrompt = String(prompt || '').trim();
+  const trimmedModel = String(model || '').trim();
+  const trimmedMode = String(permissionMode || '').trim();
   const cdPrefix = `cd ${shellQuote(safeCwd)}`;
 
   if (adapterId === 'agy') {
-    const cmd = trimmedPrompt ? `agy -i ${shellQuote(trimmedPrompt)}` : 'agy';
-    return `${cdPrefix} && ${cmd}`;
+    const parts = ['agy'];
+    if (trimmedModel) parts.push('--model', shellQuote(trimmedModel));
+    if (trimmedMode === 'bypassPermissions' || trimmedMode === 'dangerously-skip-permissions') {
+      parts.push('--dangerously-skip-permissions');
+    } else if (trimmedMode && ['accept-edits', 'auto', 'plan'].includes(trimmedMode)) {
+      parts.push('--mode', shellQuote(trimmedMode));
+    }
+    if (trimmedPrompt) parts.push('-i', shellQuote(trimmedPrompt));
+    return `${cdPrefix} && ${parts.join(' ')}`;
   }
   if (adapterId === 'codex') {
-    const cmd = trimmedPrompt ? `codex ${shellQuote(trimmedPrompt)}` : 'codex';
-    return `${cdPrefix} && ${cmd}`;
+    const parts = ['codex'];
+    if (trimmedModel) parts.push('--model', shellQuote(trimmedModel));
+    if (trimmedPrompt) parts.push(shellQuote(trimmedPrompt));
+    return `${cdPrefix} && ${parts.join(' ')}`;
   }
   if (adapterId === 'opencode') {
     return `${cdPrefix} && opencode`;
   }
   // Default: claude-code
-  const cmd = trimmedPrompt ? `claude ${shellQuote(trimmedPrompt)}` : 'claude';
-  return `${cdPrefix} && ${cmd}`;
+  const parts = ['claude'];
+  if (trimmedModel) parts.push('--model', shellQuote(trimmedModel));
+  if (trimmedMode && trimmedMode !== 'default') {
+    parts.push('--permission-mode', shellQuote(trimmedMode));
+  }
+  if (trimmedPrompt) parts.push(shellQuote(trimmedPrompt));
+  return `${cdPrefix} && ${parts.join(' ')}`;
 }
 
 /**

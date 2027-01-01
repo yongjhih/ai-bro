@@ -9,6 +9,7 @@ import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from
 import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
 import { StatusBar } from '@/components/StatusBar';
 import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
+import { SettingsDialog } from '@/components/SettingsDialog';
 import {
   LocalAuthorizePage,
   LocalConsentDialog,
@@ -17,7 +18,18 @@ import {
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import type { Locale } from '@/lib/i18n';
-import type { HealthInfo, SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+import type { AppSettings, HealthInfo, SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+
+const DEFAULT_SETTINGS: AppSettings = {
+  locale: 'zh-TW',
+  theme: 'system',
+  defaultAdapter: 'agy',
+  defaultWorkdirMode: 'last_used',
+  defaultWorkdirPath: '',
+  lastUsedWorkdir: '',
+  defaultModel: '',
+  defaultPermissionMode: 'default',
+};
 
 const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
 
@@ -59,7 +71,9 @@ export default function App() {
   const [highlightMessageId, setHighlightMessageId] = useState<string | null>(null);
   const [tree, setTree] = useState<WorkspaceTree | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [clientsDialogOpen, setClientsDialogOpen] = useState(false);
+  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
@@ -138,6 +152,24 @@ export default function App() {
     }
   }, []);
 
+  const refreshSettings = useCallback(async () => {
+    try {
+      const res = await api.settings();
+      if (res?.settings) {
+        setSettings({ ...DEFAULT_SETTINGS, ...res.settings });
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleUpdateSettings = useCallback(async (patch: Partial<AppSettings>) => {
+    const res = await api.patchSettings(patch);
+    if (res?.settings) {
+      setSettings({ ...DEFAULT_SETTINGS, ...res.settings });
+    }
+  }, []);
+
   const refreshTree = useCallback(async () => {
     try {
       const data = await api.tree();
@@ -212,6 +244,7 @@ export default function App() {
     if (!remoteConnected) return;
     refreshTree();
     refreshHealth();
+    refreshSettings();
     const onAuthRevoked = () => {
       if (!isRemoteHost()) return;
       window.sessionStorage.removeItem('ai-chat:auth-token');
@@ -222,6 +255,10 @@ export default function App() {
     const close = api.openEvents((eventType, payload) => {
       if (eventType === 'auth.revoked') {
         onAuthRevoked();
+        return;
+      }
+      if (eventType === 'settings.updated') {
+        refreshSettings();
         return;
       }
       if (eventType === 'auth.clients_updated') {
@@ -264,7 +301,7 @@ export default function App() {
       window.removeEventListener('ai-chat:auth-revoked', onAuthRevoked);
       close();
     };
-  }, [remoteConnected, refreshTree, refreshHealth, refreshSession, navigate]);
+  }, [remoteConnected, refreshTree, refreshHealth, refreshSettings, refreshSession, navigate]);
 
   // Select first session automatically on root load when available
   useEffect(() => {
@@ -528,6 +565,19 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         onOpenChange={setClientsDialogOpen}
         onChanged={refreshHealth}
       />
+      <SettingsDialog
+        open={settingsDialogOpen}
+        settings={settings}
+        projects={tree?.projects || []}
+        locale={locale}
+        dark={dark}
+        isRemote={isRemoteHost()}
+        onOpenChange={setSettingsDialogOpen}
+        onUpdateSettings={handleUpdateSettings}
+        onToggleLocale={() => setLocale((l) => (l === 'zh-TW' ? 'en' : 'zh-TW'))}
+        onToggleTheme={() => setDark((d) => !d)}
+        onOpenClients={() => setClientsDialogOpen(true)}
+      />
       <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <SidebarTree
@@ -544,8 +594,9 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           onSelectView={handleSelectView}
           onToggleLocale={() => setLocale((l) => (l === 'zh-TW' ? 'en' : 'zh-TW'))}
           onToggleTheme={() => setDark((d) => !d)}
+          onOpenSettings={() => setSettingsDialogOpen(true)}
           onNewSession={(preset) => {
-            setNewSessionPreset(preset || null);
+            setNewSessionPreset(preset || { source: 'global' });
             navigate('/new', 'new-chat', null);
           }}
           onAddTodo={handleAddTodo}
@@ -592,6 +643,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         {view === 'new-chat' && (
           <NewConversationPane
             preset={newSessionPreset}
+            settings={settings}
             projects={tree?.projects || []}
             locale={locale}
             sidebarOpen={sidebarOpen}
@@ -600,6 +652,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             onForward={() => window.history.forward()}
             onSessionStarted={(sessionId) => {
               refreshTree();
+              refreshSettings();
               if (sessionId) {
                 navigate(`/s/${encodeURIComponent(sessionId)}`, 'chat', sessionId);
               } else {
@@ -656,6 +709,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           isRemote={isRemoteHost()}
           onSelectView={handleSelectView}
           onOpenClients={() => setClientsDialogOpen(true)}
+          onOpenSettings={() => setSettingsDialogOpen(true)}
         />
       </div>
     </TooltipProvider>

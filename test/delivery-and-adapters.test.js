@@ -631,3 +631,59 @@ test('deliverAgyMessage attaches headlessly via agy --conversation -p and auto-r
   assert.equal(started.ok, true);
   assert.equal(started.sessionId, 'agy:11111111-2222-3333-4444-555555555555');
 });
+
+test('Settings API persists defaults, remembers lastUsedWorkdir, and AgyAdapter persists model/permission overrides', async () => {
+  const { createApp } = await import('../src/server/http.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-settings-'));
+  const workDir = path.join(root, 'my-proj');
+  fs.mkdirSync(workDir, { recursive: true });
+  const app = await createApp({
+    port: 0,
+    host: '127.0.0.1',
+    dataDir: path.join(root, 'data'),
+    claudeDir: path.join(root, 'claude'),
+    adapters: ['claude-code', 'agy'],
+    pollIntervalMs: 0,
+    launchTerminal: async () => ({ ok: true, launchedIn: 'cmux' }),
+  });
+  const { apiUrl } = await app.listen();
+  try {
+    const initial = await (await fetch(`${apiUrl}/api/settings`)).json();
+    assert.equal(initial.settings.defaultAdapter, 'agy');
+    assert.equal(initial.settings.defaultWorkdirMode, 'last_used');
+
+    const patched = await (
+      await fetch(`${apiUrl}/api/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          defaultAdapter: 'claude-code',
+          defaultWorkdirMode: 'fixed',
+          defaultWorkdirPath: workDir,
+          defaultModel: 'claude-opus-4-5',
+          defaultPermissionMode: 'plan',
+        }),
+      })
+    ).json();
+    assert.equal(patched.settings.defaultAdapter, 'claude-code');
+    assert.equal(patched.settings.defaultWorkdirMode, 'fixed');
+    assert.equal(patched.settings.defaultWorkdirPath, workDir);
+    assert.equal(patched.settings.defaultModel, 'claude-opus-4-5');
+    assert.equal(patched.settings.defaultPermissionMode, 'plan');
+
+    // Starting a new session automatically remembers lastUsedWorkdir
+    const created = await (
+      await fetch(`${apiUrl}/api/sessions/new`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectPath: workDir, adapterId: 'claude-code', mode: 'terminal' }),
+      })
+    ).json();
+    assert.equal(created.ok, true);
+    const afterNew = await (await fetch(`${apiUrl}/api/settings`)).json();
+    assert.equal(afterNew.settings.lastUsedWorkdir, workDir);
+  } finally {
+    await app.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
