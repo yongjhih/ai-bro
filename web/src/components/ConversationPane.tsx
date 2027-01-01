@@ -44,10 +44,13 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/lib/utils';
 import { AttentionBadge, DeliveryBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
 import { ResizeHandle } from './ResizeHandle';
+import { RichMessageContent } from './RichMessageContent';
+import { RejsonViewer } from './RejsonViewer';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import { groupConversationItems } from '@/lib/message-groups';
-import type { AttentionState, SessionDetail, SessionMessage } from '@/lib/types';
+import { tryParseRejson } from '@/lib/rejson';
+import type { AttentionState, MessageBlock, SessionDetail, SessionMessage } from '@/lib/types';
 
 interface ConversationPaneProps {
   session: SessionDetail | null;
@@ -87,6 +90,52 @@ const MODEL_OPTIONS = [
 ];
 
 const MODE_OPTIONS = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+
+function TraceBlockRow({ block }: { block: MessageBlock }) {
+  const [useRejson, setUseRejson] = useState(false);
+  const rawPayload = block.text || JSON.stringify(block.input || {}, null, 2);
+  const parsed = useMemo(
+    () => (block.type === 'thinking' ? null : tryParseRejson(rawPayload, 'json')),
+    [block.type, rawPayload],
+  );
+
+  return (
+    <div className="rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[11px] text-foreground">
+      <div className="flex items-center justify-between gap-2">
+        <div className="font-semibold">
+          {block.type === 'tool_use'
+            ? `tool_use: ${block.name}`
+            : block.type === 'tool_result'
+              ? `tool_result${block.isError ? ' (error)' : ''}`
+              : 'thinking'}
+        </div>
+        {parsed && (
+          <button
+            type="button"
+            onClick={() => setUseRejson((v) => !v)}
+            className={cn(
+              'rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+              useRejson
+                ? 'bg-primary text-primary-foreground'
+                : 'bg-background/80 text-muted-foreground hover:text-foreground',
+            )}
+          >
+            rejson{parsed.nestedWrappers > 0 ? ` (${parsed.nestedWrappers})` : ''}
+          </button>
+        )}
+      </div>
+      {useRejson && parsed ? (
+        <div className="mt-1.5">
+          <RejsonViewer result={parsed} compact />
+        </div>
+      ) : (
+        <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] opacity-85">
+          {rawPayload}
+        </pre>
+      )}
+    </div>
+  );
+}
 
 export function ConversationPane({
   session,
@@ -524,21 +573,7 @@ export function ConversationPane({
                           </CollapsibleTrigger>
                           <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5 rounded-xl border bg-card/80 p-2.5">
                             {entry.blocks.map((b, idx) => (
-                              <div
-                                key={`${entry.id}-b-${idx}`}
-                                className="rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
-                              >
-                                <div className="font-semibold">
-                                  {b.type === 'tool_use'
-                                    ? `tool_use: ${b.name}`
-                                    : b.type === 'tool_result'
-                                      ? `tool_result${b.isError ? ' (error)' : ''}`
-                                      : 'thinking'}
-                                </div>
-                                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] opacity-85">
-                                  {b.text || JSON.stringify(b.input || {}, null, 2)}
-                                </pre>
-                              </div>
+                              <TraceBlockRow key={`${entry.id}-b-${idx}`} block={b} />
                             ))}
                           </CollapsibleContent>
                         </Collapsible>
@@ -575,7 +610,11 @@ export function ConversationPane({
                         )}
                       >
                         {msg.text && (
-                          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                          <RichMessageContent
+                            text={msg.text}
+                            variant={isUser ? 'user' : 'assistant'}
+                            locale={locale}
+                          />
                         )}
 
                         {toolBlocks.length > 0 && (
@@ -590,21 +629,7 @@ export function ConversationPane({
                             </CollapsibleTrigger>
                             <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5">
                               {toolBlocks.map((b, idx) => (
-                                <div
-                                  key={`${msg.id}-b-${idx}`}
-                                  className="rounded-md bg-muted/70 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
-                                >
-                                  <div className="font-semibold">
-                                    {b.type === 'tool_use'
-                                      ? `tool_use: ${b.name}`
-                                      : b.type === 'tool_result'
-                                        ? `tool_result${b.isError ? ' (error)' : ''}`
-                                        : 'thinking'}
-                                  </div>
-                                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] opacity-85">
-                                    {b.text || JSON.stringify(b.input || {}, null, 2)}
-                                  </pre>
-                                </div>
+                                <TraceBlockRow key={`${msg.id}-b-${idx}`} block={b} />
                               ))}
                             </CollapsibleContent>
                           </Collapsible>
