@@ -1091,16 +1091,7 @@ export function ConversationPane({
                 })}
                 {/* Live real-time CLI-style AI thinking / tool actions / steps feed */}
                 {(session.attention === 'running' || sending) && (
-                  <LiveActivityFeed
-                    liveActivity={session.liveActivity}
-                    locale={locale}
-                    onInterrupt={
-                      session.attention === 'running'
-                        ? () => triggerControl({ type: 'interrupt' })
-                        : undefined
-                    }
-                    interrupting={interrupting}
-                  />
+                  <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
                 )}
                 <div ref={endRef} />
               </div>
