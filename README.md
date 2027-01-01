@@ -13,10 +13,10 @@
 
 | Tool / Adapter | Read-Only Source | Status, Timeline & Search | Billing / Usage | Reply & Control |
 | --- | --- | --- | --- | --- |
-| **Claude Code** (`claude-code`) | `~/.claude/projects`, `~/.claude/sessions` | Live iTerm2 / background / ended, `AskUserQuestion` options, approval detection | Auto-detects subscription / API key / Bedrock / Vertex / Foundry / Gateway | Screen-verified iTerm2 delivery, persistent queue, `claude --resume`, jump to tab, hibernate & wake |
-| **Antigravity (`agy`)** (`agy`) | `~/.gemini/antigravity-cli/brain/*/transcript_full.jsonl` | Automatic discovery, project grouping, running / needs-input / idle classification, tool trace & search | Plan metadata & timeline | Unified Messenger view, rename, pin, snooze, to-dos & MCP inspection |
-| **Codex** (`codex`) | `~/.codex/sessions/**/*.jsonl` | Session metadata, git branch, turns, search & timeline | Token counts + subscription / API / Gateway detection | Replies via `codex exec resume` |
-| **opencode** (`opencode`) | `~/.local/share/opencode/storage/session` | Auto-discovered when installed; degrades cleanly when absent | Basic metadata | Unified tree, search & to-do linking |
+| **Claude Code** (`claude-code`) | `~/.claude/projects`, `~/.claude/sessions` | Live iTerm2 / background / ended, `AskUserQuestion` options, approval detection | Auto-detects subscription / API key / Bedrock / Vertex / Foundry / Gateway | Screen-verified iTerm2 delivery, persistent queue, headless `claude --resume -p`, jump to tab, hibernate & wake |
+| **Antigravity (`agy`)** (`agy`) | `~/.gemini/antigravity-cli/brain/*/transcript_full.jsonl` | Live terminal/RAM detection, project grouping, subagent nesting, in-session incremental search | Plan metadata & charts | Headless `agy --conversation -p` delivery (auto-restores terminal `-i` on fallback), inline new chat, hibernate/wake, attachment & link extraction |
+| **Codex** (`codex`) | `~/.codex/sessions/**/*.jsonl` | Session metadata, git branch, turns, search & usage charts | Token counts + subscription / API / Gateway detection | Headless replies via `codex exec resume` |
+| **opencode** (`opencode`) | `~/.local/share/opencode/storage/session` | Auto-discovered when installed; degrades cleanly when absent | Basic metadata | Headless `opencode run --session`, unified tree, search & to-do linking |
 
 > All transcript directories above are **strictly read-only**. `ai-chat` writes mutable state only under `~/.ai-chat` (or `AI_CHAT_HOME`).
 
@@ -56,7 +56,12 @@ node bin/ai-chat.js mcp
 node bin/ai-chat.js mcp --with-web
 ```
 
-When connecting from `https://yongjhih.github.io/ai-chat/app/`, `ai-chat serve` automatically opens a local authorization screen with a 6-digit verification code and triggers WebAuthn Passkey login — **no manual CLI approval command required**.
+When connecting from `https://yongjhih.github.io/ai-chat/app/`, `ai-chat serve` automatically opens a local authorization screen with a 6-digit verification code and triggers WebAuthn Passkey login — **no manual CLI approval command required**. Local owners can inspect recent authorization requests, revoke any active client session, Passkey, or origin immediately (via UI or `ai-chat auth revoke` / `revoke-all`), and enforce anti-spam cooldowns or permanent (`forever`) blocks.
+
+## Highlights
+- **Inline New Conversation & Composer Controls**: Start new threads directly in the Messenger pane without modals (project `+` or global defaults configurable in Preferences), switch Model & Permission Mode right above the composer, and choose `Enter` or `Shift+Enter` to send.
+- **Power-User Editing & Zero Loss**: IME-safe GNU Readline & Vim mode (defaults to Insert; `Escape` enters Normal), in-place ` ``` ` & `` `inline` `` highlighting, reliable drag-and-drop & paste file uploads with persisted draft attachments, and instant optimistic outbound bubbles.
+- **Bottom Status Bar & 4-Language i18n**: Live connection status, waiting/working/hibernated counts, total token & cost summary, Authorized Clients manager, and Preferences supporting `zh-TW`, `en`, `ja`, and `ko`.
 
 ## Development Environments
 - **`.devcontainer/`**: Ready-to-open container with Node 22, `gitleaks`, and read-only `~/.claude` mount.
