@@ -324,10 +324,10 @@ export function SidebarTree({
                 type="button"
                 onClick={() => setFilter(chip.id)}
                 className={cn(
-                  'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors tabular-nums',
+                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors tabular-nums',
                   active
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-background/80 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground',
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border/75 bg-card/80 text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground',
                 )}
               >
                 <span>{chip.label}</span>
@@ -343,10 +343,10 @@ export function SidebarTree({
             type="button"
             onClick={() => onSelectView('hibernation')}
             className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors',
+              'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors',
               activeView === 'hibernation'
-                ? 'bg-[var(--status-hibernated)] text-primary-foreground'
-                : 'bg-background/80 text-[var(--status-hibernated)] hover:bg-sidebar-accent',
+                ? 'border-[var(--status-hibernated)] bg-[var(--status-hibernated)] text-primary-foreground'
+                : 'border-[var(--status-hibernated)]/30 bg-card/80 text-[var(--status-hibernated)] hover:bg-sidebar-accent',
             )}
           >
             <Moon className="size-2.5" />

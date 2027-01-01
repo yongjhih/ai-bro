@@ -49,7 +49,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
-import { AttentionBadge, DeliveryBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
+import { AttentionBadge, DeliveryBadge, UnreadDot } from './StatusIndicators';
 import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
@@ -895,8 +895,35 @@ export function ConversationPane({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Orthogonal hibernation badge */}
-            <HibernatedTag hibernated={session.hibernated} locale={locale} />
+            {/* Unified orthogonal Hibernation / Wake toggle button (never duplicates a static badge) */}
+            {session.hibernated ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="hibernate-wake-toggle"
+                className="h-7 gap-1.5 border-[var(--status-hibernated)]/45 bg-[var(--status-hibernated)]/10 px-2.5 text-xs font-medium text-[var(--status-hibernated)] hover:bg-[var(--status-hibernated)]/18"
+                onClick={() => triggerControl({ type: 'wake' })}
+                title={t.recallSession}
+              >
+                <Moon className="size-3 shrink-0" />
+                <span>{t.hibernatedBadge}</span>
+                <span className="opacity-45">·</span>
+                <RotateCcw className="size-3 shrink-0" />
+                <span>{t.wake}</span>
+              </Button>
+            ) : session.runtimeKind !== 'ended' && session.attention !== 'running' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="hibernate-wake-toggle"
+                className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex"
+                onClick={() => triggerControl({ type: 'hibernate' })}
+                title={t.hibernateTerminal}
+              >
+                <Moon className="size-3.5" />
+                <span>{t.hibernateTerminal}</span>
+              </Button>
+            ) : null}
 
             {/* In-session conversation search toggle (Cmd/Ctrl+F) */}
             <Button
@@ -959,30 +986,6 @@ export function ConversationPane({
                 <span className="hidden sm:inline">{t.jumpTerminal}</span>
               </Button>
             )}
-
-            {/* One-click Hibernate terminal OR Wake & Restore right in the header */}
-            {session.hibernated ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 gap-1 border-[var(--status-hibernated)]/40 px-2 text-xs text-[var(--status-hibernated)]"
-                onClick={() => triggerControl({ type: 'wake' })}
-              >
-                <RotateCcw className="size-3.5" />
-                <span>{t.recallSession}</span>
-              </Button>
-            ) : session.runtimeKind !== 'ended' && session.attention !== 'running' ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex"
-                onClick={() => triggerControl({ type: 'hibernate' })}
-                title={t.hibernateTerminal}
-              >
-                <Moon className="size-3.5" />
-                <span>{t.hibernateTerminal}</span>
-              </Button>
-            ) : null}
 
             {/* Session actions menu: model, permission mode, snooze, hibernate/wake, interrupt */}
             <DropdownMenu>
@@ -1275,8 +1278,8 @@ export function ConversationPane({
                           isUser
                             ? 'rounded-br-sm bg-primary text-primary-foreground'
                             : msg.isError
-                              ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive'
-                              : 'rounded-bl-sm border bg-card text-card-foreground',
+                              ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive shadow-2xs'
+                              : 'rounded-bl-sm border bg-card text-card-foreground shadow-2xs',
                           isHighlighted
                             ? 'ring-2 ring-primary ring-offset-2'
                             : isSearchMatch && 'ring-1 ring-primary/45',
@@ -1342,6 +1345,11 @@ export function ConversationPane({
                     </div>
                   );
                 })}
+
+                {/* Live real-time CLI-style AI thinking / tool actions / steps feed (chronologically BEFORE queued next-turn messages) */}
+                {(session.attention === 'running' || sending) && (
+                  <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
+                )}
 
                 {/* Bulk clear failed messages when >= 2 failed items exist */}
                 {session.queue.filter((q) => q.delivery === 'failed').length >= 2 &&
@@ -1431,7 +1439,7 @@ export function ConversationPane({
                       data-testid={`queue-item-${q.id}`}
                       className="flex flex-col items-end gap-1"
                     >
-                      <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary/95 px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground">
+                      <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-2xs">
                         {isEditing ? (
                           <div className="flex min-w-64 flex-col gap-2">
                             <Textarea
@@ -1494,7 +1502,7 @@ export function ConversationPane({
                                   data-testid={`queue-edit-${q.id}`}
                                   onClick={startEditQueue}
                                   disabled={isBusy}
-                                  className="inline-flex items-center gap-1 rounded-full bg-primary-foreground/15 px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-foreground/25"
+                                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
                                 >
                                   <Pencil className="size-2.5" />
                                   <span>{t.editQueued}</span>
@@ -1506,7 +1514,7 @@ export function ConversationPane({
                                   data-testid={`queue-retry-${q.id}`}
                                   onClick={handleRetryQueue}
                                   disabled={isBusy}
-                                  className="inline-flex items-center gap-1 rounded-full bg-primary-foreground/15 px-2 py-0.5 text-[11px] font-medium text-primary-foreground transition-colors hover:bg-primary-foreground/25"
+                                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
                                 >
                                   <RotateCcw className="size-2.5" />
                                   <span>{t.retryFailed}</span>
@@ -1518,7 +1526,7 @@ export function ConversationPane({
                                   data-testid={`queue-delete-${q.id}`}
                                   onClick={handleDeleteQueue}
                                   disabled={isBusy}
-                                  className="inline-flex items-center gap-1 rounded-full bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-background"
+                                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
                                 >
                                   {q.delivery === 'failed' ? (
                                     <X className="size-2.5" />
@@ -1540,10 +1548,6 @@ export function ConversationPane({
                     </div>
                   );
                 })}
-                {/* Live real-time CLI-style AI thinking / tool actions / steps feed */}
-                {(session.attention === 'running' || sending) && (
-                  <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
-                )}
                 <div ref={endRef} />
               </div>
             </div>

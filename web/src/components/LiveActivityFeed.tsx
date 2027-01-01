@@ -57,7 +57,7 @@ export function LiveActivityFeed({
       aria-live="polite"
       className="flex flex-col items-start gap-1"
     >
-      <div className="flex w-full max-w-[min(88%,78ch)] flex-col gap-1.5 rounded-2xl rounded-bl-sm border bg-card/95 px-3.5 py-2.5 font-mono text-xs text-card-foreground">
+      <div className="flex w-full max-w-[min(88%,78ch)] flex-col gap-1.5 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 font-mono text-xs text-card-foreground shadow-2xs">
         {/* Live status header */}
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1" aria-hidden="true">

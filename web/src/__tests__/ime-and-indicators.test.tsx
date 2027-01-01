@@ -1167,4 +1167,100 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(pill);
     expect(screen.queryByTestId('new-messages-pill')).toBeNull();
   });
+
+  it('merges hibernate/wake into a single header button and renders queued messages AFTER live thinking feed', () => {
+    const actions: Array<Record<string, unknown>> = [];
+    const runningWithQueue: SessionDetail = {
+      id: 'sess-order-hib',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'payments',
+      gitBranch: 'main',
+      title: 'Order & Hibernate test',
+      defaultTitle: 'Order & Hibernate test',
+      isRenamed: false,
+      lastPreview: 'Running',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'running',
+      attentionAuto: 'running',
+      attentionOverridden: false,
+      attentionReason: 'running',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: {
+        at: '2027-01-02T00:30:00Z',
+        closedTerminal: true,
+        itermSessionId: null,
+        cwd: '/tmp/proj',
+      },
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 1,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      liveActivity: {
+        kind: 'tool',
+        toolName: 'run_command',
+        thought: 'Verifying light and dark themes',
+        actions: [{ id: 'a1', kind: 'run', label: 'Ran', detail: 'npm test', status: 'running' }],
+        steps: null,
+      },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [
+        {
+          id: 'q-after-think',
+          sessionId: 'sess-order-hib',
+          text: 'Queued follow-up should appear BELOW thinking',
+          quoteId: null,
+          kind: 'reply',
+          payload: null,
+          delivery: 'queued',
+          error: null,
+          createdAt: '2027-01-02T01:00:05Z',
+          updatedAt: '2027-01-02T01:00:05Z',
+        },
+      ],
+      timeline: [],
+      messages: [],
+    };
+
+    render(
+      <ConversationPane
+        session={runningWithQueue}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async (_id, act) => {
+          actions.push(act);
+        }}
+      />,
+    );
+
+    // Only ONE unified hibernate/wake button in header (no duplicate static badge + wake button!)
+    const hibBtns = screen.getAllByTestId('hibernate-wake-toggle');
+    expect(hibBtns).toHaveLength(1);
+    fireEvent.click(hibBtns[0]);
+    expect(actions).toEqual([{ type: 'wake' }]);
+
+    // LiveActivityFeed MUST precede queued message in DOM order
+    const feed = screen.getByTestId('live-activity-feed');
+    const queued = screen.getByTestId('queue-item-q-after-think');
+    expect(Boolean(feed.compareDocumentPosition(queued) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
 });
