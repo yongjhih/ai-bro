@@ -34,7 +34,7 @@ function parseArgs(argv) {
       } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
         const next = argv[i + 1];
         // Boolean flags that don't take values
-        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open'].includes(key)) {
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'idle', 'log', 'keep-terminal'].includes(key)) {
           flags[key] = true;
         } else {
           flags[key] = next;
@@ -112,6 +112,8 @@ Usage:
   ai-bro usage [--session <id>] [--json]
   ai-bro rename <sessionId> <newTitle>
   ai-bro mark <sessionId> [--read | --unread] [--attention <state>]
+  ai-bro hibernate [<sessionId> | --idle | --log] [--keep-terminal] [--json]
+  ai-bro wake <sessionId>
   ai-bro todo <list|add|done|rm> [...]
   ai-bro auth <list|approve|revoke> [origin]
   ai-bro mcp [--with-web]
@@ -343,6 +345,94 @@ Usage:
     if (flags.attention) patch.attentionOverride = flags.attention;
     const meta = store.updateSessionMeta(sessionId, patch);
     io.stdout.write(`${JSON.stringify({ sessionId, meta })}\n`);
+    return 0;
+  }
+
+  if (command === 'hibernate') {
+    const { index, store, registry } = await createOfflineServices(config, adapterOverrides);
+    if (flags.log) {
+      const history = store.listHibernationHistory();
+      if (flags.json) {
+        io.stdout.write(`${JSON.stringify(history, null, 2)}\n`);
+      } else {
+        io.stdout.write(
+          `${formatTable(
+            history.map(
+              (h) =>
+                `[${h.wokenAt ? 'woken     ' : 'hibernated'}] ${h.sessionId.slice(0, 8)} ${h.closedTerminal ? '(closed term) ' : ''}${h.projectName}  ${h.title}  ${h.hibernatedAt}`,
+            ),
+          )}\n`,
+        );
+      }
+      return 0;
+    }
+
+    const closeTerminal = !flags['keep-terminal'];
+    if (flags.idle) {
+      const candidates = index
+        .listSessions()
+        .filter((s) => s.attention === 'idle' && s.runtimeKind !== 'ended' && !s.hibernated);
+      let count = 0;
+      for (const s of candidates) {
+        const adapter = registry.get(s.adapterId);
+        if (!adapter) continue;
+        const detail = await index.getSessionDetail(s.id);
+        const res = await adapter.controlSession(detail || s, {
+          type: 'hibernate',
+          closeTerminal,
+          store,
+        });
+        if (res.ok) count += 1;
+      }
+      io.stdout.write(`Hibernated ${count} idle session(s).\n`);
+      return 0;
+    }
+
+    const target = args[0];
+    if (!target) {
+      io.stderr.write('Usage: ai-bro hibernate <sessionId> | --idle | --log\n');
+      return 1;
+    }
+    const match = index.listSessions().find((s) => s.id === target || s.id.startsWith(target));
+    if (!match) {
+      io.stderr.write(`Session not found: ${target}\n`);
+      return 1;
+    }
+    const adapter = registry.get(match.adapterId);
+    const detail = await index.getSessionDetail(match.id);
+    const res = await adapter.controlSession(detail || match, {
+      type: 'hibernate',
+      closeTerminal,
+      store,
+    });
+    if (!res.ok) {
+      io.stderr.write(`${res.error}\n`);
+      return 1;
+    }
+    io.stdout.write(`Hibernated ${match.title} (${match.id.slice(0, 8)})\n`);
+    return 0;
+  }
+
+  if (command === 'wake') {
+    const target = args[0];
+    if (!target) {
+      io.stderr.write('Usage: ai-bro wake <sessionId>\n');
+      return 1;
+    }
+    const { index, store, registry } = await createOfflineServices(config, adapterOverrides);
+    const match = index.listSessions().find((s) => s.id === target || s.id.startsWith(target));
+    if (!match) {
+      io.stderr.write(`Session not found: ${target}\n`);
+      return 1;
+    }
+    const adapter = registry.get(match.adapterId);
+    const detail = await index.getSessionDetail(match.id);
+    const res = await adapter.controlSession(detail || match, { type: 'wake', store });
+    if (!res.ok) {
+      io.stderr.write(`${res.error}\n`);
+      return 1;
+    }
+    io.stdout.write(`Woke ${match.title} (${res.data?.wokeIn || 'ok'})\n`);
     return 0;
   }
 

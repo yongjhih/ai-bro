@@ -46,9 +46,25 @@ export interface PendingPrompt {
 export interface HibernatedInfo {
   at: string;
   cwd?: string;
+  closedTerminal?: boolean;
   itermTabId?: string | null;
   itermWindowId?: string | null;
   itermSessionId?: string | null;
+}
+
+export interface HibernationHistoryEntry {
+  id: string;
+  sessionId: string;
+  title: string;
+  projectName: string;
+  projectPath: string;
+  adapterId: string;
+  runtimeKind: string;
+  closedTerminal: boolean;
+  previousAttention: AttentionState;
+  hibernatedAt: string;
+  wokenAt: string | null;
+  wokeIn: string | null;
 }
 
 export interface SessionSummary {

@@ -320,7 +320,11 @@ export class ClaudeCodeAdapter extends BaseAdapter {
     }
 
     if (action.type === 'hibernate') {
-      return hibernateClaudeSession({ session, store: action.store });
+      return hibernateClaudeSession({
+        session,
+        store: action.store,
+        closeTerminal: action.closeTerminal !== false,
+      });
     }
 
     if (action.type === 'wake') {

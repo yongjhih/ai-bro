@@ -153,6 +153,7 @@ export async function createApp(overrides = {}) {
   store.on('session.meta', (p) => broadcast('session.meta', p));
   store.on('queue.updated', (p) => broadcast('queue.updated', p));
   store.on('todo.updated', (p) => broadcast('todo.updated', p));
+  store.on('hibernation.updated', (p) => broadcast('hibernation.updated', p));
   store.on('settings.updated', (p) => broadcast('settings.updated', p));
 
   const server = http.createServer(async (req, res) => {
@@ -390,6 +391,54 @@ export async function createApp(overrides = {}) {
 
       if (pathname === '/api/tree' && req.method === 'GET') {
         return sendJson(res, 200, index.getTree(), corsHeaders);
+      }
+
+      if (pathname === '/api/hibernation' && req.method === 'GET') {
+        const all = index.listSessions();
+        const active = all.filter((s) => Boolean(s.hibernated));
+        const idleCandidates = all.filter(
+          (s) => s.attention === 'idle' && s.runtimeKind !== 'ended' && !s.hibernated,
+        );
+        return sendJson(
+          res,
+          200,
+          {
+            active,
+            idleCandidates,
+            history: store.listHibernationHistory(),
+          },
+          corsHeaders,
+        );
+      }
+
+      if (pathname === '/api/sessions/hibernate-idle' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const closeTerminal = body.closeTerminal !== false;
+        const targetIds = Array.isArray(body.sessionIds) ? new Set(body.sessionIds) : null;
+        const candidates = index.listSessions().filter((s) => {
+          if (s.hibernated) return false;
+          if (targetIds) return targetIds.has(s.id);
+          return s.attention === 'idle' && s.runtimeKind !== 'ended';
+        });
+
+        const hibernated = [];
+        const skipped = [];
+        for (const s of candidates) {
+          const adapter = registry.get(s.adapterId);
+          if (!adapter) {
+            skipped.push({ sessionId: s.id, reason: 'Adapter unavailable' });
+            continue;
+          }
+          const detail = await index.getSessionDetail(s.id);
+          const result = await adapter.controlSession(detail || s, {
+            type: 'hibernate',
+            closeTerminal,
+            store,
+          });
+          if (result.ok) hibernated.push({ sessionId: s.id, title: s.title, data: result.data });
+          else skipped.push({ sessionId: s.id, title: s.title, reason: result.error });
+        }
+        return sendJson(res, 200, { hibernated, skipped }, corsHeaders);
       }
 
       if (pathname === '/api/sessions' && req.method === 'GET') {

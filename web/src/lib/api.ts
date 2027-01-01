@@ -1,7 +1,9 @@
 import type {
   HealthInfo,
+  HibernationHistoryEntry,
   SearchResult,
   SessionDetail,
+  SessionSummary,
   TimelineEvent,
   WorkspaceTodo,
   WorkspaceTree,
@@ -79,6 +81,20 @@ export const api = {
     if (sessionId) params.set('sessionId', sessionId);
     return request<any>(`/api/usage?${params.toString()}`);
   },
+  hibernation: () =>
+    request<{
+      active: SessionSummary[];
+      idleCandidates: SessionSummary[];
+      history: HibernationHistoryEntry[];
+    }>('/api/hibernation'),
+  hibernateIdle: (payload?: { sessionIds?: string[]; closeTerminal?: boolean }) =>
+    request<{
+      hibernated: Array<{ sessionId: string; title: string }>;
+      skipped: Array<{ sessionId: string; title?: string; reason: string }>;
+    }>('/api/sessions/hibernate-idle', {
+      method: 'POST',
+      body: JSON.stringify(payload || { closeTerminal: true }),
+    }),
   addTodo: (payload: {
     title: string;
     projectId?: string | null;
@@ -106,6 +122,7 @@ export const api = {
       'session.meta',
       'queue.updated',
       'todo.updated',
+      'hibernation.updated',
       'ui.navigate',
       'auth.origin_requested',
       'auth.origin_approved',
