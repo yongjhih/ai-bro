@@ -116,12 +116,6 @@ export class DeliveryQueueService {
         return { ok: false, item: updated, error: updated.error };
       }
 
-      // Auto-wake hibernated sessions when sending a message
-      if (session.hibernated) {
-        // Clear hibernated mark and let direct resume deliver without racing two concurrent claude processes
-        this.store.updateSessionMeta(session.id, { hibernated: null });
-      }
-
       this.store.updateQueueItem(item.id, { delivery: 'sending', error: null });
       const res = await adapter.deliverMessage(session, item);
 
@@ -134,6 +128,7 @@ export class DeliveryQueueService {
       }
 
       if (!res.ok) {
+        // Never clear `hibernated` state if delivery failed — preserve recovery info & wake button!
         const updated = this.store.updateQueueItem(item.id, {
           delivery: 'failed',
           error: res.error || 'Delivery failed',
@@ -141,6 +136,12 @@ export class DeliveryQueueService {
           screenAfter: res.screenAfter || null,
         });
         return { ok: false, item: updated, error: updated.error };
+      }
+
+      // Only clear hibernated mark AFTER delivery actually succeeded
+      if (session.hibernated) {
+        this.store.updateSessionMeta(session.id, { hibernated: null });
+        this.store.markHibernationWoken(session.id, 'message_delivery');
       }
 
       const updated = this.store.updateQueueItem(item.id, {
