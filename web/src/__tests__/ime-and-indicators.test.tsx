@@ -720,4 +720,103 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(screen.getByTestId('usage-metric-cost'));
     expect(screen.getByText('$0.3100')).toBeTruthy();
   });
+
+  it('supports in-session search bar with match counter, next/prev navigation, and Escape close', () => {
+    const searchSession: SessionDetail = {
+      id: 'sess-search',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Searchable session',
+      defaultTitle: 'Searchable session',
+      isRenamed: false,
+      lastPreview: 'Passkey ready',
+      startedAt: '2027-01-01T10:00:00Z',
+      lastActivityAt: '2027-01-01T10:03:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [
+        {
+          id: 'm1',
+          parentId: null,
+          role: 'user',
+          side: 'right',
+          timestamp: '2027-01-01T10:00:00Z',
+          text: 'Please implement Passkey login.',
+          blocks: [{ type: 'text', text: 'Please implement Passkey login.' }],
+        },
+        {
+          id: 'm2',
+          parentId: 'm1',
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-01T10:01:00Z',
+          text: 'Sure, checking unrelated CSS first.',
+          blocks: [{ type: 'text', text: 'Sure, checking unrelated CSS first.' }],
+        },
+        {
+          id: 'm3',
+          parentId: 'm2',
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-01T10:02:00Z',
+          text: 'Passkey verification tests are now passing.',
+          blocks: [{ type: 'text', text: 'Passkey verification tests are now passing.' }],
+        },
+      ],
+    };
+
+    render(
+      <ConversationPane
+        session={searchSession}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    // Open in-session search bar
+    fireEvent.click(screen.getByTestId('session-search-toggle'));
+    const input = screen.getByTestId('session-search-input');
+    fireEvent.change(input, { target: { value: 'passkey' } });
+    expect(screen.getByTestId('session-search-count').textContent).toBe('1 / 2');
+
+    // Next match advances to 2 / 2
+    fireEvent.click(screen.getByTestId('session-search-next'));
+    expect(screen.getByTestId('session-search-count').textContent).toBe('2 / 2');
+
+    // Escape closes the search bar
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByTestId('session-search-bar')).toBeNull();
+  });
 });

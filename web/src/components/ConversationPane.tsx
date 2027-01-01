@@ -5,6 +5,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  ChevronUp,
   Clock,
   Cpu,
   FileText,
@@ -18,6 +19,7 @@ import {
   Pin,
   Quote,
   RotateCcw,
+  Search,
   Send,
   Shield,
   SlidersHorizontal,
@@ -56,7 +58,7 @@ import { InlineCodeComposer } from './InlineCodeComposer';
 import { TokenMixBar } from './UsageCharts';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
-import { useImeGuard } from '@/lib/ime';
+import { isImeEvent, useImeGuard } from '@/lib/ime';
 import {
   handleFenceEnter,
   insertCodeIndent,
@@ -65,6 +67,7 @@ import {
 } from '@/lib/code-fence';
 import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
+import { findConversationMatches } from '@/lib/session-search';
 import { tryParseRejson } from '@/lib/rejson';
 import type {
   AttentionState,
@@ -207,6 +210,9 @@ export function ConversationPane({
   const [quoteId, setQuoteId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem('ai-bro:inspector-width'));
@@ -226,6 +232,7 @@ export function ConversationPane({
   const draftTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pendingCursorRef = useRef<number | null>(null);
   const dragDepthRef = useRef(0);
   const markReadPendingRef = useRef(false);
@@ -268,6 +275,44 @@ export function ConversationPane({
     [session?.messages],
   );
 
+  const searchMatches = useMemo(
+    () => (searchOpen ? findConversationMatches(groupedStream, searchQuery) : []),
+    [searchOpen, groupedStream, searchQuery],
+  );
+
+  const matchedIdSet = useMemo(() => new Set(searchMatches.map((m) => m.id)), [searchMatches]);
+  const activeSearchMatch =
+    searchMatches.length > 0 ? searchMatches[activeMatchIdx % searchMatches.length] : null;
+
+  useEffect(() => {
+    setActiveMatchIdx(0);
+  }, [searchQuery, session?.id]);
+
+  // Cmd/Ctrl+F opens in-session search (IME-safe)
+  useEffect(() => {
+    if (!session) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeEvent(e, 0)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        window.requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [session?.id]);
+
+  // Scroll active in-session search match into view
+  useEffect(() => {
+    if (!searchOpen || !activeSearchMatch) return;
+    const el = document.getElementById(activeSearchMatch.elementId);
+    el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [searchOpen, activeSearchMatch?.elementId, activeMatchIdx]);
+
   // Sync draft when switching sessions (prefers server draft, falls back to localStorage)
   useEffect(() => {
     if (!session) return;
@@ -278,6 +323,9 @@ export function ConversationPane({
     setQuoteId(session.draftQuoteId || null);
     setRenaming(false);
     setRenameValue(session.title);
+    setSearchOpen(false);
+    setSearchQuery('');
+    setActiveMatchIdx(0);
     setEditingQueueId(null);
     setEditingQueueText('');
     setEditingQueueSuffix('');
@@ -558,6 +606,29 @@ export function ConversationPane({
             {/* Orthogonal hibernation badge */}
             <HibernatedTag hibernated={session.hibernated} locale={locale} />
 
+            {/* In-session conversation search toggle (Cmd/Ctrl+F) */}
+            <Button
+              variant={searchOpen ? 'secondary' : 'ghost'}
+              size="icon"
+              className="size-8"
+              data-testid="session-search-toggle"
+              onClick={() => {
+                setSearchOpen((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                  } else {
+                    setSearchQuery('');
+                  }
+                  return next;
+                });
+              }}
+              title={t.searchInSession}
+              aria-label={t.searchInSession}
+            >
+              <Search className="size-4" />
+            </Button>
+
             {/* Unread toggle */}
             <Button
               variant="ghost"
@@ -759,6 +830,101 @@ export function ConversationPane({
                 <p className="text-xs text-muted-foreground">{t.dropFilesSub}</p>
               </div>
             )}
+            {searchOpen && (
+              <div
+                data-testid="session-search-bar"
+                onMouseDown={(e) => e.stopPropagation()}
+                className="flex items-center gap-2 border-b bg-muted/40 px-4 py-2"
+              >
+                <div className="relative flex-1">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    ref={searchInputRef}
+                    data-testid="session-search-input"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    {...compositionProps}
+                    onKeyDown={(e) => {
+                      if (isComposingEvent(e)) return;
+                      if (e.key === 'Escape') {
+                        e.stopPropagation();
+                        setSearchOpen(false);
+                        setSearchQuery('');
+                      } else if (e.key === 'Enter' && searchMatches.length > 0) {
+                        e.preventDefault();
+                        setActiveMatchIdx((idx) =>
+                          e.shiftKey
+                            ? (idx - 1 + searchMatches.length) % searchMatches.length
+                            : (idx + 1) % searchMatches.length,
+                        );
+                      }
+                    }}
+                    placeholder={t.searchInSessionPlaceholder}
+                    className="h-8 bg-background pl-8 text-xs"
+                    autoFocus
+                  />
+                </div>
+                <span
+                  data-testid="session-search-count"
+                  className="min-w-16 text-right font-mono text-[11px] tabular-nums text-muted-foreground"
+                >
+                  {searchQuery.trim()
+                    ? searchMatches.length > 0
+                      ? `${(activeMatchIdx % searchMatches.length) + 1} / ${searchMatches.length}`
+                      : t.noSearchMatches
+                    : ''}
+                </span>
+                <div className="flex items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    data-testid="session-search-prev"
+                    disabled={searchMatches.length === 0}
+                    onClick={() =>
+                      setActiveMatchIdx(
+                        (idx) => (idx - 1 + searchMatches.length) % searchMatches.length,
+                      )
+                    }
+                    title={t.prevMatch}
+                    aria-label={t.prevMatch}
+                  >
+                    <ChevronUp className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    data-testid="session-search-next"
+                    disabled={searchMatches.length === 0}
+                    onClick={() =>
+                      setActiveMatchIdx((idx) => (idx + 1) % searchMatches.length)
+                    }
+                    title={t.nextMatch}
+                    aria-label={t.nextMatch}
+                  >
+                    <ChevronDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-7"
+                    onClick={() => {
+                      setSearchOpen(false);
+                      setSearchQuery('');
+                    }}
+                    title={t.cancel}
+                    aria-label={t.cancel}
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {session.unread && (
               <button
                 type="button"
@@ -786,9 +952,23 @@ export function ConversationPane({
                         ? `已收折 ${entry.blocks.length} 項思考／工具步驟${toolCount > 0 ? `（${toolCount} 工具${thinkingCount > 0 ? `、${thinkingCount} 思考` : ''}）` : ''}`
                         : `${entry.blocks.length} thinking / tool step${entry.blocks.length === 1 ? '' : 's'} collapsed`;
 
+                    const isTraceActiveMatch =
+                      activeSearchMatch?.kind === 'trace_group' &&
+                      activeSearchMatch.id === entry.id;
+                    const isTraceMatch = matchedIdSet.has(entry.id);
+
                     return (
-                      <div key={entry.id} className="flex items-start">
-                        <Collapsible className="max-w-[min(82%,72ch)]">
+                      <div key={entry.id} id={`trace-${entry.id}`} className="flex items-start">
+                        <Collapsible
+                          defaultOpen={isTraceActiveMatch}
+                          open={isTraceActiveMatch ? true : undefined}
+                          className={cn(
+                            'max-w-[min(82%,72ch)] rounded-xl',
+                            isTraceActiveMatch
+                              ? 'ring-2 ring-primary ring-offset-2'
+                              : isTraceMatch && 'ring-1 ring-primary/45',
+                          )}
+                        >
                           <CollapsibleTrigger className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
                             <Wrench className="size-3 shrink-0" />
                             <span>{summaryLabel}</span>
@@ -807,7 +987,10 @@ export function ConversationPane({
                   const msg = entry.message;
                   const isUser = msg.side === 'right';
                   const isPinned = session.pinnedMessageIds.includes(msg.id);
-                  const isHighlighted = highlightMessageId === msg.id;
+                  const isActiveSearchMatch =
+                    activeSearchMatch?.kind === 'message' && activeSearchMatch.id === msg.id;
+                  const isSearchMatch = matchedIdSet.has(msg.id);
+                  const isHighlighted = highlightMessageId === msg.id || isActiveSearchMatch;
                   const toolBlocks = msg.blocks.filter(
                     (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'thinking',
                   );
@@ -829,7 +1012,9 @@ export function ConversationPane({
                             : msg.isError
                               ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive'
                               : 'rounded-bl-sm border bg-card text-card-foreground',
-                          isHighlighted && 'ring-2 ring-primary ring-offset-2',
+                          isHighlighted
+                            ? 'ring-2 ring-primary ring-offset-2'
+                            : isSearchMatch && 'ring-1 ring-primary/45',
                         )}
                       >
                         {msg.text && (
