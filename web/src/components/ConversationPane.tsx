@@ -60,6 +60,7 @@ import {
   handleFenceEnter,
   insertCodeIndent,
   isCursorInsideCodeFence,
+  wrapSelectionWithBacktick,
 } from '@/lib/code-fence';
 import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
@@ -1296,6 +1297,23 @@ export function ConversationPane({
                       const currentText = el.value;
                       const start = el.selectionStart ?? currentText.length;
                       const end = el.selectionEnd ?? currentText.length;
+
+                      // Selecting text and pressing ` wraps it cleanly in inline code backticks
+                      if (e.key === '`' && start !== end && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                        const wrapped = wrapSelectionWithBacktick(currentText, start, end);
+                        if (wrapped) {
+                          e.preventDefault();
+                          handleDraftChange(wrapped.nextText);
+                          window.requestAnimationFrame(() => {
+                            const ta = textareaRef.current;
+                            if (ta) {
+                              ta.focus();
+                              ta.setSelectionRange(wrapped.nextCursorStart, wrapped.nextCursorEnd);
+                            }
+                          });
+                          return;
+                        }
+                      }
 
                       // Cmd/Ctrl+Enter ALWAYS sends immediately (even inside ``` code blocks)
                       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {

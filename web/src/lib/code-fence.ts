@@ -17,6 +17,46 @@ export function hasCodeFence(text: string): boolean {
   return /(?:^|\n)[ \t]*```/.test(text);
 }
 
+const INLINE_CODE_RE = /(``(?:(?!``)[^\n])+``|`[^`\n]+`)/;
+const INLINE_CODE_SPLIT_RE = /(``(?:(?!``)[^\n])+``|`[^`\n]+`)/g;
+
+/**
+ * Returns true if the text contains at least one inline code span (`` `code` `` or ```` ``code`` ````).
+ */
+export function hasInlineCode(text: string): boolean {
+  return INLINE_CODE_RE.test(text);
+}
+
+/**
+ * Returns true if the composer text has any fenced code block or inline code span to highlight.
+ */
+export function hasCodeMarkdown(text: string): boolean {
+  return hasCodeFence(text) || hasInlineCode(text);
+}
+
+/**
+ * When text is selected and user presses `` ` ``, wraps the selection in inline code backticks
+ * (uses double backticks if the selection itself contains a single backtick).
+ */
+export function wrapSelectionWithBacktick(
+  text: string,
+  selectionStart: number,
+  selectionEnd: number,
+): { nextText: string; nextCursorStart: number; nextCursorEnd: number } | null {
+  if (selectionStart === selectionEnd) return null;
+  const selected = text.slice(selectionStart, selectionEnd);
+  if (selected.includes('\n')) return null;
+  const delim = selected.includes('`') ? '``' : '`';
+  const before = text.slice(0, selectionStart);
+  const after = text.slice(selectionEnd);
+  const nextText = `${before}${delim}${selected}${delim}${after}`;
+  return {
+    nextText,
+    nextCursorStart: selectionStart + delim.length,
+    nextCursorEnd: selectionEnd + delim.length,
+  };
+}
+
 /**
  * Returns true when `cursorPos` is currently inside a fenced code block
  * (an odd number of line-start ` ``` ` fences appear before `cursorPos`,
@@ -172,9 +212,32 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function highlightInlineCodeLine(line: string): string {
+  // Highlight ``double-backtick`` and `single-backtick` inline code with ZERO padding/width change
+  // so caret alignment with the underlying <textarea> stays strictly 1:1.
+  const parts = line.split(INLINE_CODE_SPLIT_RE);
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) {
+        const delim = part.startsWith('``') ? '``' : '`';
+        const inner = part.slice(delim.length, part.length - delim.length);
+        return (
+          `<span class="rounded-[3px] bg-primary/15 text-primary">` +
+          `<span class="opacity-55">${delim}</span>` +
+          `${escapeHtml(inner)}` +
+          `<span class="opacity-55">${delim}</span>` +
+          `</span>`
+        );
+      }
+      return escapeHtml(part);
+    })
+    .join('');
+}
+
 /**
- * Renders the full composer draft as pixel-aligned HTML where ` ```lang ... ``` `
- * fenced code blocks are syntax-highlighted in-place via the provided highlight function.
+ * Renders the full composer draft as pixel-aligned HTML where:
+ * - ` ```lang ... ``` ` fenced code blocks are syntax-highlighted in-place via `highlightFn`
+ * - `` `code` `` and ```` ``code`` ```` inline code spans are highlighted with zero width shift
  * Character count & newline positions are strictly preserved 1:1 with the raw `<textarea>` text!
  */
 export function renderHighlightedComposerHtml(
@@ -219,7 +282,7 @@ export function renderHighlightedComposerHtml(
     } else if (inFence) {
       fenceLines.push(line);
     } else {
-      htmlParts.push(`${escapeHtml(line)}${nl}`);
+      htmlParts.push(`${highlightInlineCodeLine(line)}${nl}`);
     }
   }
 
