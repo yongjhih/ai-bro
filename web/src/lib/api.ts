@@ -99,7 +99,18 @@ export const api = {
       ? `${getApiBase()}/api/events?token=${encodeURIComponent(token)}`
       : `${getApiBase()}/api/events`;
     const es = new EventSource(url);
-    const types = ['connected', 'index.updated', 'index.progress', 'session.meta', 'queue.updated', 'todo.updated', 'ui.navigate'];
+    const types = [
+      'connected',
+      'index.updated',
+      'index.progress',
+      'session.meta',
+      'queue.updated',
+      'todo.updated',
+      'ui.navigate',
+      'auth.origin_requested',
+      'auth.origin_approved',
+      'auth.origin_denied',
+    ];
     for (const type of types) {
       es.addEventListener(type, (ev) => {
         try {

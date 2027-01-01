@@ -111,8 +111,7 @@
       <pre><code># 啟動獨立背景伺服器（不依賴任何 npm 套件）
 node bin/ai-bro.js serve --daemon
 
-# 核准 GitHub Pages /app 連線本機（隨後在瀏覽器完成 Passkey 登入）
-node bin/ai-bro.js auth approve https://yongjhih.github.io
+# 接著直接打開 /app，本機會自動彈出授權確認畫面並引導 Passkey 登入（無需手動輸入授權指令）
 
 # 驗證發佈包 SHA-256 與 GitHub Build Attestation
 shasum -a 256 -c SHA256SUMS.txt

@@ -25,8 +25,7 @@ node bin/ai-bro.js serve --daemon
 # List sessions waiting for your reply or approval
 node bin/ai-bro.js list --waiting
 
-# Approve GitHub Pages /app to connect to localhost via Passkey
-node bin/ai-bro.js auth approve https://yongjhih.github.io
+# Open https://yongjhih.github.io/ai-bro/app/ — local approval popup & Passkey prompt open automatically!
 
 # Run dual-mode MCP server (pure stdio or web-connected)
 node bin/ai-bro.js mcp

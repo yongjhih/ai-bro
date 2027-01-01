@@ -4,6 +4,11 @@ import { SidebarTree, type AppView } from '@/components/SidebarTree';
 import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
 import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
+import {
+  LocalAuthorizePage,
+  LocalConsentDialog,
+  type PendingOriginRequest,
+} from '@/components/LocalConsentDialog';
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import type { Locale } from '@/lib/i18n';
@@ -48,6 +53,18 @@ export default function App() {
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [pendingConsent, setPendingConsent] = useState<PendingOriginRequest | null>(null);
+  const [authorizeRouteReq, setAuthorizeRouteReq] = useState<PendingOriginRequest | null>(() => {
+    if (isRemoteHost()) return null;
+    if (stripBase(window.location.pathname) === '/authorize') {
+      const params = new URLSearchParams(window.location.search);
+      const originParam = params.get('origin');
+      if (originParam) {
+        return { origin: originParam, code: params.get('code') || '' };
+      }
+    }
+    return null;
+  });
   const [remoteConnected, setRemoteConnected] = useState<boolean>(() => {
     if (!isRemoteHost()) return true;
     return Boolean(window.sessionStorage.getItem('ai-bro:auth-token'));
@@ -117,6 +134,15 @@ export default function App() {
     if (!remoteConnected) return;
     refreshTree();
     const close = api.openEvents((eventType, payload) => {
+      if (eventType === 'auth.origin_requested' && !isRemoteHost() && payload && typeof payload === 'object') {
+        const req = payload as PendingOriginRequest;
+        if (req.origin) setPendingConsent(req);
+        return;
+      }
+      if (eventType === 'auth.origin_approved' || eventType === 'auth.origin_denied') {
+        setPendingConsent(null);
+        return;
+      }
       if (eventType === 'ui.navigate' && payload && typeof payload === 'object') {
         const nav = payload as { view?: AppView; sessionId?: string | null; messageId?: string | null };
         if (nav.sessionId) {
@@ -226,6 +252,21 @@ export default function App() {
     await refreshTree();
   };
 
+  if (authorizeRouteReq && !isRemoteHost()) {
+    return (
+      <TooltipProvider>
+        <LocalAuthorizePage
+          request={authorizeRouteReq}
+          locale={locale}
+          onDone={() => {
+            setAuthorizeRouteReq(null);
+            navigate('/', 'chat', activeSessionId);
+          }}
+        />
+      </TooltipProvider>
+    );
+  }
+
   if (!remoteConnected) {
     return (
       <TooltipProvider>
@@ -242,6 +283,11 @@ export default function App() {
 
   return (
     <TooltipProvider>
+      <LocalConsentDialog
+        request={pendingConsent}
+        locale={locale}
+        onResolved={() => setPendingConsent(null)}
+      />
       <div className="flex h-full w-full overflow-hidden bg-background text-foreground">
         <SidebarTree
           open={sidebarOpen}

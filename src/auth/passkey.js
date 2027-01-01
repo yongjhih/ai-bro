@@ -34,6 +34,7 @@ export class PasskeyAuthManager {
     this.config = config;
     this.state = createDefaultAuthState();
     this.challenges = new Map(); // challenge -> { origin, type, expiresAt }
+    this.deniedOrigins = new Map(); // origin -> expiresAt
     ensureDataDirs(config);
     this.load();
   }
@@ -87,10 +88,51 @@ export class PasskeyAuthManager {
     };
   }
 
-  requestOriginAccess(origin) {
+  hasPasskeyForOrigin(origin) {
+    const norm = this.normalizeOrigin(origin);
+    return Object.values(this.state.passkeys).some((pk) => pk.origin === norm);
+  }
+
+  getOriginStatus(origin) {
     const norm = this.normalizeOrigin(origin);
     if (this.state.originGrants[norm]) {
-      return { status: 'approved', origin: norm };
+      return {
+        status: 'approved',
+        origin: norm,
+        hasPasskey: this.hasPasskeyForOrigin(norm),
+      };
+    }
+    const deniedUntil = this.deniedOrigins.get(norm);
+    if (deniedUntil && deniedUntil > Date.now()) {
+      return { status: 'denied', origin: norm, hasPasskey: false };
+    }
+    const pending = this.state.pendingRequests[norm];
+    if (pending) {
+      return {
+        status: 'pending',
+        origin: norm,
+        code: pending.code,
+        createdAt: pending.createdAt,
+        hasPasskey: false,
+      };
+    }
+    return { status: 'none', origin: norm, hasPasskey: false };
+  }
+
+  requestOriginAccess(origin) {
+    const norm = this.normalizeOrigin(origin);
+    this.deniedOrigins.delete(norm);
+    if (this.state.originGrants[norm]) {
+      return {
+        status: 'approved',
+        origin: norm,
+        hasPasskey: this.hasPasskeyForOrigin(norm),
+        isNewRequest: false,
+      };
+    }
+    const existing = this.state.pendingRequests[norm];
+    if (existing && Date.now() - new Date(existing.createdAt).getTime() < 5 * 60 * 1000) {
+      return { status: 'pending', ...existing, hasPasskey: false, isNewRequest: false };
     }
     const code = String(crypto.randomInt(100000, 999999));
     const req = {
@@ -100,11 +142,12 @@ export class PasskeyAuthManager {
     };
     this.state.pendingRequests[norm] = req;
     this.save();
-    return { status: 'pending', ...req };
+    return { status: 'pending', ...req, hasPasskey: false, isNewRequest: true };
   }
 
   approveOrigin(origin, approvedBy = 'local-user') {
     const norm = this.normalizeOrigin(origin);
+    this.deniedOrigins.delete(norm);
     delete this.state.pendingRequests[norm];
     const grant = {
       origin: norm,
@@ -114,6 +157,14 @@ export class PasskeyAuthManager {
     this.state.originGrants[norm] = grant;
     this.save();
     return grant;
+  }
+
+  denyOrigin(origin) {
+    const norm = this.normalizeOrigin(origin);
+    delete this.state.pendingRequests[norm];
+    this.deniedOrigins.set(norm, Date.now() + 2 * 60 * 1000);
+    this.save();
+    return { status: 'denied', origin: norm };
   }
 
   revokeOrigin(origin) {
