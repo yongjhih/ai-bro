@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { SidebarTree, type AppView } from '@/components/SidebarTree';
-import { NewSessionDialog, type NewSessionPreset } from '@/components/NewSessionDialog';
+import type { NewSessionPreset } from '@/components/NewSessionDialog';
+import { NewConversationPane } from '@/components/NewConversationPane';
 import { ResizeHandle } from '@/components/ResizeHandle';
 import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
@@ -38,6 +39,7 @@ function parseRoute(pathname: string): { view: AppView; sessionId: string | null
   if (rel.startsWith('/s/')) {
     return { view: 'chat', sessionId: decodeURIComponent(rel.slice(3)) };
   }
+  if (rel === '/new') return { view: 'new-chat', sessionId: null };
   if (rel === '/search') return { view: 'search', sessionId: null };
   if (rel === '/timeline') return { view: 'timeline', sessionId: null };
   if (rel === '/usage') return { view: 'usage', sessionId: null };
@@ -68,7 +70,6 @@ export default function App() {
   });
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [pendingConsent, setPendingConsent] = useState<PendingOriginRequest | null>(null);
-  const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [newSessionPreset, setNewSessionPreset] = useState<NewSessionPreset | null>(null);
   const [authorizeRouteReq, setAuthorizeRouteReq] = useState<PendingOriginRequest | null>(() => {
     if (isRemoteHost()) return null;
@@ -527,17 +528,6 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         onOpenChange={setClientsDialogOpen}
         onChanged={refreshHealth}
       />
-      <NewSessionDialog
-        open={newSessionOpen}
-        preset={newSessionPreset}
-        projects={tree?.projects || []}
-        locale={locale}
-        onOpenChange={setNewSessionOpen}
-        onCreated={() => {
-          refreshTree();
-          window.setTimeout(() => refreshTree(), 1800);
-        }}
-      />
       <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <SidebarTree
@@ -546,7 +536,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           resizing={sidebarResizing}
           tree={tree}
           loading={loadingTree}
-          activeSessionId={activeSessionId}
+          activeSessionId={view === 'new-chat' ? null : activeSessionId}
           activeView={view}
           locale={locale}
           dark={dark}
@@ -556,7 +546,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           onToggleTheme={() => setDark((d) => !d)}
           onNewSession={(preset) => {
             setNewSessionPreset(preset || null);
-            setNewSessionOpen(true);
+            navigate('/new', 'new-chat', null);
           }}
           onAddTodo={handleAddTodo}
           onToggleTodo={handleToggleTodo}
@@ -596,6 +586,26 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             loadingOlder={loadingOlder}
             onLoadOlderMessages={handleLoadOlderMessages}
             onEnsureMessageLoaded={handleEnsureMessageLoaded}
+          />
+        )}
+
+        {view === 'new-chat' && (
+          <NewConversationPane
+            preset={newSessionPreset}
+            projects={tree?.projects || []}
+            locale={locale}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            onBack={() => window.history.back()}
+            onForward={() => window.history.forward()}
+            onSessionStarted={(sessionId) => {
+              refreshTree();
+              if (sessionId) {
+                navigate(`/s/${encodeURIComponent(sessionId)}`, 'chat', sessionId);
+              } else {
+                window.setTimeout(() => refreshTree(), 1800);
+              }
+            }}
           />
         )}
 

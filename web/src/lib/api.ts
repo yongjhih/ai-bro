@@ -181,9 +181,12 @@ export const api = {
     projectPath: string;
     adapterId: 'claude-code' | 'agy' | 'codex' | 'opencode';
     prompt?: string;
+    mode?: 'headless' | 'terminal';
   }) =>
     request<{
       ok: boolean;
+      mode?: 'headless' | 'terminal';
+      sessionId?: string | null;
       adapterId: string;
       projectPath: string;
       projectName: string;

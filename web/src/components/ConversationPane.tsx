@@ -1424,8 +1424,22 @@ export function ConversationPane({
                     </div>
                   )}
 
-                {/* Outbound Queued / Sending / Delivered / AI Read / Failed messages appear immediately on the right */}
-                {session.queue.map((q) => {
+                {/* Outbound Queued / Sending / Delivered / AI Read / Failed messages appear immediately on the right.
+                    Deduplicate delivered/read_by_ai bubbles once the exact user message appears in the synced transcript. */}
+                {session.queue
+                  .filter((q) => {
+                    if (q.delivery !== 'delivered' && q.delivery !== 'read_by_ai') return true;
+                    const qText = q.text.trim();
+                    const qCreatedMs = q.createdAt ? new Date(q.createdAt).getTime() : 0;
+                    const alreadyInTranscript = session.messages.some((m) => {
+                      if (m.role !== 'user' && m.side !== 'right') return false;
+                      if (m.text.trim() !== qText) return false;
+                      if (!qCreatedMs || !m.timestamp) return true;
+                      return new Date(m.timestamp).getTime() >= qCreatedMs - 15_000;
+                    });
+                    return !alreadyInTranscript;
+                  })
+                  .map((q) => {
                   const explicitAtts = Array.isArray(q.payload?.attachments)
                     ? (q.payload.attachments as UploadedAttachment[])
                     : null;

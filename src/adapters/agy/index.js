@@ -136,6 +136,7 @@ export class AgyAdapter extends BaseAdapter {
       if (obj.source === 'USER_EXPLICIT' || obj.type === 'USER_INPUT') {
         const text = String(obj.content || '')
           .replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, '')
+          .replace(/<USER_SETTINGS_CHANGE>[\s\S]*?<\/USER_SETTINGS_CHANGE>/gi, '')
           .replace(/<\/?USER_REQUEST>/gi, '')
           .trim();
         if (!text) continue;
@@ -302,8 +303,13 @@ export class AgyAdapter extends BaseAdapter {
     return inspectAgyRuntimes({ brainDir: this.brainDir });
   }
 
-  async deliverMessage(session, queueItem) {
-    return deliverAgyMessage({ session, item: queueItem });
+  async deliverMessage(session, queueItem, hooks = {}) {
+    return deliverAgyMessage({
+      session,
+      item: queueItem,
+      onBackgroundComplete: hooks.onBackgroundComplete || null,
+      onBackgroundFailure: hooks.onBackgroundFailure || null,
+    });
   }
 
   async controlSession(session, action) {

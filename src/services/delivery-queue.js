@@ -117,7 +117,19 @@ export class DeliveryQueueService {
       }
 
       this.store.updateQueueItem(item.id, { delivery: 'sending', error: null });
-      const res = await adapter.deliverMessage(session, item);
+      const res = await adapter.deliverMessage(session, item, {
+        onBackgroundComplete: () => {
+          this.index.refreshSingleSession?.(session.id).catch(() => {});
+          this.index.scan({ progressive: false }).catch(() => {});
+        },
+        onBackgroundFailure: (errMsg) => {
+          this.store.updateQueueItem(item.id, {
+            delivery: 'failed',
+            error: errMsg || 'Background delivery failed',
+          });
+          this.index.scan({ progressive: false }).catch(() => {});
+        },
+      });
 
       if (res.shouldQueue) {
         const updated = this.store.updateQueueItem(item.id, {

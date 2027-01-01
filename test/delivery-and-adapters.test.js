@@ -18,6 +18,7 @@ import {
 import { CodexAdapter } from '../src/adapters/codex/index.js';
 import { AgyAdapter } from '../src/adapters/agy/index.js';
 import { deliverAgyMessage } from '../src/adapters/agy/runtime.js';
+import { resolveSafeCwd, startHeadlessNewSession } from '../src/services/cli-spawn.js';
 import { OpenCodeAdapter } from '../src/adapters/opencode/index.js';
 
 test('classifyTerminalScreen detects prompt_ready, approval_menu, choice_menu, busy, shell, and ambiguous', () => {
@@ -582,4 +583,51 @@ test('deliverAgyMessage attaches headlessly via agy --conversation -p and auto-r
   assert.equal(fbRes.wokeIn, 'cmux');
   assert.equal(launched.length, 1);
   assert.match(launched[0].command, /agy --conversation '99999999-9999-9999-9999-999999999999' --dangerously-skip-permissions -i 'Please resume interactively'/);
+
+  // 3. Safe cwd fallback when projectPath is placeholder "antigravity" + non-blocking background startup
+  assert.ok(fs.existsSync(resolveSafeCwd('antigravity', '/definitely-missing-path-xyz')));
+  const longChild = new EventEmitter();
+  longChild.stdout = new EventEmitter();
+  longChild.stderr = new EventEmitter();
+  let bgCompleted = false;
+  const bgRes = await deliverAgyMessage({
+    session: { ...session, projectPath: 'antigravity', hibernated: null },
+    item: { kind: 'reply', text: 'Long running turn' },
+    startupGraceMs: 25,
+    spawnFn: (_bin, _args, opts) => {
+      // Must NEVER pass invalid "antigravity" cwd to spawn!
+      assert.notEqual(opts.cwd, 'antigravity');
+      assert.ok(fs.existsSync(opts.cwd));
+      return longChild;
+    },
+    onBackgroundComplete: () => {
+      bgCompleted = true;
+    },
+  });
+  assert.equal(bgRes.ok, true);
+  assert.equal(bgRes.background, true);
+  assert.equal(bgRes.status, 'read_by_ai');
+  longChild.emit('close', 0);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(bgCompleted, true);
+
+  // 4. Headless new session returns sessionId directly (no terminal window required)
+  const started = await startHeadlessNewSession({
+    adapterId: 'agy',
+    projectPath: os.tmpdir(),
+    prompt: 'Hello new thread',
+    discoveryTimeoutMs: 500,
+    spawnFn: () => {
+      const c = new EventEmitter();
+      c.stdout = new EventEmitter();
+      c.stderr = new EventEmitter();
+      queueMicrotask(() => {
+        c.stdout.emit('data', Buffer.from(JSON.stringify({ conversation_id: '11111111-2222-3333-4444-555555555555', status: 'SUCCESS' })));
+        c.emit('close', 0);
+      });
+      return c;
+    },
+  });
+  assert.equal(started.ok, true);
+  assert.equal(started.sessionId, 'agy:11111111-2222-3333-4444-555555555555');
 });

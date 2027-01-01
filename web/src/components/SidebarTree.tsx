@@ -32,7 +32,7 @@ import { useImeGuard } from '@/lib/ime';
 import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
 export type SidebarFilter = 'all' | 'waiting' | 'unread' | 'pinned' | 'snoozed' | 'hibernated';
-export type AppView = 'chat' | 'search' | 'timeline' | 'usage' | 'ai-chat' | 'hibernation';
+export type AppView = 'chat' | 'new-chat' | 'search' | 'timeline' | 'usage' | 'ai-chat' | 'hibernation';
 
 interface SidebarTreeProps {
   open: boolean;

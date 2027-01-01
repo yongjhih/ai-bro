@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
+import { resolveCliBinary, resolveSafeCwd } from '../../services/cli-spawn.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -298,6 +299,9 @@ export async function deliverViaClaudeResume({
   model = null,
   permissionMode = null,
   spawnFn = spawn,
+  startupGraceMs = 900,
+  onBackgroundComplete = null,
+  onBackgroundFailure = null,
 }) {
   const args = ['--resume', sessionId, '-p', text, '--output-format', 'json'];
   if (model) args.push('--model', model);
@@ -305,9 +309,21 @@ export async function deliverViaClaudeResume({
     args.push('--permission-mode', permissionMode);
   }
 
+  const safeCwd = resolveSafeCwd(cwd);
+  const claudeBin = spawnFn === spawn ? resolveCliBinary('claude') : 'claude';
+
   return new Promise((resolve) => {
-    const child = spawnFn('claude', args, {
-      cwd: cwd || process.cwd(),
+    let settled = false;
+    let timer = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(result);
+    };
+
+    const child = spawnFn(claudeBin, args, {
+      cwd: safeCwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: process.env,
       shell: process.platform === 'win32',
@@ -321,24 +337,41 @@ export async function deliverViaClaudeResume({
       stderr += chunk.toString('utf8');
     });
     child.on('error', (err) => {
-      resolve({ ok: false, error: `Failed to invoke claude CLI: ${err.message}` });
+      const msg = `Failed to invoke claude CLI: ${err.message}`;
+      if (!settled) finish({ ok: false, error: msg });
+      else onBackgroundFailure?.(msg);
     });
     child.on('close', (code) => {
       if (code === 0) {
-        resolve({
+        if (!settled) {
+          finish({
+            ok: true,
+            status: 'read_by_ai',
+            deliveryMethod: 'headless',
+            wokeIn: 'headless_delivery',
+            output: stdout.slice(0, 4000),
+          });
+        } else {
+          onBackgroundComplete?.({ output: stdout.slice(0, 4000) });
+        }
+      } else {
+        const msg = (stderr || stdout || `claude --resume exited with code ${code}`).trim().slice(0, 500);
+        if (!settled) finish({ ok: false, error: msg });
+        else onBackgroundFailure?.(msg);
+      }
+    });
+
+    if (startupGraceMs > 0) {
+      timer = setTimeout(() => {
+        finish({
           ok: true,
           status: 'read_by_ai',
           deliveryMethod: 'headless',
           wokeIn: 'headless_delivery',
-          output: stdout.slice(0, 4000),
+          background: true,
         });
-      } else {
-        resolve({
-          ok: false,
-          error: (stderr || stdout || `claude --resume exited with code ${code}`).trim().slice(0, 500),
-        });
-      }
-    });
+      }, startupGraceMs);
+    }
   });
 }
 

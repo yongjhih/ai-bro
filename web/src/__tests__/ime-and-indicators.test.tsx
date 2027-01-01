@@ -14,6 +14,7 @@ import { InlineCodeComposer } from '@/components/InlineCodeComposer';
 import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from '@/components/UsageCharts';
 import { StatusBar } from '@/components/StatusBar';
 import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
+import { NewConversationPane } from '@/components/NewConversationPane';
 import { api } from '@/lib/api';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
@@ -1686,5 +1687,62 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     originsSpy.mockRestore();
     revokeSessSpy.mockRestore();
     revokeOriginSpy.mockRestore();
+  });
+
+  it('starts a new conversation directly inline in NewConversationPane without any modal dialog', async () => {
+    const createSpy = vi.spyOn(api, 'createSession').mockResolvedValue({
+      ok: true,
+      mode: 'headless',
+      sessionId: 'agy:new-inline-123',
+      adapterId: 'agy',
+      projectPath: '/tmp/demo',
+      projectName: 'demo',
+      launchedIn: 'headless',
+      command: 'agy -p "Hi"',
+      error: null,
+    });
+    const startedIds: Array<string | null> = [];
+
+    render(
+      <NewConversationPane
+        preset={{ projectPath: '/tmp/demo', adapterId: 'agy' }}
+        projects={[
+          {
+            id: '/tmp/demo',
+            name: 'demo',
+            path: '/tmp/demo',
+            sessions: [],
+            todos: [],
+            unreadCount: 0,
+            waitingCount: 0,
+            runningCount: 0,
+            lastActivityAt: '2027-01-02T00:00:00Z',
+          },
+        ]}
+        locale="zh-TW"
+        sidebarOpen={true}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onSessionStarted={(sid) => startedIds.push(sid)}
+      />,
+    );
+
+    expect(screen.getByTestId('new-conversation-pane')).toBeTruthy();
+    const ta = screen.getByPlaceholderText(/輸入訊息回覆/) as HTMLTextAreaElement;
+    fireEvent.change(ta, { target: { value: 'Hello inline thread' } });
+    fireEvent.keyDown(ta, { key: 'Enter' });
+
+    await waitFor(() => {
+      expect(createSpy).toHaveBeenCalledWith({
+        projectPath: '/tmp/demo',
+        adapterId: 'agy',
+        prompt: 'Hello inline thread',
+        mode: 'headless',
+      });
+      expect(startedIds).toEqual(['agy:new-inline-123']);
+    });
+
+    createSpy.mockRestore();
   });
 });
