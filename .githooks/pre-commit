@@ -4,5 +4,5 @@ set -eu
 if command -v gitleaks >/dev/null 2>&1; then
   gitleaks protect --staged --redact --config .gitleaks.toml
 else
-  echo "[ai-bro pre-commit] Warning: gitleaks not found in PATH; install gitleaks to enable local secret scanning." >&2
+  echo "[ai-chat pre-commit] Warning: gitleaks not found in PATH; install gitleaks to enable local secret scanning." >&2
 fi

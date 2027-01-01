@@ -22,7 +22,7 @@ export class AgyAdapter extends BaseAdapter {
     super('agy', 'Antigravity (agy)');
     this.brainDir = path.resolve(
       config.agyBrainDir ||
-        process.env.AI_BRO_AGY_HOME ||
+        process.env.AI_CHAT_AGY_HOME ||
         path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
     );
   }

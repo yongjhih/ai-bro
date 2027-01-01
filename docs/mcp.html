@@ -4,13 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>ai-bro — MCP Pages</title>
+  <title>ai-chat — MCP Pages</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-row">
-      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-chat</a>
       <nav class="nav-links">
         <a href="./index.html">Overview</a>
         <a href="./app/">Open /app</a>
@@ -23,9 +23,9 @@
   </header>
 
   <main class="container page-main">
-    <h1>ai-bro MCP Pages (WebMCP)</h1>
+    <h1>ai-chat MCP Pages (WebMCP)</h1>
     <p class="lead">
-      Register this page with <code>ai-proxy</code> so your local AI tools can inspect ai-bro documentation,
+      Register this page with <code>ai-proxy</code> so your local AI tools can inspect ai-chat documentation,
       session status, and workspace to-dos through WebMCP without ever exposing credentials in shared browser storage.
     </p>
 
@@ -43,7 +43,7 @@
     const DOCS_INDEX = [
       {
         slug: 'overview',
-        title: 'ai-bro Messenger Overview',
+        title: 'ai-chat Messenger Overview',
         url: './index.html',
         summary: 'Local-first messenger for concurrent Claude Code, Codex, Antigravity (agy), and opencode sessions.',
       },
@@ -51,7 +51,7 @@
         slug: 'app',
         title: 'Live Messenger Web App (/app)',
         url: './app/',
-        summary: 'Connect from GitHub Pages to local ai-bro serve via local origin approval and WebAuthn Passkey login.',
+        summary: 'Connect from GitHub Pages to local ai-chat serve via local origin approval and WebAuthn Passkey login.',
       },
       {
         slug: 'architecture',
@@ -76,17 +76,17 @@
     const tools = [
       {
         name: 'search_docs',
-        description: 'Search ai-bro documentation pages, installation guides, and architecture references.',
+        description: 'Search ai-chat documentation pages, installation guides, and architecture references.',
         inputSchema: {
           type: 'object',
           properties: {
-            query: { type: 'string', description: 'Keyword to search in ai-bro docs' },
+            query: { type: 'string', description: 'Keyword to search in ai-chat docs' },
           },
           required: ['query'],
           additionalProperties: false,
         },
         annotations: {
-          title: 'Search ai-bro Docs',
+          title: 'Search ai-chat Docs',
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -132,7 +132,7 @@
       },
       {
         name: 'open_app_route',
-        description: 'Open a specific view in the ai-bro /app Web UI (chat, search, timeline, usage, ai-chat). Invoke only when explicitly requested by the human user.',
+        description: 'Open a specific view in the ai-chat /app Web UI (chat, search, timeline, usage, ai-chat). Invoke only when explicitly requested by the human user.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -142,7 +142,7 @@
           additionalProperties: false,
         },
         annotations: {
-          title: 'Open ai-bro /app View',
+          title: 'Open ai-chat /app View',
           readOnlyHint: false,
           destructiveHint: false,
           idempotentHint: true,
@@ -157,7 +157,7 @@
 
     mountMcpPageUi({
       container: document.getElementById('mcp-catalog'),
-      title: 'ai-bro WebMCP Tools',
+      title: 'ai-chat WebMCP Tools',
       tools,
     });
   </script>

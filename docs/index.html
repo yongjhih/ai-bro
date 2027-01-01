@@ -4,13 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>ai-bro — 專為並行 AI 寫程式對話打造的通訊軟體</title>
+  <title>ai-chat — 專為並行 AI 寫程式對話打造的通訊軟體</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-row">
-      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-chat</a>
       <nav class="nav-links">
         <a href="./index.html" aria-current="page">產品介紹</a>
         <a href="./app/">開啟 /app</a>
@@ -27,7 +27,7 @@
       <div>
         <h1>一打開就知道，哪幾個 AI 正在等你。</h1>
         <p class="lead">
-          <strong>ai-bro</strong> 是專為同時開著數十個 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 對話打造的本機優先通訊軟體。
+          <strong>ai-chat</strong> 是專為同時開著數十個 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 對話打造的本機優先通訊軟體。
           左邊是專案與對話樹，有獨立的「狀態」與「未讀」標記；右邊直接回覆、回答選擇題、批准權限、排隊送訊與休眠喚醒，不需要在幾十個終端機分頁裡盲找。
         </p>
         <div class="cta-row">
@@ -37,9 +37,9 @@
       </div>
 
       <div class="media-frame">
-        <video controls autoplay muted loop playsinline poster="./assets/messenger.png">
-          <source src="./assets/demo.mp4" type="video/mp4" />
-          <img src="./assets/messenger.png" alt="ai-bro Messenger 介面截圖" />
+        <video controls autoplay muted loop playsinline poster="./assets/messenger.png?v=20270102">
+          <source src="./assets/demo.mp4?v=20270102" type="video/mp4" />
+          <img src="./assets/messenger.png?v=20270102" alt="ai-chat Messenger 介面截圖" />
         </video>
       </div>
     </section>
@@ -106,7 +106,7 @@
             <td><strong>伺服器套件（Server Package）</strong></td>
             <td>開發者與進階同事：想從本頁 <a href="./app/">/app</a> 經由 Passkey 連回本機，或搭配 CLI / MCP / Docker / <code>.devcontainer</code> 使用。</td>
             <td>零執行期依賴 Node Server + CLI + 內建網頁 + 雙模式 MCP + SHA-256 &amp; GitHub Attestation 驗證。</td>
-            <td><code>ai-bro serve --daemon</code>（支援 macOS / Linux / Windows）。</td>
+            <td><code>ai-chat serve --daemon</code>（支援 macOS / Linux / Windows）。</td>
           </tr>
         </tbody>
       </table>
@@ -116,10 +116,10 @@
       <h2>實機畫面截圖</h2>
       <div class="two-col">
         <figure class="media-frame" style="margin:0">
-          <img src="./assets/messenger.png" alt="ai-bro 左側專案樹與右側對話視窗" />
+          <img src="./assets/messenger.png?v=20270102" alt="ai-chat 左側專案樹與右側對話視窗" />
         </figure>
         <figure class="media-frame" style="margin:0">
-          <img src="./assets/usage.png" alt="ai-bro 用量與計費模式分析" />
+          <img src="./assets/usage.png?v=20270102" alt="ai-chat 用量與計費模式分析" />
         </figure>
       </div>
     </section>
@@ -133,7 +133,7 @@
         </div>
         <div class="panel">
           <h3>對對話紀錄目錄嚴格唯讀、資料不離開本機</h3>
-          <p>對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-bro</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey。</p>
+          <p>對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey。</p>
         </div>
         <div class="panel">
           <h3>獨立三軸標記、休眠關閉終端與叫回紀錄</h3>
@@ -153,23 +153,23 @@
     <section class="section">
       <h2>快速啟動與啟動模式</h2>
       <pre><code># 預設模式：啟動本機服務並自動開啟本機 WebApp（port 3847）
-node bin/ai-bro.js serve --daemon
+node bin/ai-chat.js serve --daemon
 
 # 獨立指定 WebApp 埠號（API 跑 3847、WebApp 跑 3848 並自動代理 API/SSE）
-node bin/ai-bro.js serve --daemon --port 3847 --web-port 3848
+node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848
 
 # 純服務模式（不啟動本機 WebApp，搭配本頁 /app、CLI 或 MCP 使用；本機 Passkey 授權彈窗仍自動支援）
-node bin/ai-bro.js serve --daemon --no-web
+node bin/ai-chat.js serve --daemon --no-web
 
 # 驗證發佈包 SHA-256 與 GitHub Build Attestation
 shasum -a 256 -c SHA256SUMS.txt
-gh attestation verify ai-bro-server-*.tar.gz --owner yongjhih</code></pre>
+gh attestation verify ai-chat-server-*.tar.gz --owner yongjhih</code></pre>
     </section>
   </main>
 
   <footer class="site-footer">
     <div class="container">
-      MIT License · <a href="https://github.com/yongjhih/ai-bro">GitHub</a> · <a href="./architecture.html">技術架構</a> · <a href="./handbook.html">開發手冊</a> · <a href="./covpages/">covpages 覆蓋率</a> · <a href="./mcp.html">MCP Page</a>
+      MIT License · <a href="https://github.com/yongjhih/ai-chat">GitHub</a> · <a href="./architecture.html">技術架構</a> · <a href="./handbook.html">開發手冊</a> · <a href="./covpages/">covpages 覆蓋率</a> · <a href="./mcp.html">MCP Page</a>
     </div>
   </footer>
 </body>

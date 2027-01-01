@@ -95,7 +95,7 @@ function escapeHtml(str) {
 function renderBuiltInAuthorizePage(origin, code) {
   const safeOrigin = escapeHtml(origin || '');
   const safeCode = escapeHtml(code || '');
-  return `<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>ai-bro Local Authorization</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;background:#0b1120;color:#f1f5f9}main{width:min(440px,92vw);background:#111827;border:1px solid #1e293b;border-radius:14px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}.box{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:16px}.origin{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.code{font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:.2em;margin-top:8px}.row{display:flex;gap:8px;justify-content:flex-end}button{padding:9px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#f1f5f9}.primary{background:#2563eb;border-color:#2563eb;color:#fff}#msg{margin-top:12px;font-size:13px}</style></head><body><main><h1>外部網站請求連線至本機 ai-bro</h1><p>請確認來源網址與 6 位數核對碼一致。同意後對方瀏覽器將自動彈出 Passkey 完成登入。</p><div class="box"><div class="origin">${safeOrigin}</div><div class="code">${safeCode}</div></div><div class="row"><button id="deny" type="button">拒絕</button><button id="approve" class="primary" type="button">同意連線並繼續 Passkey</button></div><div id="msg"></div><script>const origin=${JSON.stringify(origin || '')};const msg=document.getElementById('msg');async function act(ep,okText){const r=await fetch('/api/auth/'+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin})});msg.textContent=r.ok?okText:'操作失敗';}document.getElementById('approve').onclick=()=>act('origin-approve','已同意授權！請切回原本的網站分頁完成 Passkey 驗證。');document.getElementById('deny').onclick=()=>act('origin-deny','已拒絕本次連線請求。');</script></body></html>`;
+  return `<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>ai-chat Local Authorization</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;background:#0b1120;color:#f1f5f9}main{width:min(440px,92vw);background:#111827;border:1px solid #1e293b;border-radius:14px;padding:24px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}.box{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:16px}.origin{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.code{font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:.2em;margin-top:8px}.row{display:flex;gap:8px;justify-content:flex-end}button{padding:9px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#f1f5f9}.primary{background:#2563eb;border-color:#2563eb;color:#fff}#msg{margin-top:12px;font-size:13px}</style></head><body><main><h1>外部網站請求連線至本機 ai-chat</h1><p>請確認來源網址與 6 位數核對碼一致。同意後對方瀏覽器將自動彈出 Passkey 完成登入。</p><div class="box"><div class="origin">${safeOrigin}</div><div class="code">${safeCode}</div></div><div class="row"><button id="deny" type="button">拒絕</button><button id="approve" class="primary" type="button">同意連線並繼續 Passkey</button></div><div id="msg"></div><script>const origin=${JSON.stringify(origin || '')};const msg=document.getElementById('msg');async function act(ep,okText){const r=await fetch('/api/auth/'+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin})});msg.textContent=r.ok?okText:'操作失敗';}document.getElementById('approve').onclick=()=>act('origin-approve','已同意授權！請切回原本的網站分頁完成 Passkey 驗證。');document.getElementById('deny').onclick=()=>act('origin-deny','已拒絕本次連線請求。');</script></body></html>`;
 }
 
 function serveStaticWeb(config, pathname, res) {
@@ -134,7 +134,7 @@ export async function createApp(overrides = {}) {
   const registry = overrides.registry || createDefaultRegistry(config, overrides);
   const autoOpenAuth =
     overrides.autoOpenAuth ??
-    (process.env.AI_BRO_AUTO_OPEN_AUTH !== '0' && !process.env.NODE_TEST_CONTEXT);
+    (process.env.AI_CHAT_AUTO_OPEN_AUTH !== '0' && !process.env.NODE_TEST_CONTEXT);
   const openAuthPrompt = overrides.openAuthPrompt || openLocalBrowser;
   const lastAuthPopupByOrigin = new Map();
 
@@ -330,7 +330,7 @@ export async function createApp(overrides = {}) {
         return sendJson(res, 200, rpcRes, corsHeaders);
       }
 
-      // --- Local file uploads (saved under ~/.ai-bro/uploads, never ~/.claude) ---
+      // --- Local file uploads (saved under ~/.ai-chat/uploads, never ~/.claude) ---
       if (pathname === '/api/uploads' && req.method === 'POST') {
         const body = await readJsonBody(req, 22 * 1024 * 1024);
         const uploaded = saveUploadedFile(config, body);
@@ -401,7 +401,7 @@ export async function createApp(overrides = {}) {
           200,
           {
             ok: true,
-            name: 'ai-bro',
+            name: 'ai-chat',
             version: config.version,
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
             serveWeb: config.serveWeb,
@@ -693,7 +693,7 @@ export async function createApp(overrides = {}) {
           200,
           {
             ok: true,
-            name: 'ai-bro',
+            name: 'ai-chat',
             mode: !config.serveWeb ? 'api-only' : 'split-api',
             api: '/api/health',
             mcp: '/mcp',
@@ -706,7 +706,7 @@ export async function createApp(overrides = {}) {
       if (serveStaticWeb(config, pathname, res)) return;
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`<!doctype html><html><body style="font-family:system-ui;padding:2rem"><h1>ai-bro server running</h1><p>API available at <code>/api/health</code>. Build the Web UI with <code>npm run web:build</code>.</p></body></html>`);
+      res.end(`<!doctype html><html><body style="font-family:system-ui;padding:2rem"><h1>ai-chat server running</h1><p>API available at <code>/api/health</code>. Build the Web UI with <code>npm run web:build</code>.</p></body></html>`);
     } catch (err) {
       const code = err.statusCode || 500;
       sendJson(res, code, { error: err.message || 'Internal server error' }, corsHeaders);
@@ -753,7 +753,7 @@ export async function createApp(overrides = {}) {
         }
         if (serveStaticWeb(config, pathname, res)) return;
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<!doctype html><html><body><h1>ai-bro WebApp</h1><p>Build web UI with <code>npm run web:build</code>.</p></body></html>');
+        res.end('<!doctype html><html><body><h1>ai-chat WebApp</h1><p>Build web UI with <code>npm run web:build</code>.</p></body></html>');
       })
     : null;
 

@@ -88,7 +88,7 @@ export function SidebarTree({
   const [hibernatingIdle, setHibernatingIdle] = useState(false);
   const [hibernateNotice, setHibernateNotice] = useState<number | null>(null);
   const [groupMode, setGroupMode] = useState<'recent' | 'projects'>(() => {
-    const saved = window.localStorage.getItem('ai-bro:sidebar-group-mode');
+    const saved = window.localStorage.getItem('ai-chat:sidebar-group-mode');
     return saved === 'projects' ? 'projects' : 'recent';
   });
   const [quickQuery, setQuickQuery] = useState('');
@@ -99,7 +99,7 @@ export function SidebarTree({
   const [todoLink, setTodoLink] = useState('');
 
   useEffect(() => {
-    window.localStorage.setItem('ai-bro:sidebar-group-mode', groupMode);
+    window.localStorage.setItem('ai-chat:sidebar-group-mode', groupMode);
   }, [groupMode]);
 
   const filteredProjects = useMemo(() => {
@@ -200,7 +200,7 @@ export function SidebarTree({
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground">
-              ab
+              ac
             </div>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-tight">{t.appTitle}</div>

@@ -1,7 +1,7 @@
-# PRODUCT.md — ai-bro
+# PRODUCT.md — ai-chat
 
 ## Purpose
-**ai-bro** is a local-first, messenger-style workspace for developers who run dozens of concurrent AI coding sessions (starting with Claude Code, extensible to Codex and opencode) across terminal tabs and repositories. It answers one question immediately on return: *which sessions are waiting on me right now?*
+**ai-chat** is a local-first, messenger-style workspace for developers who run dozens of concurrent AI coding sessions (starting with Claude Code, extensible to Codex and opencode) across terminal tabs and repositories. It answers one question immediately on return: *which sessions are waiting on me right now?*
 
 ## Audience & Usage Scene
 - **Primary user**: Developer returning from meetings or context switches, scanning the left project tree to jump directly into the most urgent session, answer a multiple-choice question, approve a tool call, or queue a follow-up reply.

@@ -4,7 +4,7 @@ export type Locale = 'zh-TW' | 'en';
 
 const DICT = {
   'zh-TW': {
-    appTitle: 'ai-bro',
+    appTitle: 'ai-chat',
     searchPlaceholder: '搜尋對話、訊息或待辦…',
     filterAll: '全部',
     filterWaiting: '等我處理',
@@ -115,7 +115,7 @@ const DICT = {
     uploadFile: '上傳檔案',
     uploading: '上傳中…',
     dropFilesHint: '放開即可上傳檔案至此對話',
-    dropFilesSub: '圖片、程式碼與文件將儲存在本機 ~/.ai-bro/uploads',
+    dropFilesSub: '圖片、程式碼與文件將儲存在本機 ~/.ai-chat/uploads',
     removeAttachment: '移除附件',
     editQueued: '編輯',
     cancelQueued: '取消排隊',
@@ -156,7 +156,7 @@ const DICT = {
     } as Record<DeliveryState, string>,
   },
   en: {
-    appTitle: 'ai-bro',
+    appTitle: 'ai-chat',
     searchPlaceholder: 'Search sessions, messages, or to-dos…',
     filterAll: 'All',
     filterWaiting: 'Waiting',
@@ -267,7 +267,7 @@ const DICT = {
     uploadFile: 'Attach files',
     uploading: 'Uploading…',
     dropFilesHint: 'Drop files to attach to this session',
-    dropFilesSub: 'Stored locally in ~/.ai-bro/uploads (never touches ~/.claude)',
+    dropFilesSub: 'Stored locally in ~/.ai-chat/uploads (never touches ~/.claude)',
     removeAttachment: 'Remove attachment',
     editQueued: 'Edit',
     cancelQueued: 'Cancel',

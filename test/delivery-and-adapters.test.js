@@ -24,7 +24,7 @@ test('classifyTerminalScreen detects prompt_ready, approval_menu, choice_menu, b
   assert.equal(classifyTerminalScreen('Do you want to proceed? (y/n)').state, 'approval_menu');
   assert.equal(classifyTerminalScreen('Pick one:\n❯ 1. Option A\n  2. Option B\nEnter to select').state, 'choice_menu');
   assert.equal(classifyTerminalScreen('⠋ Thinking... (Esc to interrupt)').state, 'busy');
-  assert.equal(classifyTerminalScreen('yongjhih@mac ~/works/ai-bro %').state, 'shell_prompt');
+  assert.equal(classifyTerminalScreen('yongjhih@mac ~/works/ai-chat %').state, 'shell_prompt');
   assert.equal(classifyTerminalScreen('~ VIM INSERT MODE ~').state, 'ambiguous');
   assert.equal(classifyTerminalScreen('').state, 'ambiguous');
 });
@@ -74,7 +74,7 @@ test('deliverToItermSession refuses to type on ambiguous screen and verifies bef
 });
 
 test('DeliveryQueueService queues while busy, persists across restart, and drains FIFO', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-q-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-q-'));
   try {
     const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
     let busy = true;
@@ -142,7 +142,7 @@ test('DeliveryQueueService queues while busy, persists across restart, and drain
 });
 
 test('hibernate closes idle terminal, logs history, preserves orthogonal attention/unread, and wake restores', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-hib-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-hib-'));
   try {
     const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
     const store = new StateStore(config);
@@ -240,7 +240,7 @@ test('hibernate closes idle terminal, logs history, preserves orthogonal attenti
 });
 
 test('Codex, Antigravity (agy), and opencode adapters discover and parse read-only transcripts', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-multi-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-multi-'));
   try {
     // 1. Codex fixture
     const codexDir = path.join(root, 'codex');
@@ -290,7 +290,7 @@ test('Codex, Antigravity (agy), and opencode adapters discover and parse read-on
 });
 
 test('SessionIndex nests subagent sessions under their primary parent session in getTree()', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-sub-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-sub-'));
   try {
     const agyDir = path.join(root, 'agy');
     const parentId = '11111111-2222-3333-4444-555555555555';
@@ -301,14 +301,14 @@ test('SessionIndex nests subagent sessions under their primary parent session in
     fs.writeFileSync(
       path.join(agyDir, parentId, '.system_generated', 'logs', 'transcript_full.jsonl'),
       [
-        JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2027-01-01T01:00:00Z', content: 'Build ai-bro messenger' }),
-        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:00:05Z', status: 'DONE', tool_calls: [{ name: 'read_file', args: { Path: '/Users/dev/works/ai-bro/README.md' } }] }),
+        JSON.stringify({ step_index: 1, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: '2027-01-01T01:00:00Z', content: 'Build ai-chat messenger' }),
+        JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:00:05Z', status: 'DONE', tool_calls: [{ name: 'read_file', args: { Path: '/Users/dev/works/ai-chat/README.md' } }] }),
       ].join('\n') + '\n',
     );
     fs.writeFileSync(
       path.join(agyDir, childId, '.system_generated', 'logs', 'transcript_full.jsonl'),
       [
-        JSON.stringify({ step_index: 1, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', created_at: '2027-01-01T01:01:00Z', content: `[Message] timestamp=2027-01-01T01:01:00Z sender=${parentId} priority=HIGH content=Run Standards code review on /Users/dev/works/ai-bro` }),
+        JSON.stringify({ step_index: 1, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', created_at: '2027-01-01T01:01:00Z', content: `[Message] timestamp=2027-01-01T01:01:00Z sender=${parentId} priority=HIGH content=Run Standards code review on /Users/dev/works/ai-chat` }),
         JSON.stringify({ step_index: 2, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: '2027-01-01T01:01:10Z', status: 'DONE', content: 'Standards review complete.' }),
       ].join('\n') + '\n',
     );
@@ -335,7 +335,7 @@ test('SessionIndex nests subagent sessions under their primary parent session in
 });
 
 test('lastActivityAt tracks only actual user/AI conversational replies, not intermediate thinking/tool steps', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-ts-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-ts-'));
   try {
     const agyDir = path.join(root, 'agy');
     const cid = '99999999-9999-9999-9999-999999999999';
@@ -368,7 +368,7 @@ test('lastActivityAt tracks only actual user/AI conversational replies, not inte
 });
 
 test('SessionIndex emits session.updated on single-file refresh and reports liveActivity while running', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-live-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-live-'));
   try {
     const agyDir = path.join(root, 'agy');
     const cid = '88888888-8888-8888-8888-888888888888';

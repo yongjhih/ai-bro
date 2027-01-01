@@ -1,5 +1,5 @@
 {
-  "name": "ai-bro",
+  "name": "ai-chat",
   "version": "0.1.0",
   "description": "A messenger-style local companion for managing concurrent AI coding sessions (Claude Code and beyond)",
   "type": "module",
@@ -8,7 +8,8 @@
     "node": ">=20.0.0"
   },
   "bin": {
-    "ai-bro": "./bin/ai-bro.js"
+    "ai-chat": "./bin/ai-chat.js",
+    "ai-bro": "./bin/ai-chat.js"
   },
   "files": [
     "bin/",
@@ -20,7 +21,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "start": "node bin/ai-bro.js serve",
+    "start": "node bin/ai-chat.js serve",
     "test": "node --test test/**/*.test.js",
     "test:coverage": "node --test --experimental-test-coverage --test-reporter=spec test/**/*.test.js",
     "lint:secrets": "gitleaks detect --no-git --redact --config .gitleaks.toml",
@@ -39,6 +40,6 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/yongjhih/ai-bro.git"
+    "url": "https://github.com/yongjhih/ai-chat.git"
   }
 }

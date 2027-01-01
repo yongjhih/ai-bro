@@ -7,7 +7,7 @@ import { createApp } from '../src/server/http.js';
 import { runCli } from '../src/cli/index.js';
 
 function createFixtureWorkspace() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-srv-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-srv-'));
   const claudeDir = path.join(root, 'claude');
   const dataDir = path.join(root, 'data');
   const projDir = path.join(claudeDir, 'projects', '-Users-dev-alpha');
@@ -192,7 +192,7 @@ test('detached daemon starts, reports healthy status, and stops cleanly', async 
   try {
     const startIo = makeIo();
     assert.equal(await runCli(['serve', '--daemon', ...common], startIo), 0);
-    assert.match(startIo.out, /Started ai-bro serve/);
+    assert.match(startIo.out, /Started ai-chat serve/);
 
     const statusIo = makeIo();
     assert.equal(await runCli(['serve', '--status', '--json', ...common], statusIo), 0);
@@ -202,7 +202,7 @@ test('detached daemon starts, reports healthy status, and stops cleanly', async 
 
     const stopIo = makeIo();
     assert.equal(await runCli(['serve', '--stop', ...common], stopIo), 0);
-    assert.match(stopIo.out, /Stopped ai-bro serve/);
+    assert.match(stopIo.out, /Stopped ai-chat serve/);
 
     const afterIo = makeIo();
     assert.equal(await runCli(['serve', '--status', ...common], afterIo), 1);

@@ -5,8 +5,8 @@ import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
 /**
  * Zero-dependency MCP (Model Context Protocol) JSON-RPC 2.0 server.
  * Supports BOTH:
- *   1. Pure server mode (`ai-bro mcp`, stdio OR HTTP `/mcp`)
- *   2. Web-connected mode (`ai-bro mcp --with-web`, dispatching `open_view` to live browser UI)
+ *   1. Pure server mode (`ai-chat mcp`, stdio OR HTTP `/mcp`)
+ *   2. Web-connected mode (`ai-chat mcp --with-web`, dispatching `open_view` to live browser UI)
  *
  * SAFETY BOUNDARY (NON-NEGOTIABLE):
  * AI agents may inspect sessions, manage to-dos, rename/mark sessions, and open views,
@@ -147,7 +147,7 @@ export function getMcpToolDefinitions() {
     },
     {
       name: 'open_view',
-      description: 'Open a specific session or workspace view (search, timeline, usage) in the user’s ai-bro Web UI. Never submits replies or approvals.',
+      description: 'Open a specific session or workspace view (search, timeline, usage) in the user’s ai-chat Web UI. Never submits replies or approvals.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -174,7 +174,7 @@ export async function handleMcpJsonRpc(request, { index, store, registry, onOpen
       result: {
         protocolVersion: '2025-03-26',
         capabilities: { tools: {} },
-        serverInfo: { name: 'ai-bro', version: '0.1.0' },
+        serverInfo: { name: 'ai-chat', version: '0.1.0' },
       },
     };
   }
@@ -275,7 +275,7 @@ export async function handleMcpJsonRpc(request, { index, store, registry, onOpen
 }
 
 /**
- * Starts a newline-delimited JSON-RPC stdio MCP loop (`ai-bro mcp`).
+ * Starts a newline-delimited JSON-RPC stdio MCP loop (`ai-chat mcp`).
  */
 export function startMcpStdioServer(ctx, input = process.stdin, output = process.stdout) {
   const rl = readline.createInterface({ input, crlfDelay: Infinity });

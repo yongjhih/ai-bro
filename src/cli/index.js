@@ -20,7 +20,7 @@ import {
   writePid,
 } from './daemon.js';
 
-const BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/ai-bro.js');
+const BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/ai-chat.js');
 
 function parseArgs(argv) {
   const positionals = [];
@@ -87,7 +87,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
   const shouldAutoOpen =
     serveWeb &&
     !flags['no-open'] &&
-    process.env.AI_BRO_NO_OPEN !== '1' &&
+    process.env.AI_CHAT_NO_OPEN !== '1' &&
     !process.env.NODE_TEST_CONTEXT;
   const adapterOverrides = flags.adapters
     ? { adapters: String(flags.adapters).split(',') }
@@ -96,28 +96,28 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
       : {};
 
   if (flags.version || command === 'version') {
-    io.stdout.write(`ai-bro ${config.version}\n`);
+    io.stdout.write(`ai-chat ${config.version}\n`);
     return 0;
   }
 
   if (flags.help || command === 'help') {
-    io.stdout.write(`ai-bro ${config.version} — Messenger for concurrent AI coding sessions
+    io.stdout.write(`ai-chat ${config.version} — Messenger for concurrent AI coding sessions
 
 Usage:
-  ai-bro serve [--daemon | --foreground | --restart | --stop | --status] [--port 3847] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
-  ai-bro list [--waiting] [--unread] [--json]
-  ai-bro show <sessionId> [--tail 20] [--json]
-  ai-bro search <query> [--session <id>] [--json]
-  ai-bro timeline [--session <id>] [--json]
-  ai-bro usage [--session <id>] [--json]
-  ai-bro rename <sessionId> <newTitle>
-  ai-bro mark <sessionId> [--read | --unread] [--attention <state>]
-  ai-bro hibernate [<sessionId> | --idle | --log] [--keep-terminal] [--json]
-  ai-bro wake <sessionId>
-  ai-bro todo <list|add|done|rm> [...]
-  ai-bro auth <list|approve|revoke> [origin]
-  ai-bro mcp [--with-web]
-  ai-bro open [sessionId]
+  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--port 3847] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
+  ai-chat list [--waiting] [--unread] [--json]
+  ai-chat show <sessionId> [--tail 20] [--json]
+  ai-chat search <query> [--session <id>] [--json]
+  ai-chat timeline [--session <id>] [--json]
+  ai-chat usage [--session <id>] [--json]
+  ai-chat rename <sessionId> <newTitle>
+  ai-chat mark <sessionId> [--read | --unread] [--attention <state>]
+  ai-chat hibernate [<sessionId> | --idle | --log] [--keep-terminal] [--json]
+  ai-chat wake <sessionId>
+  ai-chat todo <list|add|done|rm> [...]
+  ai-chat auth <list|approve|revoke> [origin]
+  ai-chat mcp [--with-web]
+  ai-chat open [sessionId]
 `);
     return 0;
   }
@@ -135,16 +135,16 @@ Usage:
       if (flags.json) {
         io.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       } else if (status.running) {
-        io.stdout.write(`ai-bro serve is running (pid ${status.pid}) at ${status.url}\n`);
+        io.stdout.write(`ai-chat serve is running (pid ${status.pid}) at ${status.url}\n`);
       } else {
-        io.stdout.write('ai-bro serve is not running\n');
+        io.stdout.write('ai-chat serve is not running\n');
       }
       return status.running ? 0 : 1;
     }
 
     if (flags.stop) {
       const res = await stopDaemon(config);
-      io.stdout.write(res.stopped ? `Stopped ai-bro serve (pid ${res.pid})\n` : 'ai-bro serve is not running\n');
+      io.stdout.write(res.stopped ? `Stopped ai-chat serve (pid ${res.pid})\n` : 'ai-chat serve is not running\n');
       return 0;
     }
 
@@ -164,8 +164,8 @@ Usage:
       }
       io.stdout.write(
         res.webUrl && res.webUrl !== res.url
-          ? `Restarted ai-bro serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
-          : `Restarted ai-bro serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
+          ? `Restarted ai-chat serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
+          : `Restarted ai-chat serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
       );
       return 0;
     }
@@ -174,7 +174,7 @@ Usage:
       const existing = await fetchServerHealth(config);
       if (existing?.ok) {
         const targetOpen = existing.webUrl || `http://${config.host}:${config.port}`;
-        io.stdout.write(`ai-bro serve already running (pid ${existing.pid}) at ${existing.apiUrl || targetOpen}\n`);
+        io.stdout.write(`ai-chat serve already running (pid ${existing.pid}) at ${existing.apiUrl || targetOpen}\n`);
         if (shouldAutoOpen && existing.webUrl) openUrlCrossPlatform(existing.webUrl);
         return 0;
       }
@@ -185,8 +185,8 @@ Usage:
       }
       io.stdout.write(
         res.webUrl && res.webUrl !== res.url
-          ? `Started ai-bro serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
-          : `Started ai-bro serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
+          ? `Started ai-chat serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
+          : `Started ai-chat serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
       );
       if (shouldAutoOpen && res.webUrl) {
         openUrlCrossPlatform(res.webUrl);
@@ -199,10 +199,10 @@ Usage:
     const addr = await app.listen();
     writePid(config, process.pid);
     if (addr.webUrl && addr.webUrl !== addr.apiUrl) {
-      io.stdout.write(`ai-bro serve listening — API: ${addr.apiUrl}, WebApp: ${addr.webUrl} (pid ${process.pid})\n`);
+      io.stdout.write(`ai-chat serve listening — API: ${addr.apiUrl}, WebApp: ${addr.webUrl} (pid ${process.pid})\n`);
     } else {
       io.stdout.write(
-        `ai-bro serve listening on ${addr.apiUrl}${addr.webUrl ? '' : ' (api-only, no webapp)'} (pid ${process.pid})\n`,
+        `ai-chat serve listening on ${addr.apiUrl}${addr.webUrl ? '' : ' (api-only, no webapp)'} (pid ${process.pid})\n`,
       );
     }
     if (shouldAutoOpen && addr.webUrl) {
@@ -243,7 +243,7 @@ Usage:
   if (command === 'show') {
     const target = args[0];
     if (!target) {
-      io.stderr.write('Usage: ai-bro show <sessionId>\n');
+      io.stderr.write('Usage: ai-chat show <sessionId>\n');
       return 1;
     }
     const { index } = await createOfflineServices(config, adapterOverrides);
@@ -268,7 +268,7 @@ Usage:
   if (command === 'search') {
     const query = args.join(' ').trim();
     if (!query) {
-      io.stderr.write('Usage: ai-bro search <query> [--session <id>]\n');
+      io.stderr.write('Usage: ai-chat search <query> [--session <id>]\n');
       return 1;
     }
     const { index, store } = await createOfflineServices(config, adapterOverrides);
@@ -323,7 +323,7 @@ Usage:
     const [sessionId, ...titleParts] = args;
     const title = titleParts.join(' ').trim();
     if (!sessionId || !title) {
-      io.stderr.write('Usage: ai-bro rename <sessionId> <newTitle>\n');
+      io.stderr.write('Usage: ai-chat rename <sessionId> <newTitle>\n');
       return 1;
     }
     const store = new StateStore(config);
@@ -335,7 +335,7 @@ Usage:
   if (command === 'mark') {
     const sessionId = args[0];
     if (!sessionId) {
-      io.stderr.write('Usage: ai-bro mark <sessionId> [--read | --unread] [--attention <state>]\n');
+      io.stderr.write('Usage: ai-chat mark <sessionId> [--read | --unread] [--attention <state>]\n');
       return 1;
     }
     const store = new StateStore(config);
@@ -390,7 +390,7 @@ Usage:
 
     const target = args[0];
     if (!target) {
-      io.stderr.write('Usage: ai-bro hibernate <sessionId> | --idle | --log\n');
+      io.stderr.write('Usage: ai-chat hibernate <sessionId> | --idle | --log\n');
       return 1;
     }
     const match = index.listSessions().find((s) => s.id === target || s.id.startsWith(target));
@@ -416,7 +416,7 @@ Usage:
   if (command === 'wake') {
     const target = args[0];
     if (!target) {
-      io.stderr.write('Usage: ai-bro wake <sessionId>\n');
+      io.stderr.write('Usage: ai-chat wake <sessionId>\n');
       return 1;
     }
     const { index, store, registry } = await createOfflineServices(config, adapterOverrides);
@@ -448,7 +448,7 @@ Usage:
     if (sub === 'add') {
       const title = args.slice(1).join(' ').trim();
       if (!title) {
-        io.stderr.write('Usage: ai-bro todo add <title> [--project <id>] [--session <id>]\n');
+        io.stderr.write('Usage: ai-chat todo add <title> [--project <id>] [--session <id>]\n');
         return 1;
       }
       const todo = store.addTodo({
@@ -494,7 +494,7 @@ Usage:
     if (sub === 'approve') {
       const targetOrigin = args[1];
       if (!targetOrigin) {
-        io.stderr.write('Usage: ai-bro auth approve <origin>\n');
+        io.stderr.write('Usage: ai-chat auth approve <origin>\n');
         return 1;
       }
       const grant = auth.approveOrigin(targetOrigin, 'cli');
@@ -504,7 +504,7 @@ Usage:
     if (sub === 'revoke') {
       const targetOrigin = args[1];
       if (!targetOrigin) {
-        io.stderr.write('Usage: ai-bro auth revoke <origin>\n');
+        io.stderr.write('Usage: ai-chat auth revoke <origin>\n');
         return 1;
       }
       const ok = auth.revokeOrigin(targetOrigin);
@@ -544,6 +544,6 @@ Usage:
     return 0;
   }
 
-  io.stderr.write(`Unknown command: ${command}. Run "ai-bro --help" for usage.\n`);
+  io.stderr.write(`Unknown command: ${command}. Run "ai-chat --help" for usage.\n`);
   return 1;
 }

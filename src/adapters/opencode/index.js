@@ -12,7 +12,7 @@ export class OpenCodeAdapter extends BaseAdapter {
     super('opencode', 'opencode');
     this.baseDir = path.resolve(
       config.opencodeDir ||
-        process.env.AI_BRO_OPENCODE_HOME ||
+        process.env.AI_CHAT_OPENCODE_HOME ||
         path.join(os.homedir(), '.local', 'share', 'opencode', 'storage', 'session'),
     );
   }

@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "name": "ai-bro",
+  "name": "ai-chat",
   "description": "Local-first messenger for concurrent AI coding sessions (Claude Code, Codex, Antigravity, opencode). Strictly read-only on transcript directories.",
   "kind": "project",
   "permissions": [
@@ -17,10 +17,10 @@
       "id": "fs.aibro-state",
       "kind": "fs",
       "tier": "core",
-      "label": "ai-bro local state directory",
-      "reason": "Persist session metadata, drafts, persistent delivery queue, to-dos, and Passkey auth grants under ~/.ai-bro.",
+      "label": "ai-chat local state directory",
+      "reason": "Persist session metadata, drafts, persistent delivery queue, to-dos, and Passkey auth grants under ~/.ai-chat.",
       "access": "write",
-      "paths": ["$HOME/.ai-bro"]
+      "paths": ["$HOME/.ai-chat"]
     },
     {
       "id": "fs.transcripts-readonly",

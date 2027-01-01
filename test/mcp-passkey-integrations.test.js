@@ -10,7 +10,7 @@ import { listJiraIssues, listGithubItems } from '../src/services/integrations.js
 import { extractProjectName } from '../src/adapters/claude-code/parser.js';
 
 function makeTempApp() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr4-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-pr4-'));
   const claudeDir = path.join(root, 'claude');
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(path.join(claudeDir, 'projects', '-Users-dev-proj'), { recursive: true });
@@ -227,6 +227,6 @@ test('Optional Jira/GitHub integrations degrade cleanly and Windows paths parse 
   });
   assert.equal(gh.available, false);
 
-  assert.equal(extractProjectName('C:\\Users\\alice\\repos\\ai-bro\\'), 'ai-bro');
-  assert.equal(extractProjectName('/Users/alice/works/ai-bro/'), 'ai-bro');
+  assert.equal(extractProjectName('C:\\Users\\alice\\repos\\ai-chat\\'), 'ai-chat');
+  assert.equal(extractProjectName('/Users/alice/works/ai-chat/'), 'ai-chat');
 });

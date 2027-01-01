@@ -403,7 +403,7 @@ export const RichMessageContent = memo(function RichMessageContent({
   }
 
   return (
-    <div className={cn('ai-bro-md text-sm leading-relaxed break-words', isUser && 'ai-bro-md-user')}>
+    <div className={cn('ai-chat-md text-sm leading-relaxed break-words', isUser && 'ai-chat-md-user')}>
       {enrichedMarkdown && (
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}

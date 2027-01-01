@@ -4,13 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>技術架構 — ai-bro</title>
+  <title>技術架構 — ai-chat</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-row">
-      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-chat</a>
       <nav class="nav-links">
         <a href="./index.html">產品介紹</a>
         <a href="./app/">開啟 /app</a>
@@ -25,13 +25,13 @@
   <main class="container page-main">
     <h1>技術架構</h1>
     <p class="lead">
-      ai-bro 將「對話資料讀取」、「狀態分類」、「安全送訊」與「互動控制」清楚切分在可插拔的 Adapter 邊界內，
+      ai-chat 將「對話資料讀取」、「狀態分類」、「安全送訊」與「互動控制」清楚切分在可插拔的 Adapter 邊界內，
       同時確保 Server 與 CLI 僅依賴 Node.js 內建模組（<code>node:*</code>）。
     </p>
 
     <section class="section">
       <h2>1. 分層模組結構</h2>
-      <pre><code>bin/ai-bro.js                     # CLI 進入點（零外部依賴）
+      <pre><code>bin/ai-chat.js                     # CLI 進入點（零外部依賴）
 src/
 ├── adapters/
 │   ├── interface.js              # BaseAdapter 抽象契約（read / classify / deliver / control）
@@ -48,7 +48,7 @@ src/
 │   └── integrations.js           # 選配 Jira / GitHub (gh) 整合（優雅降級）
 ├── auth/passkey.js               # 跨站本機同意 + WebAuthn ES256 Passkey 驗證
 ├── mcp/server.js                 # 雙模式零依賴 MCP（stdio / HTTP + Web 導航）
-├── state/store.js                # 原子寫入 ~/.ai-bro/state.json（永不寫入 ~/.claude）
+├── state/store.js                # 原子寫入 ~/.ai-chat/state.json（永不寫入 ~/.claude）
 └── server/http.js                # HTTP REST + SSE + /mcp + 靜態 Web UI</code></pre>
     </section>
 
@@ -68,7 +68,7 @@ src/
       <h2>3. 跨站授權與 Passkey 流程（GitHub Pages <code>/app</code>）</h2>
       <ol>
         <li>外部網域（如 <code>https://yongjhih.github.io</code>）開啟 <code>/app</code> 時自動呼叫 <code>POST /api/auth/origin-request</code> 取得 6 碼核對碼。</li>
-        <li>本機 <code>ai-bro serve</code> 自動開啟本機授權頁（<code>/authorize</code>）並同步透過 SSE 彈出授權確認視窗，使用者無需輸入任何指令，直接點選「同意連線」。</li>
+        <li>本機 <code>ai-chat serve</code> 自動開啟本機授權頁（<code>/authorize</code>）並同步透過 SSE 彈出授權確認視窗，使用者無需輸入任何指令，直接點選「同意連線」。</li>
         <li>遠端 <code>/app</code> 偵測已核准後自動喚起 WebAuthn Passkey（ES256 / P-256），Server 以 Node 內建 <code>node:crypto</code> 驗證 <code>rpIdHash</code>、UP 旗標、<code>signCount</code> 與簽章後簽發短效 HMAC token。</li>
         <li>Token 僅存於分頁隔離的 <code>sessionStorage</code>，絕不寫入跨 GitHub Pages 共用的 <code>localStorage</code>。</li>
       </ol>

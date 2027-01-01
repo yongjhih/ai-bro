@@ -3,5 +3,5 @@ web/node_modules
 .git
 dist
 coverage
-.ai-bro-tmp
+.ai-chat-tmp
 *.log

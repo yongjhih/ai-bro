@@ -12,7 +12,7 @@ import {
 import { fetchLinkPreview } from '../src/services/link-preview.js';
 
 function makeTempFixture() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr15-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-pr15-'));
   const claudeDir = path.join(root, 'claude');
   const dataDir = path.join(root, 'data');
   const projectDir = path.join(root, 'repo-sample');
@@ -56,7 +56,7 @@ function makeTempFixture() {
   return { root, claudeDir, dataDir, projectDir, sid };
 }
 
-test('File uploads save under ~/.ai-bro/uploads (never ~/.claude) and serve safely', async () => {
+test('File uploads save under ~/.ai-chat/uploads (never ~/.claude) and serve safely', async () => {
   const { root, claudeDir, dataDir, sid } = makeTempFixture();
   const app = await createApp({
     dataDir,

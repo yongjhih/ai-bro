@@ -25,19 +25,27 @@ export const DEFAULT_PORT = 3847;
 
 export function resolveConfig(overrides = {}) {
   const home = os.homedir();
+  const legacyDir = path.join(home, '.ai-bro');
+  const defaultDir = path.join(home, '.ai-chat');
   const dataDir = path.resolve(
-    overrides.dataDir || process.env.AI_BRO_HOME || path.join(home, '.ai-bro'),
+    overrides.dataDir || process.env.AI_CHAT_HOME || process.env.AI_BRO_HOME || defaultDir,
   );
   const claudeDir = path.resolve(
-    overrides.claudeDir || process.env.AI_BRO_CLAUDE_HOME || path.join(home, '.claude'),
+    overrides.claudeDir ||
+      process.env.AI_CHAT_CLAUDE_HOME ||
+      process.env.AI_BRO_CLAUDE_HOME ||
+      path.join(home, '.claude'),
   );
-  const host = overrides.host || process.env.AI_BRO_HOST || DEFAULT_HOST;
-  const port = Number(overrides.port ?? process.env.AI_BRO_PORT ?? DEFAULT_PORT);
+  const host = overrides.host || process.env.AI_CHAT_HOST || process.env.AI_BRO_HOST || DEFAULT_HOST;
+  const port = Number(
+    overrides.port ?? process.env.AI_CHAT_PORT ?? process.env.AI_BRO_PORT ?? DEFAULT_PORT,
+  );
+  const envWebPort = process.env.AI_CHAT_WEB_PORT ?? process.env.AI_BRO_WEB_PORT;
   const rawWebPort =
     overrides.webPort !== undefined
       ? overrides.webPort
-      : process.env.AI_BRO_WEB_PORT !== undefined
-        ? Number(process.env.AI_BRO_WEB_PORT)
+      : envWebPort !== undefined
+        ? Number(envWebPort)
         : null;
   const webPort = rawWebPort !== null && rawWebPort !== '' && !Number.isNaN(Number(rawWebPort))
     ? Number(rawWebPort)
@@ -45,13 +53,14 @@ export function resolveConfig(overrides = {}) {
   const serveWeb =
     overrides.serveWeb !== undefined
       ? Boolean(overrides.serveWeb)
-      : process.env.AI_BRO_NO_WEB !== '1';
+      : process.env.AI_CHAT_NO_WEB !== '1' && process.env.AI_BRO_NO_WEB !== '1';
   const webDistDir = path.resolve(
     overrides.webDistDir || fileURLToPath(new URL('../web/dist', import.meta.url)),
   );
 
   return Object.freeze({
     dataDir,
+    legacyDataDir: dataDir === path.resolve(defaultDir) ? path.resolve(legacyDir) : null,
     stateFile: path.join(dataDir, 'state.json'),
     authFile: path.join(dataDir, 'auth.json'),
     pidFile: path.join(dataDir, 'server.pid'),
@@ -68,10 +77,35 @@ export function resolveConfig(overrides = {}) {
 }
 
 /**
- * Ensures ai-bro's own mutable directory exists.
+ * Ensures ai-chat's own mutable directory exists, and non-destructively copies
+ * legacy ~/.ai-bro state/auth/uploads on first launch if ~/.ai-chat is brand new.
  * NEVER touches or creates anything inside claudeDir (~/.claude is strictly read-only).
  */
 export function ensureDataDirs(config) {
+  const existed = fs.existsSync(config.dataDir);
   fs.mkdirSync(config.dataDir, { recursive: true });
   fs.mkdirSync(config.logDir, { recursive: true });
+
+  if (!existed && config.legacyDataDir && fs.existsSync(config.legacyDataDir)) {
+    for (const fileName of ['state.json', 'auth.json']) {
+      const src = path.join(config.legacyDataDir, fileName);
+      const dst = path.join(config.dataDir, fileName);
+      if (fs.existsSync(src) && !fs.existsSync(dst)) {
+        try {
+          fs.copyFileSync(src, dst);
+        } catch {
+          // ignore copy failure
+        }
+      }
+    }
+    const legacyUploads = path.join(config.legacyDataDir, 'uploads');
+    const targetUploads = path.join(config.dataDir, 'uploads');
+    if (fs.existsSync(legacyUploads) && !fs.existsSync(targetUploads)) {
+      try {
+        fs.cpSync(legacyUploads, targetUploads, { recursive: true });
+      } catch {
+        // ignore copy failure
+      }
+    }
+  }
 }
