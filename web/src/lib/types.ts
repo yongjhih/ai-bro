@@ -163,8 +163,15 @@ export interface BillingInfo {
   includedInPlan?: boolean;
 }
 
+export interface LiveActivity {
+  kind: 'thinking' | 'tool' | 'replying';
+  toolName?: string | null;
+  detail?: string | null;
+}
+
 export interface SessionDetail extends SessionSummary {
   billing: BillingInfo;
+  liveActivity?: LiveActivity | null;
   draft: string;
   draftQuoteId: string | null;
   pinnedMessageIds: string[];

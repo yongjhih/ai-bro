@@ -26,6 +26,7 @@ export class SessionIndex extends EventEmitter {
     this._backfillTimer = null;
     this._pollTimer = null;
     this._watchers = [];
+    this._activeWatch = null; // { sessionId, watcher, debounce }
     this._scanning = false;
     this._closed = false;
   }
@@ -54,6 +55,15 @@ export class SessionIndex extends EventEmitter {
       clearInterval(this._pollTimer);
       this._pollTimer = null;
     }
+    if (this._activeWatch) {
+      if (this._activeWatch.debounce) clearTimeout(this._activeWatch.debounce);
+      try {
+        this._activeWatch.watcher.close();
+      } catch {
+        // ignore
+      }
+      this._activeWatch = null;
+    }
     for (const w of this._watchers) {
       try {
         w.close();
@@ -71,7 +81,7 @@ export class SessionIndex extends EventEmitter {
       if (debounce) clearTimeout(debounce);
       debounce = setTimeout(() => {
         this.scan({ progressive: false }).catch(() => {});
-      }, 350);
+      }, 150);
       debounce.unref?.();
     };
 
@@ -386,6 +396,87 @@ export class SessionIndex extends EventEmitter {
     };
   }
 
+  /**
+   * Watches the currently viewed session's transcript file directly so live thinking / tool /
+   * reply lines push targeted `session.updated` SSE events in <150ms without full rescans.
+   */
+  watchActiveSession(sessionId) {
+    if (this._closed || !sessionId) return;
+    if (this._activeWatch?.sessionId === sessionId) return;
+
+    if (this._activeWatch) {
+      if (this._activeWatch.debounce) clearTimeout(this._activeWatch.debounce);
+      try {
+        this._activeWatch.watcher.close();
+      } catch {
+        // ignore
+      }
+      this._activeWatch = null;
+    }
+
+    const desc = this.descriptors.get(sessionId);
+    if (!desc?.filePath || !fs.existsSync(desc.filePath)) return;
+
+    try {
+      const state = { sessionId, watcher: null, debounce: null };
+      const trigger = () => {
+        if (this._closed) return;
+        if (state.debounce) clearTimeout(state.debounce);
+        state.debounce = setTimeout(() => {
+          this.refreshSingleSession(sessionId).catch(() => {});
+        }, 120);
+        state.debounce.unref?.();
+      };
+      state.watcher = fs.watch(desc.filePath, trigger);
+      state.watcher.on('error', () => {});
+      this._activeWatch = state;
+    } catch {
+      // fallback to directory watcher & poll
+    }
+  }
+
+  async refreshSingleSession(sessionId) {
+    const desc = this.descriptors.get(sessionId);
+    if (!desc?.filePath) return false;
+    try {
+      const stat = await fs.promises.stat(desc.filePath);
+      if (stat.mtimeMs === desc.mtimeMs && stat.size === desc.size) return false;
+      const updatedDesc = { ...desc, mtimeMs: stat.mtimeMs, size: stat.size };
+      this.descriptors.set(sessionId, updatedDesc);
+      await this._indexOne(updatedDesc);
+      this.emit('session.updated', { sessionId, mtimeMs: stat.mtimeMs });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  _computeLiveActivity(attention, messages) {
+    if (attention !== 'running') return null;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.role === 'user') {
+        return { kind: 'thinking', detail: null, toolName: null };
+      }
+      const blocks = m.blocks || [];
+      for (let bIdx = blocks.length - 1; bIdx >= 0; bIdx -= 1) {
+        const b = blocks[bIdx];
+        if (b.type === 'tool_use') {
+          return { kind: 'tool', toolName: b.name || 'tool', detail: null };
+        }
+        if (b.type === 'thinking') {
+          const snippet = String(b.text || '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(-120);
+          return { kind: 'thinking', toolName: null, detail: snippet || null };
+        }
+      }
+      return { kind: 'replying', toolName: null, detail: null };
+    }
+    return { kind: 'thinking', toolName: null, detail: null };
+  }
+
   async getSessionDetail(sessionId) {
     let desc = this.descriptors.get(sessionId);
     if (!desc) {
@@ -417,6 +508,7 @@ export class SessionIndex extends EventEmitter {
     return {
       ...session,
       billing,
+      liveActivity: this._computeLiveActivity(session.attention, detailEntry.data.messages),
       draft: meta.draft,
       draftQuoteId: meta.draftQuoteId,
       pinnedMessageIds: meta.pinnedMessageIds,

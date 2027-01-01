@@ -366,3 +366,60 @@ test('lastActivityAt tracks only actual user/AI conversational replies, not inte
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('SessionIndex emits session.updated on single-file refresh and reports liveActivity while running', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-live-'));
+  try {
+    const agyDir = path.join(root, 'agy');
+    const cid = '88888888-8888-8888-8888-888888888888';
+    const logPath = path.join(agyDir, cid, '.system_generated', 'logs', 'transcript_full.jsonl');
+    fs.mkdirSync(path.dirname(logPath), { recursive: true });
+    fs.writeFileSync(
+      logPath,
+      JSON.stringify({
+        step_index: 1,
+        source: 'USER_EXPLICIT',
+        type: 'USER_INPUT',
+        created_at: new Date().toISOString(),
+        content: 'Analyze performance',
+      }) + '\n',
+    );
+
+    const config = resolveConfig({ dataDir: path.join(root, 'data'), claudeDir: path.join(root, 'claude') });
+    const store = new StateStore(config);
+    const registry = new AdapterRegistry().register(new AgyAdapter({ agyBrainDir: agyDir }));
+    const index = new SessionIndex({ registry, store, pollIntervalMs: 0 });
+    await index.scan({ progressive: false });
+
+    const sid = `agy:${cid}`;
+    const events = [];
+    index.on('session.updated', (ev) => events.push(ev));
+
+    // Append a live thinking step and refresh
+    fs.appendFileSync(
+      logPath,
+      JSON.stringify({
+        step_index: 2,
+        source: 'MODEL',
+        type: 'PLANNER_RESPONSE',
+        status: 'RUNNING',
+        created_at: new Date().toISOString(),
+        thinking: 'Checking hot paths in parser.js',
+        tool_calls: [],
+      }) + '\n',
+    );
+
+    const changed = await index.refreshSingleSession(sid);
+    assert.equal(changed, true);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].sessionId, sid);
+
+    const detail = await index.getSessionDetail(sid);
+    assert.equal(detail.attention, 'running');
+    assert.equal(detail.liveActivity?.kind, 'thinking');
+    assert.match(detail.liveActivity?.detail || '', /Checking hot paths/);
+    index.stop();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -164,6 +164,13 @@ export default function App() {
         }
         return;
       }
+      if (eventType === 'session.updated' && payload && typeof payload === 'object') {
+        const sid = (payload as { sessionId?: string }).sessionId;
+        if (sid && sid === activeSessionIdRef.current) {
+          refreshSession(sid);
+        }
+        return;
+      }
       refreshTree();
       if (activeSessionIdRef.current) refreshSession(activeSessionIdRef.current);
     });
@@ -187,6 +194,15 @@ export default function App() {
       setActiveSession(null);
     }
   }, [activeSessionId, refreshSession]);
+
+  // Fast real-time fallback refresh while the active session is actively thinking/running
+  useEffect(() => {
+    if (!remoteConnected || !activeSessionId || activeSession?.attention !== 'running') return;
+    const timer = window.setInterval(() => {
+      refreshSession(activeSessionId);
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [remoteConnected, activeSessionId, activeSession?.attention, refreshSession]);
 
   // IME-safe global keyboard shortcuts (Cmd/Ctrl+K -> Search)
   useEffect(() => {

@@ -150,7 +150,7 @@ export function ConversationPane({
       }
     }
     endRef.current?.scrollIntoView({ behavior: 'auto' });
-  }, [session?.id, session?.messages.length, session?.queue.length, highlightMessageId]);
+  }, [session?.id, session?.messages.length, session?.queue.length, session?.attention, session?.liveActivity?.kind, highlightMessageId]);
 
   const quotedMessage = useMemo(() => {
     if (!session || !quoteId) return null;
@@ -658,6 +658,34 @@ export function ConversationPane({
                     )}
                   </div>
                 ))}
+                {/* Live real-time AI thinking / tool / typing bubble */}
+                {(session.attention === 'running' || sending) && (
+                  <div
+                    className="flex flex-col items-start gap-1"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <div className="inline-flex max-w-[min(82%,72ch)] items-center gap-2.5 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1" aria-hidden="true">
+                        <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+                        <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+                        <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {session.liveActivity?.kind === 'tool' && session.liveActivity.toolName
+                          ? t.liveRunningTool(session.liveActivity.toolName)
+                          : session.liveActivity?.kind === 'replying'
+                            ? t.liveReplying
+                            : t.liveThinking}
+                      </span>
+                      {session.liveActivity?.detail && (
+                        <span className="hidden max-w-md truncate text-[11px] text-muted-foreground sm:inline">
+                          {session.liveActivity.detail}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div ref={endRef} />
               </div>
             </div>
