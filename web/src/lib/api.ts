@@ -14,13 +14,17 @@ import type {
 
 function getApiBase(): string {
   if (typeof window === 'undefined') return '';
-  const stored = window.localStorage.getItem('ai-bro:server-url');
+  const stored =
+    window.localStorage.getItem('ai-chat:server-url') ||
+    window.localStorage.getItem('ai-bro:server-url');
   return stored ? stored.replace(/\/+$/, '') : '';
 }
 
 function getAuthHeaders(): Record<string, string> {
   if (typeof window === 'undefined') return {};
-  const token = window.sessionStorage.getItem('ai-bro:auth-token');
+  const token =
+    window.sessionStorage.getItem('ai-chat:auth-token') ||
+    window.sessionStorage.getItem('ai-bro:auth-token');
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -131,7 +135,7 @@ export const api = {
   resolveUploadUrl: (urlPath: string) => {
     const base = getApiBase();
     const token =
-      typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-bro:auth-token') : null;
+      typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-chat:auth-token') : null;
     if (token) {
       const sep = urlPath.includes('?') ? '&' : '?';
       return `${base}${urlPath}${sep}token=${encodeURIComponent(token)}`;
@@ -146,7 +150,7 @@ export const api = {
     ),
   openEvents: (onEvent: (type: string, data: unknown) => void) => {
     const token =
-      typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-bro:auth-token') : null;
+      typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-chat:auth-token') : null;
     const url = token
       ? `${getApiBase()}/api/events?token=${encodeURIComponent(token)}`
       : `${getApiBase()}/api/events`;

@@ -35,7 +35,7 @@ export function RemoteConnectGate({
   onConnected: () => void;
 }) {
   const [serverUrl, setServerUrl] = useState(
-    () => window.localStorage.getItem('ai-bro:server-url') || 'http://127.0.0.1:3847',
+    () => window.localStorage.getItem('ai-chat:server-url') || 'http://127.0.0.1:3847',
   );
   const [step, setStep] = useState<'connecting' | 'waiting_local' | 'passkey' | 'offline'>('connecting');
   const [code, setCode] = useState<string | null>(null);
@@ -96,7 +96,7 @@ export function RemoteConnectGate({
       const verify = await verifyRes.json();
       if (!verifyRes.ok) throw new Error(verify.error || `HTTP ${verifyRes.status}`);
 
-      window.sessionStorage.setItem('ai-bro:auth-token', verify.token);
+      window.sessionStorage.setItem('ai-chat:auth-token', verify.token);
       onConnected();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -157,7 +157,7 @@ export function RemoteConnectGate({
       const verify = await verifyRes.json();
       if (!verifyRes.ok) throw new Error(verify.error || `HTTP ${verifyRes.status}`);
 
-      window.sessionStorage.setItem('ai-bro:auth-token', verify.token);
+      window.sessionStorage.setItem('ai-chat:auth-token', verify.token);
       onConnected();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -181,7 +181,7 @@ export function RemoteConnectGate({
     setStep('connecting');
     autoPasskeyAttemptedRef.current = false;
     try {
-      window.localStorage.setItem('ai-bro:server-url', base);
+      window.localStorage.setItem('ai-chat:server-url', base);
       const res = await fetch(`${base}/api/auth/origin-request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -211,8 +211,8 @@ export function RemoteConnectGate({
       setStep('offline');
       setErrorMsg(
         locale === 'zh-TW'
-          ? '找不到執行中的本機 ai-bro Server。請確認本機已啟動桌面版或 `ai-bro serve --daemon`。'
-          : 'Could not reach local ai-bro serve. Start the Desktop App or run `ai-bro serve --daemon`.',
+          ? '找不到執行中的本機 ai-chat Server。請確認本機已啟動桌面版或 `ai-chat serve --daemon`。'
+          : 'Could not reach local ai-chat serve. Start the Desktop App or run `ai-chat serve --daemon`.',
       );
     } finally {
       setBusy(false);
@@ -275,7 +275,7 @@ export function RemoteConnectGate({
           <CardTitle className="flex items-center gap-2 text-base">
             <Laptop className="size-4 text-primary" />
             <span>
-              {locale === 'zh-TW' ? '連線至本機 ai-bro Server' : 'Connect to Local ai-bro Server'}
+              {locale === 'zh-TW' ? '連線至本機 ai-chat Server' : 'Connect to Local ai-chat Server'}
             </span>
           </CardTitle>
           <CardDescription className="text-xs">
@@ -286,12 +286,12 @@ export function RemoteConnectGate({
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground" htmlFor="ai-bro-server-url">
+            <label className="text-xs font-medium text-muted-foreground" htmlFor="ai-chat-server-url">
               {locale === 'zh-TW' ? '本機伺服器位址' : 'Local server URL'}
             </label>
             <div className="flex gap-2">
               <Input
-                id="ai-bro-server-url"
+                id="ai-chat-server-url"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
                 className="font-mono text-xs"
@@ -306,7 +306,7 @@ export function RemoteConnectGate({
           {step === 'connecting' && (
             <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
               <Loader2 className="size-4 animate-spin text-primary" />
-              <span>{locale === 'zh-TW' ? '正在偵測本機 ai-bro Server…' : 'Detecting local ai-bro Server…'}</span>
+              <span>{locale === 'zh-TW' ? '正在偵測本機 ai-chat Server…' : 'Detecting local ai-chat Server…'}</span>
             </div>
           )}
 
@@ -328,7 +328,7 @@ export function RemoteConnectGate({
               )}
               <p className="text-[11px] text-muted-foreground">
                 {locale === 'zh-TW'
-                  ? '若瀏覽器未自動切換到本機分頁，請檢查系統彈出的 localhost 授權分頁或本機 ai-bro 視窗。'
+                  ? '若瀏覽器未自動切換到本機分頁，請檢查系統彈出的 localhost 授權分頁或本機 ai-chat 視窗。'
                   : 'If the local approval tab opened in the background, switch to it and click Approve.'}
               </p>
             </div>

@@ -28,13 +28,13 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            dist/ai-bro-server-*.tar.gz
+            dist/ai-chat-server-*.tar.gz
             dist/SHA256SUMS.txt
       - name: Upload Release Artifacts
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/ai-bro-server-*.tar.gz
+            dist/ai-chat-server-*.tar.gz
             dist/SHA256SUMS.txt
           generate_release_notes: true

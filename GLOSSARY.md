@@ -1,6 +1,6 @@
 # GLOSSARY.md — Canonical Terminology
 
-Every concept in **ai-bro** has exactly one canonical English identifier, one English UI label, and one Traditional Chinese UI label. Use these consistently across code, API, CLI, Web UI, MCP tools, and GitHub Pages.
+Every concept in **ai-chat** has exactly one canonical English identifier, one English UI label, and one Traditional Chinese UI label. Use these consistently across code, API, CLI, Web UI, MCP tools, and GitHub Pages.
 
 | Canonical Key | English Label | Traditional Chinese (繁體中文) | Definition |
 | --- | --- | --- | --- |
@@ -19,6 +19,6 @@ Every concept in **ai-bro** has exactly one canonical English identifier, one En
 | `timeline` | Timeline | 時間軸 | Chronological view of key events, turns, approvals, and state changes (per-session and global). |
 | `usage` | Usage | 用量 | Token counts (input, output, cache read/write) and estimated cost (per-session and global), auto-detecting billing mode (`subscription`, `api_key`, `cloud`, `gateway`). |
 | `adapter` | Adapter | 工具轉接器 | Pluggable backend boundary separating transcript reading, state classification, message delivery, and controls (`claude-code`, future `codex`, `opencode`). |
-| `origin_grant` | Origin access | 跨站授權 | Local approval + WebAuthn Passkey session allowing an external web origin (e.g., GitHub Pages) to connect to local `ai-bro serve`. |
+| `origin_grant` | Origin access | 跨站授權 | Local approval + WebAuthn Passkey session allowing an external web origin (e.g., GitHub Pages) to connect to local `ai-chat serve`. |
 | `desktop_app` | Desktop App | 桌面版 | All-in-one app for everyday users: launches the local server and opens the interface automatically. |
 | `server_package` | Server Package | 伺服器套件 | Standalone Node server + CLI package for users who prefer connecting from GitHub Pages, CLI, or MCP. |

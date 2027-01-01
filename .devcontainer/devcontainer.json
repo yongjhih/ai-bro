@@ -1,16 +1,16 @@
 {
-  "name": "ai-bro",
+  "name": "ai-chat",
   "build": {
     "dockerfile": "Dockerfile"
   },
   "forwardPorts": [3847, 5173],
   "portsAttributes": {
     "3847": {
-      "label": "ai-bro server",
+      "label": "ai-chat server",
       "onAutoForward": "notify"
     },
     "5173": {
-      "label": "ai-bro web dev",
+      "label": "ai-chat web dev",
       "onAutoForward": "silent"
     }
   },

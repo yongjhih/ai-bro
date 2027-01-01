@@ -256,7 +256,7 @@ export function renderHighlightedComposerHtml(
     if (fenceLines.length === 0) return;
     const rawCode = fenceLines.join('\n');
     const highlighted = highlightFn(rawCode, fenceLang);
-    htmlParts.push(`<span class="hljs ai-bro-inline-code-block">${highlighted}</span>`);
+    htmlParts.push(`<span class="hljs ai-chat-inline-code-block">${highlighted}</span>`);
     fenceLines = [];
   };
 

@@ -4,13 +4,13 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="light dark" />
-  <title>開發手冊 — ai-bro</title>
+  <title>開發手冊 — ai-chat</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="container nav-row">
-      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-bro</a>
+      <a class="brand" href="./index.html"><span class="logo-mark">ab</span> ai-chat</a>
       <nav class="nav-links">
         <a href="./index.html">產品介紹</a>
         <a href="./app/">開啟 /app</a>
@@ -41,19 +41,19 @@ npm run web:build
 npm run web:test
 
 # 啟動模式（自動開本機 WebApp / 獨立 WebApp 埠號 / 純服務模式）
-node bin/ai-bro.js serve --daemon
-node bin/ai-bro.js serve --daemon --port 3847 --web-port 3848
-node bin/ai-bro.js serve --daemon --no-web</code></pre>
+node bin/ai-chat.js serve --daemon
+node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848
+node bin/ai-chat.js serve --daemon --no-web</code></pre>
     </section>
 
     <section class="section">
       <h2>多轉接器與環境變數</h2>
       <ul>
-        <li><code>AI_BRO_CLAUDE_HOME</code>（預設 <code>~/.claude</code>，唯讀）</li>
-        <li><code>AI_BRO_AGY_HOME</code>（預設 <code>~/.gemini/antigravity-cli/brain</code>，唯讀）</li>
-        <li><code>AI_BRO_CODEX_HOME</code>（預設 <code>~/.codex</code>，唯讀）</li>
-        <li><code>AI_BRO_OPENCODE_HOME</code>（預設 <code>~/.local/share/opencode/storage/session</code>，唯讀）</li>
-        <li><code>AI_BRO_PORT</code> / <code>AI_BRO_WEB_PORT</code> / <code>AI_BRO_NO_WEB=1</code> / <code>AI_BRO_NO_OPEN=1</code></li>
+        <li><code>AI_CHAT_CLAUDE_HOME</code>（預設 <code>~/.claude</code>，唯讀）</li>
+        <li><code>AI_CHAT_AGY_HOME</code>（預設 <code>~/.gemini/antigravity-cli/brain</code>，唯讀）</li>
+        <li><code>AI_CHAT_CODEX_HOME</code>（預設 <code>~/.codex</code>，唯讀）</li>
+        <li><code>AI_CHAT_OPENCODE_HOME</code>（預設 <code>~/.local/share/opencode/storage/session</code>，唯讀）</li>
+        <li><code>AI_CHAT_PORT</code> / <code>AI_CHAT_WEB_PORT</code> / <code>AI_CHAT_NO_WEB=1</code> / <code>AI_CHAT_NO_OPEN=1</code></li>
       </ul>
     </section>
 
@@ -61,8 +61,8 @@ node bin/ai-bro.js serve --daemon --no-web</code></pre>
       <h2>沙盒與容器（.devcontainer / .devsandbox / Docker）</h2>
       <ul>
         <li><strong>.devcontainer</strong>：VS Code / Codespaces 直接開啟即可獲得 Node 22 + <code>gitleaks</code>，並以 <code>readonly</code> 掛載 <code>~/.claude</code>。</li>
-        <li><strong>.devsandbox</strong>：支援 Apple Silicon 原生權限沙盒，對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 強制唯讀，僅允許讀寫專案目錄與 <code>~/.ai-bro</code>。</li>
-        <li><strong>Docker</strong>：<code>docker build -t ai-bro . &amp;&amp; docker run -p 3847:3847 -v ~/.claude:/home/node/.claude:ro ai-bro</code>。</li>
+        <li><strong>.devsandbox</strong>：支援 Apple Silicon 原生權限沙盒，對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 強制唯讀，僅允許讀寫專案目錄與 <code>~/.ai-chat</code>。</li>
+        <li><strong>Docker</strong>：<code>docker build -t ai-chat . &amp;&amp; docker run -p 3847:3847 -v ~/.claude:/home/node/.claude:ro ai-chat</code>。</li>
       </ul>
     </section>
 
@@ -72,7 +72,7 @@ node bin/ai-bro.js serve --daemon --no-web</code></pre>
         <li>分別對 iTerm2 分頁中、背景執行中、與已結束的三種對話從網頁回覆並確認實際收到。</li>
         <li>觸發選擇題（<code>AskUserQuestion</code>），在網頁點選選項後確認 AI 繼續執行。</li>
         <li>以中文輸入法（注音／倉頡／拼音）選字時按 <code>Esc</code> 與上下鍵，確認不誤觸任何快捷鍵。</li>
-        <li>輸入草稿與排隊訊息後重新整理並重啟 <code>ai-bro serve --restart</code>，確認草稿與排隊皆保留。</li>
+        <li>輸入草稿與排隊訊息後重新整理並重啟 <code>ai-chat serve --restart</code>，確認草稿與排隊皆保留。</li>
         <li>休眠多個閒置對話後再喚醒，確認回到原本的 iTerm2 分頁且未蓋掉原狀態／未讀標記。</li>
       </ol>
     </section>

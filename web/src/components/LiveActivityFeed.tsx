@@ -27,9 +27,9 @@ export function LiveActivityFeed({
       <div className="flex flex-col items-start gap-1" role="status" aria-live="polite">
         <div className="inline-flex max-w-[min(82%,72ch)] items-center gap-2.5 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1" aria-hidden="true">
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
           </span>
           <span className="font-medium text-foreground">
             {liveActivity?.kind === 'tool' && liveActivity.toolName
@@ -61,9 +61,9 @@ export function LiveActivityFeed({
         {/* Live status header */}
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1" aria-hidden="true">
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
-            <span className="ai-bro-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
+            <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
           </span>
           <span className="font-sans font-medium text-foreground">
             {liveActivity?.kind === 'tool' && liveActivity.toolName

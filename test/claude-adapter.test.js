@@ -11,7 +11,7 @@ import { detectClaudeBilling } from '../src/adapters/claude-code/billing.js';
 import { SessionIndex } from '../src/services/session-index.js';
 
 function makeTempDirs() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-test-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-test-'));
   const claudeDir = path.join(root, 'claude');
   const dataDir = path.join(root, 'data');
   fs.mkdirSync(path.join(claudeDir, 'projects', '-Users-dev-myapp'), { recursive: true });

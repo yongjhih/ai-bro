@@ -44,7 +44,7 @@ export class CodexAdapter extends BaseAdapter {
   constructor(config = {}) {
     super('codex', 'Codex');
     this.codexDir = path.resolve(
-      config.codexDir || process.env.AI_BRO_CODEX_HOME || path.join(os.homedir(), '.codex'),
+      config.codexDir || process.env.AI_CHAT_CODEX_HOME || path.join(os.homedir(), '.codex'),
     );
     this.sessionsDir = path.join(this.codexDir, 'sessions');
   }

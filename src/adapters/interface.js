@@ -1,7 +1,7 @@
 /**
  * Pluggable Adapter Contract
  *
- * Strictly separates four responsibilities so ai-bro can support Claude Code today
+ * Strictly separates four responsibilities so ai-chat can support Claude Code today
  * and Codex, opencode, or other AI coding tools without rewriting core server/UI logic:
  *
  * 1. discoverSessions() -> fast metadata & recency-ordered descriptors

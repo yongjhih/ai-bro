@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 /**
- * Classifies the bottom lines of a live terminal screen so ai-bro NEVER types blindly.
+ * Classifies the bottom lines of a live terminal screen so ai-chat NEVER types blindly.
  * Returns one of: 'prompt_ready' | 'approval_menu' | 'choice_menu' | 'busy' | 'shell_prompt' | 'ambiguous'
  */
 export function classifyTerminalScreen(screenText) {
@@ -83,14 +83,14 @@ export async function readItermScreen(itermSessionId, runner = execFileAsync) {
           end repeat
         end repeat
       end repeat
-      return "__AI_BRO_SESSION_NOT_FOUND__"
+      return "__AI_CHAT_SESSION_NOT_FOUND__"
     end tell
   `;
   const { stdout } = await runner('osascript', ['-e', script], {
     timeout: 3000,
     maxBuffer: 4 * 1024 * 1024,
   });
-  if (stdout.trim() === '__AI_BRO_SESSION_NOT_FOUND__') {
+  if (stdout.trim() === '__AI_CHAT_SESSION_NOT_FOUND__') {
     return null;
   }
   return stdout;

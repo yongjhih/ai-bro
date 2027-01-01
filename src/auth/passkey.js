@@ -23,9 +23,9 @@ function createDefaultAuthState() {
 /**
  * Local Consent + WebAuthn Passkey Auth Store (zero runtime dependencies).
  *
- * Flow for an external origin (e.g. GitHub Pages connecting to local ai-bro serve):
+ * Flow for an external origin (e.g. GitHub Pages connecting to local ai-chat serve):
  * 1. Remote site calls POST /api/auth/origin-request -> generates 6-digit verification code.
- * 2. User approves locally via `ai-bro auth approve <origin>` or localhost UI.
+ * 2. User approves locally via `ai-chat auth approve <origin>` or localhost UI.
  * 3. Remote site registers or authenticates a WebAuthn Passkey (ES256 / P-256)
  *    verified locally via Node's built-in `node:crypto` -> receives signed HMAC bearer token.
  */
@@ -195,11 +195,11 @@ export class PasskeyAuthManager {
     });
     return {
       challenge,
-      rp: { name: 'ai-bro local server', id: rpId },
+      rp: { name: 'ai-chat local server', id: rpId },
       user: {
-        id: base64urlEncode('ai-bro-local-user'),
-        name: 'ai-bro-owner',
-        displayName: 'ai-bro Local Owner',
+        id: base64urlEncode('ai-chat-local-user'),
+        name: 'ai-chat-owner',
+        displayName: 'ai-chat Local Owner',
       },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }], // ES256 (ECDSA P-256)
       authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },

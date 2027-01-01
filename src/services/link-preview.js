@@ -105,7 +105,7 @@ export async function fetchLinkPreview(rawUrl, { fetchFn = fetch, prFetcher = ge
     const res = await fetchFn(normalizedUrl, {
       redirect: 'follow',
       headers: {
-        'User-Agent': 'ai-bro-link-preview/0.1',
+        'User-Agent': 'ai-chat-link-preview/0.1',
         Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
       },
       signal: AbortSignal.timeout(3500),

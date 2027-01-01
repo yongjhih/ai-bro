@@ -30,7 +30,7 @@ async function postLocalDecision(endpoint: 'origin-approve' | 'origin-deny', ori
 }
 
 /**
- * Full-page localhost consent screen opened automatically by `ai-bro serve`
+ * Full-page localhost consent screen opened automatically by `ai-chat serve`
  * at `http://127.0.0.1:3847/authorize?origin=...&code=...` when an external client requests access.
  */
 export function LocalAuthorizePage({
@@ -66,7 +66,7 @@ export function LocalAuthorizePage({
           <CardTitle className="flex items-center gap-2 text-base">
             <ShieldAlert className="size-4 text-primary" />
             <span>
-              {locale === 'zh-TW' ? '外部網站請求連線至本機 ai-bro' : 'External Site Requesting Local ai-bro Access'}
+              {locale === 'zh-TW' ? '外部網站請求連線至本機 ai-chat' : 'External Site Requesting Local ai-chat Access'}
             </span>
           </CardTitle>
           <CardDescription className="text-xs">
@@ -148,7 +148,7 @@ export function LocalAuthorizePage({
 }
 
 /**
- * In-app real-time consent dialog popped up automatically on any open localhost ai-bro tab
+ * In-app real-time consent dialog popped up automatically on any open localhost ai-chat tab
  * whenever an external web client asks to connect.
  */
 export function LocalConsentDialog({

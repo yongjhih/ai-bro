@@ -215,7 +215,7 @@ export function ConversationPane({
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
-    const saved = Number(window.localStorage.getItem('ai-bro:inspector-width'));
+    const saved = Number(window.localStorage.getItem('ai-chat:inspector-width'));
     return Number.isFinite(saved) && saved >= 260 && saved <= 520 ? saved : 320;
   });
   const [sending, setSending] = useState(false);
@@ -267,7 +267,7 @@ export function ConversationPane({
   };
 
   useEffect(() => {
-    window.localStorage.setItem('ai-bro:inspector-width', String(inspectorWidth));
+    window.localStorage.setItem('ai-chat:inspector-width', String(inspectorWidth));
   }, [inspectorWidth]);
 
   const groupedStream = useMemo(
@@ -316,7 +316,7 @@ export function ConversationPane({
   // Sync draft when switching sessions (prefers server draft, falls back to localStorage)
   useEffect(() => {
     if (!session) return;
-    const localKey = `ai-bro:draft:${session.id}`;
+    const localKey = `ai-chat:draft:${session.id}`;
     const localDraft = window.localStorage.getItem(localKey);
     const resolved = session.draft || localDraft || '';
     setDraft(resolved);
@@ -369,7 +369,7 @@ export function ConversationPane({
   }, [session]);
 
   const persistDraft = (sessionId: string, nextDraft: string, nextQuoteId: string | null) => {
-    window.localStorage.setItem(`ai-bro:draft:${sessionId}`, nextDraft);
+    window.localStorage.setItem(`ai-chat:draft:${sessionId}`, nextDraft);
     if (draftTimerRef.current) window.clearTimeout(draftTimerRef.current);
     draftTimerRef.current = window.setTimeout(() => {
       onPatchSession(sessionId, { draft: nextDraft, draftQuoteId: nextQuoteId }).catch(() => {});
@@ -423,7 +423,7 @@ export function ConversationPane({
     setDraft('');
     setQuoteId(null);
     setAttachments([]);
-    window.localStorage.removeItem(`ai-bro:draft:${session.id}`);
+    window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
     try {
       await onPatchSession(session.id, { draft: '', draftQuoteId: null });
       await onSendMessage(session.id, {

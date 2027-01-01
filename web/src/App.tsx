@@ -56,7 +56,7 @@ export default function App() {
   const [loadingSession, setLoadingSession] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    const saved = Number(window.localStorage.getItem('ai-bro:sidebar-width'));
+    const saved = Number(window.localStorage.getItem('ai-chat:sidebar-width'));
     return Number.isFinite(saved) && saved >= 240 && saved <= 480 ? saved : 312;
   });
   const [sidebarResizing, setSidebarResizing] = useState(false);
@@ -74,30 +74,30 @@ export default function App() {
   });
   const [remoteConnected, setRemoteConnected] = useState<boolean>(() => {
     if (!isRemoteHost()) return true;
-    return Boolean(window.sessionStorage.getItem('ai-bro:auth-token'));
+    return Boolean(window.sessionStorage.getItem('ai-chat:auth-token'));
   });
   const [locale, setLocale] = useState<Locale>(() => {
-    const saved = window.localStorage.getItem('ai-bro:locale');
+    const saved = window.localStorage.getItem('ai-chat:locale');
     return saved === 'en' ? 'en' : 'zh-TW';
   });
   const [dark, setDark] = useState<boolean>(() => {
-    const saved = window.localStorage.getItem('ai-bro:theme');
+    const saved = window.localStorage.getItem('ai-chat:theme');
     if (saved) return saved === 'dark';
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches || false;
   });
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
-    window.localStorage.setItem('ai-bro:theme', dark ? 'dark' : 'light');
+    window.localStorage.setItem('ai-chat:theme', dark ? 'dark' : 'light');
   }, [dark]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
-    window.localStorage.setItem('ai-bro:locale', locale);
+    window.localStorage.setItem('ai-chat:locale', locale);
   }, [locale]);
 
   useEffect(() => {
-    window.localStorage.setItem('ai-bro:sidebar-width', String(sidebarWidth));
+    window.localStorage.setItem('ai-chat:sidebar-width', String(sidebarWidth));
   }, [sidebarWidth]);
 
   const navigate = useCallback((nextPath: string, nextView: AppView, nextSessionId: string | null) => {

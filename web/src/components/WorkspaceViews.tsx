@@ -391,8 +391,8 @@ export function AiChatView({
       mcpCta = true;
       reply =
         locale === 'zh-TW'
-          ? 'ai-bro 提供本機標準 MCP（stdio/HTTP）與 GitHub Pages 的 MCP Pages（WebMCP），點下方按鈕即可一鍵新增至本機 ai-proxy。'
-          : 'ai-bro ships both a local MCP server (stdio/HTTP) and MCP Pages (WebMCP). Click below to register in your local ai-proxy.';
+          ? 'ai-chat 提供本機標準 MCP（stdio/HTTP）與 GitHub Pages 的 MCP Pages（WebMCP），點下方按鈕即可一鍵新增至本機 ai-proxy。'
+          : 'ai-chat ships both a local MCP server (stdio/HTTP) and MCP Pages (WebMCP). Click below to register in your local ai-proxy.';
     } else if (/wait|等|急|attention|unread|未讀/i.test(q)) {
       const waiting = (tree?.projects || []).flatMap((p) =>
         p.sessions.filter((s) => s.attention === 'needs_input' || s.attention === 'needs_approval'),
@@ -426,7 +426,7 @@ export function AiChatView({
   };
 
   const mcpConnectUrl =
-    'https://yongjhih.github.io/ai-proxy/dashboard#add-url=https%3A%2F%2Fyongjhih.github.io%2Fai-bro%2Fmcp';
+    'https://yongjhih.github.io/ai-proxy/dashboard#add-url=https%3A%2F%2Fyongjhih.github.io%2Fai-chat%2Fmcp';
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">

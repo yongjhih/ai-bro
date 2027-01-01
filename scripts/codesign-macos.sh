@@ -4,9 +4,9 @@ set -euo pipefail
 # Placeholder for Apple Developer ID signing & notarization when packaging the macOS Desktop App.
 # Required environment variables when signing locally or in CI:
 #   APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-#   APPLE_NOTARY_PROFILE="ai-bro-notary"
+#   APPLE_NOTARY_PROFILE="ai-chat-notary"
 #
-# Usage: ./scripts/codesign-macos.sh path/to/ai-bro.app
+# Usage: ./scripts/codesign-macos.sh path/to/ai-chat.app
 
 APP_PATH="${1:-}"
 if [ -z "$APP_PATH" ] || [ ! -e "$APP_PATH" ]; then

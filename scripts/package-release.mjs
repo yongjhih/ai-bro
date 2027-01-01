@@ -13,7 +13,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 const distDir = path.join(root, 'dist');
 fs.mkdirSync(distDir, { recursive: true });
 
-const archiveName = `ai-bro-server-${pkg.version}.tar.gz`;
+const archiveName = `ai-chat-server-${pkg.version}.tar.gz`;
 const archivePath = path.join(distDir, archiveName);
 
 const includes = ['bin', 'src', 'skills', 'package.json', 'README.md', 'GLOSSARY.md', 'LICENSE'];

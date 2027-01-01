@@ -246,24 +246,24 @@ describe('Click-to-read on open conversation & one-click hibernate header contro
 
 describe('Hyperlinks in inline code/PR mentions, queued image previews, and live activity feed', () => {
   it('turns backtick-wrapped URLs and plain PR #N mentions into clickable hyperlinks', () => {
-    const text = '目前 PR #15（`https://github.com/yongjhih/ai-bro/pull/15`）正在跑 CI。';
+    const text = '目前 PR #15（`https://github.com/yongjhih/ai-chat/pull/15`）正在跑 CI。';
     render(
       <RichMessageContent
         text={text}
         variant="assistant"
         locale="zh-TW"
-        githubRepo="yongjhih/ai-bro"
+        githubRepo="yongjhih/ai-chat"
       />,
     );
     const prLink = screen.getByText('PR #15').closest('a');
-    expect(prLink?.getAttribute('href')).toBe('https://github.com/yongjhih/ai-bro/pull/15');
-    const urlLink = screen.getByText('https://github.com/yongjhih/ai-bro/pull/15').closest('a');
-    expect(urlLink?.getAttribute('href')).toBe('https://github.com/yongjhih/ai-bro/pull/15');
+    expect(prLink?.getAttribute('href')).toBe('https://github.com/yongjhih/ai-chat/pull/15');
+    const urlLink = screen.getByText('https://github.com/yongjhih/ai-chat/pull/15').closest('a');
+    expect(urlLink?.getAttribute('href')).toBe('https://github.com/yongjhih/ai-chat/pull/15');
   });
 
   it('renders inline image previews for [Attachment: ...] in queued and sent bubbles', () => {
     const raw =
-      '請看這張圖\n[Attachment: /Users/dev/.ai-bro/uploads/4d6d3c0c-1fe-截圖 2027-01-02 凌晨1.30.19.png]';
+      '請看這張圖\n[Attachment: /Users/dev/.ai-chat/uploads/4d6d3c0c-1fe-截圖 2027-01-02 凌晨1.30.19.png]';
     const parsed = parseMessageAttachments(raw);
     expect(parsed.cleanText).toBe('請看這張圖');
     expect(parsed.attachments.length).toBe(1);
@@ -485,7 +485,7 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         {
           id: 'q-edit',
           sessionId: 'sess-q',
-          text: 'Original queued\n[Attachment: /Users/dev/.ai-bro/uploads/4d6d3c0c-1fe-pic.png]',
+          text: 'Original queued\n[Attachment: /Users/dev/.ai-chat/uploads/4d6d3c0c-1fe-pic.png]',
           quoteId: null,
           kind: 'reply',
           payload: null,
@@ -547,7 +547,7 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(screen.getByText('儲存'));
     await waitFor(() => {
       expect(onPatchQueue).toHaveBeenCalledWith('sess-q', 'q-edit', {
-        text: 'Updated queued\n[Attachment: /Users/dev/.ai-bro/uploads/4d6d3c0c-1fe-pic.png]',
+        text: 'Updated queued\n[Attachment: /Users/dev/.ai-chat/uploads/4d6d3c0c-1fe-pic.png]',
       });
     });
 

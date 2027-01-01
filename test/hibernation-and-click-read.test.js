@@ -9,7 +9,7 @@ import { hibernateClaudeSession, wakeClaudeSession } from '../src/adapters/claud
 import { StateStore } from '../src/state/store.js';
 
 test('Opening a session via API never auto-reads, and new replies re-mark it unread until clicked', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr16-read-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-pr16-read-'));
   const claudeDir = path.join(root, 'claude');
   const dataDir = path.join(root, 'data');
   const projDir = path.join(claudeDir, 'projects', '-Users-dev-readtest');
@@ -98,7 +98,7 @@ test('Opening a session via API never auto-reads, and new replies re-mark it unr
 });
 
 test('Hibernate saves resumeCommand for guaranteed recovery and wake restores cleanly', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr16-hib-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-pr16-hib-'));
   const dataDir = path.join(root, 'data');
   const store = new StateStore(resolveConfig({ dataDir }));
 
@@ -195,7 +195,7 @@ test('SessionIndex._computeLiveActivity builds grouped CLI-style actions, though
 });
 
 test('Queue API supports editing queued messages, cancelling queued, and dismissing failed messages', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-bro-pr19-queue-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-pr19-queue-'));
   const claudeDir = path.join(root, 'claude');
   const dataDir = path.join(root, 'data');
   const projDir = path.join(claudeDir, 'projects', '-Users-dev-qtest');

@@ -74,7 +74,7 @@ export async function stopDaemon(config) {
 }
 
 /**
- * Spawns `ai-bro serve` as a truly detached daemon that outlives parent shells/subagents.
+ * Spawns `ai-chat serve` as a truly detached daemon that outlives parent shells/subagents.
  */
 export async function startDetachedDaemon(config, binPath) {
   ensureDataDirs(config);
@@ -103,8 +103,8 @@ export async function startDetachedDaemon(config, binPath) {
     stdio: ['ignore', out, err],
     env: {
       ...process.env,
-      AI_BRO_HOME: config.dataDir,
-      AI_BRO_CLAUDE_HOME: config.claudeDir,
+      AI_CHAT_HOME: config.dataDir,
+      AI_CHAT_CLAUDE_HOME: config.claudeDir,
     },
   });
   child.unref();

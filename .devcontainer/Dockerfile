@@ -13,4 +13,4 @@ RUN ARCH=$(dpkg --print-architecture) \
   && chmod +x /usr/local/bin/gitleaks
 
 USER node
-WORKDIR /workspaces/ai-bro
+WORKDIR /workspaces/ai-chat

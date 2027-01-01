@@ -8,5 +8,5 @@ dist/
 .env
 .env.*
 !.env.example
-.ai-bro-tmp/
+.ai-chat-tmp/
 *.tsbuildinfo
