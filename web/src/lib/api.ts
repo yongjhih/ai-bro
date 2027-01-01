@@ -1,10 +1,13 @@
 import type {
+  GithubPrDetail,
   HealthInfo,
   HibernationHistoryEntry,
+  LinkPreviewData,
   SearchResult,
   SessionDetail,
   SessionSummary,
   TimelineEvent,
+  UploadedAttachment,
   WorkspaceTodo,
   WorkspaceTree,
 } from './types';
@@ -108,6 +111,27 @@ export const api = {
     }),
   deleteTodo: (id: string) =>
     request<{ ok: boolean }>(`/api/todos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  uploadFile: (payload: { filename: string; mimeType: string; dataBase64: string }) =>
+    request<{ upload: UploadedAttachment }>('/api/uploads', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  resolveUploadUrl: (urlPath: string) => {
+    const base = getApiBase();
+    const token =
+      typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-bro:auth-token') : null;
+    if (token) {
+      const sep = urlPath.includes('?') ? '&' : '?';
+      return `${base}${urlPath}${sep}token=${encodeURIComponent(token)}`;
+    }
+    return `${base}${urlPath}`;
+  },
+  linkPreview: (url: string) =>
+    request<LinkPreviewData>(`/api/link-preview?url=${encodeURIComponent(url)}`),
+  githubPr: (repo: string, number: number) =>
+    request<{ available: boolean; pr: GithubPrDetail | null; error?: string }>(
+      `/api/integrations/github/pr?repo=${encodeURIComponent(repo)}&number=${encodeURIComponent(String(number))}`,
+    ),
   openEvents: (onEvent: (type: string, data: unknown) => void) => {
     const token =
       typeof window !== 'undefined' ? window.sessionStorage.getItem('ai-bro:auth-token') : null;

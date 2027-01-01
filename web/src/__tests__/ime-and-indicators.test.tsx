@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { isImeEvent } from '@/lib/ime';
 import { AttentionBadge, HibernatedTag, UnreadDot } from '@/components/StatusIndicators';
 import { getMessages } from '@/lib/i18n';
 import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
 import { RichMessageContent } from '@/components/RichMessageContent';
+import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
 import type { SessionMessage } from '@/lib/types';
 
 describe('IME composition safety', () => {
@@ -93,5 +94,53 @@ describe('rejson recursive decoder & rich markdown rendering', () => {
     expect(screen.getByText('PR #13')).toBeTruthy();
     expect(screen.getByText('SidebarTree.tsx')).toBeTruthy();
     expect(screen.getByText('ts')).toBeTruthy();
+  });
+});
+
+describe('Hover-only link preview & PR status pills', () => {
+  it('stays inline-clean until hovered, then fetches and displays preview card', async () => {
+    const loader = vi.fn(async () => ({
+      kind: 'link' as const,
+      url: 'https://example.org/guide',
+      domain: 'example.org',
+      siteName: 'Example Guide',
+      title: 'Hover Preview Works',
+      description: 'Only fetched when hovered.',
+      image: null,
+    }));
+
+    render(
+      <HoverPreviewLink
+        href="https://example.org/guide"
+        locale="zh-TW"
+        previewLoader={loader}
+        openDelayMs={10}
+      >
+        example.org/guide
+      </HoverPreviewLink>,
+    );
+
+    // Before hover: no preview card rendered, no network fetch made
+    expect(screen.queryByTestId('link-hover-preview')).toBeNull();
+    expect(loader).not.toHaveBeenCalled();
+
+    // Hover over link -> preview card appears with fetched metadata
+    fireEvent.mouseEnter(screen.getByText('example.org/guide'));
+    await waitFor(() => {
+      expect(screen.getByTestId('link-hover-preview')).toBeTruthy();
+      expect(screen.getByText('Hover Preview Works')).toBeTruthy();
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders localized PR state badges', () => {
+    render(
+      <div>
+        <PrStatePill state="MERGED" locale="zh-TW" />
+        <PrStatePill state="OPEN" locale="en" />
+      </div>,
+    );
+    expect(screen.getByText('已合併')).toBeTruthy();
+    expect(screen.getByText('Open')).toBeTruthy();
   });
 });

@@ -6,6 +6,7 @@ import { Braces, Check, Copy, FileCode2, Table as TableIcon } from 'lucide-react
 import { cn } from '@/lib/utils';
 import { parseCsvOrTsv, tryParseRejson } from '@/lib/rejson';
 import { RejsonViewer } from './RejsonViewer';
+import { HoverPreviewLink } from './LinkHoverPreview';
 import type { Locale } from '@/lib/i18n';
 
 function highlightCode(code: string, lang: string): { html: string; detectedLang: string } {
@@ -246,6 +247,20 @@ export function RichMessageContent({
                   <FileCode2 className="size-3 shrink-0 opacity-75" />
                   <span>{children}</span>
                 </button>
+              );
+            }
+            if (/^https?:\/\//i.test(url)) {
+              return (
+                <HoverPreviewLink
+                  href={url}
+                  locale={locale}
+                  className={cn(
+                    'underline underline-offset-2',
+                    isUser ? 'text-primary-foreground' : 'text-primary',
+                  )}
+                >
+                  {children}
+                </HoverPreviewLink>
               );
             }
             return (

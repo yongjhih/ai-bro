@@ -169,9 +169,55 @@ export interface LiveActivity {
   detail?: string | null;
 }
 
+export interface UploadedAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  localPath: string;
+  url: string;
+  isImage: boolean;
+}
+
+export interface MentionedPr {
+  repo: string;
+  number: number;
+  url: string;
+}
+
+export interface GithubPrDetail {
+  repo: string;
+  number: number;
+  title: string;
+  state: 'OPEN' | 'MERGED' | 'CLOSED' | 'DRAFT' | string;
+  isDraft: boolean;
+  url: string;
+  headRefName: string;
+  baseRefName: string;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+  author: string;
+  updatedAt: string | null;
+  summary: string;
+}
+
+export interface LinkPreviewData {
+  kind: 'github_pr' | 'link';
+  url: string;
+  domain: string;
+  siteName?: string;
+  title: string;
+  description: string;
+  image?: string | null;
+  pr?: GithubPrDetail;
+}
+
 export interface SessionDetail extends SessionSummary {
   billing: BillingInfo;
   liveActivity?: LiveActivity | null;
+  githubRepo?: string | null;
+  mentionedPrs?: MentionedPr[];
   draft: string;
   draftQuoteId: string | null;
   pinnedMessageIds: string[];
