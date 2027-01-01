@@ -298,6 +298,32 @@ test('Cross-origin access enforces automatic local popup + WebAuthn ES256 Passke
     const reReqBody = await reReq.json();
     assert.equal(reReqBody.status, 'pending');
     assert.equal(openedAuthUrls.length, popupsBeforeRevoke + 1);
+
+    // 15. Custom duration & permanent (`forever: true`) block + audit log visibility!
+    const setForever = await (
+      await fetch(`${base}/api/auth/cooldown-set`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ origin: externalOrigin, forever: true }),
+      })
+    ).json();
+    assert.equal(setForever.ok, true);
+    assert.equal(setForever.cooldown.forever, true);
+
+    const foreverBlocked = await fetch(`${base}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: { Origin: externalOrigin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ forceOpen: true }),
+    });
+    assert.equal(foreverBlocked.status, 403);
+    const foreverBody = await foreverBlocked.json();
+    assert.equal(foreverBody.status, 'blocked_forever');
+    assert.equal(openedAuthUrls.length, popupsBeforeRevoke + 1); // Zero popups while blocked forever!
+
+    const originsWithLog = await (await fetch(`${base}/api/auth/origins`)).json();
+    assert.ok(Array.isArray(originsWithLog.events) && originsWithLog.events.length >= 4);
+    assert.ok(originsWithLog.events.some((e) => e.type === 'request_blocked_forever'));
+    assert.ok(originsWithLog.events.some((e) => e.type === 'origin_requested'));
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

@@ -293,8 +293,23 @@ export async function createApp(overrides = {}) {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
         if (!targetOrigin) return sendJson(res, 400, { error: 'Origin is required' }, corsHeaders);
-        const result = auth.requestOriginAccess(targetOrigin);
+        const result = auth.requestOriginAccess(targetOrigin, {
+          userAgent: String(req.headers['user-agent'] || ''),
+        });
+        if (result.status === 'blocked_forever') {
+          broadcast('auth.clients_updated', { type: 'request_blocked_forever', origin: result.origin });
+          return sendJson(
+            res,
+            403,
+            {
+              ...result,
+              error: `Origin "${result.origin}" is permanently blocked locally.`,
+            },
+            corsHeaders,
+          );
+        }
         if (result.status === 'cooldown') {
+          broadcast('auth.clients_updated', { type: 'request_blocked_cooldown', origin: result.origin });
           // Strict anti-spam lockout: NEVER open a local browser popup or emit consent toast during cooldown!
           return sendJson(
             res,
@@ -312,6 +327,7 @@ export async function createApp(overrides = {}) {
           const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
           authorizeUrl = `http://${config.host}:${boundPort}/authorize?origin=${encodeURIComponent(result.origin)}&code=${encodeURIComponent(result.code)}`;
           broadcast('auth.origin_requested', result);
+          broadcast('auth.clients_updated', { type: 'origin_requested', origin: result.origin });
           const now = Date.now();
           const lastPopup = lastAuthPopupByOrigin.get(result.origin) || 0;
           if (
@@ -342,8 +358,12 @@ export async function createApp(overrides = {}) {
         }
         const body = await readJsonBody(req);
         if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
-        const denied = auth.denyOrigin(body.origin);
+        const denied = auth.denyOrigin(body.origin, {
+          cooldownSec: body.cooldownSec ?? null,
+          forever: Boolean(body.forever),
+        });
         broadcast('auth.origin_denied', denied);
+        broadcast('auth.clients_updated', { type: 'origin_denied', origin: denied.origin });
         return sendJson(res, 200, { ok: true, ...denied }, corsHeaders);
       }
 
@@ -354,7 +374,10 @@ export async function createApp(overrides = {}) {
         const body = await readJsonBody(req);
         if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
         const normOrigin = auth.normalizeOrigin(body.origin);
-        const ok = auth.revokeOrigin(normOrigin);
+        const ok = auth.revokeOrigin(normOrigin, {
+          cooldownSec: body.cooldownSec ?? null,
+          forever: Boolean(body.forever),
+        });
         disconnectSseClients((m) => m.origin === normOrigin);
         broadcast('auth.clients_updated', { type: 'origin_revoked', origin: normOrigin });
         return sendJson(res, 200, { ok }, corsHeaders);
@@ -392,10 +415,31 @@ export async function createApp(overrides = {}) {
         if (origin && !localOrigin) {
           return sendJson(res, 403, { error: 'Client revocation MUST happen locally.' }, corsHeaders);
         }
-        const summary = auth.revokeAll();
+        const body = await readJsonBody(req);
+        const summary = auth.revokeAll({
+          cooldownSec: body.cooldownSec ?? null,
+          forever: Boolean(body.forever),
+        });
         disconnectSseClients((m) => Boolean(m.origin && !isLocalOrigin(m.origin)));
         broadcast('auth.clients_updated', { type: 'revoked_all', summary });
         return sendJson(res, 200, { ok: true, ...summary }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/cooldown-set' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Cooldown management MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
+        const normOrigin = auth.normalizeOrigin(body.origin);
+        const cooldown = auth.setOriginCooldown(normOrigin, {
+          cooldownSec: body.cooldownSec ?? null,
+          forever: Boolean(body.forever),
+          reason: body.reason || 'manual_block',
+        });
+        disconnectSseClients((m) => m.origin === normOrigin);
+        broadcast('auth.clients_updated', { type: 'cooldown_set', origin: normOrigin, cooldown });
+        return sendJson(res, 200, { ok: true, cooldown }, corsHeaders);
       }
 
       if (pathname === '/api/auth/cooldown-clear' && req.method === 'POST') {
@@ -1022,6 +1066,9 @@ export async function createApp(overrides = {}) {
         }
         if (typeof body.defaultPermissionMode === 'string') {
           allowed.defaultPermissionMode = body.defaultPermissionMode.trim() || 'default';
+        }
+        if (body.sendShortcut === 'enter' || body.sendShortcut === 'shift_enter') {
+          allowed.sendShortcut = body.sendShortcut;
         }
         const settings = store.updateSettings(allowed);
         return sendJson(res, 200, { settings }, corsHeaders);

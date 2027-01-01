@@ -18,9 +18,10 @@ function createDefaultAuthState() {
     pendingRequests: {}, // origin -> { origin, code, createdAt }
     passkeys: {}, // credentialId -> { credentialId, origin, publicKeyPem, signCount, label, createdAt }
     clientSessions: {}, // jti -> { id, origin, credentialId, label, userAgent, createdAt, lastUsedAt, expiresAt }
-    revokedCooldowns: {}, // origin -> { origin, until, reason }
+    revokedCooldowns: {}, // origin -> { origin, until: number|null, forever: boolean, reason, updatedAt }
     globalCooldownUntil: 0,
     revokedBefore: 0, // epoch ms: any legacy token without jti issued before this is invalid
+    authEvents: [], // recent authorization & revocation audit log (newest first, max 60)
   };
 }
 
@@ -63,6 +64,7 @@ export class PasskeyAuthManager {
         revokedCooldowns: parsed.revokedCooldowns || {},
         globalCooldownUntil: Number(parsed.globalCooldownUntil || 0),
         revokedBefore: Number(parsed.revokedBefore || 0),
+        authEvents: Array.isArray(parsed.authEvents) ? parsed.authEvents.slice(0, 60) : [],
       };
       this._pruneExpiredSessions();
       this._pruneExpiredCooldowns();
@@ -110,11 +112,33 @@ export class PasskeyAuthManager {
     return changed;
   }
 
+  _recordEvent(type, { origin = null, userAgent = '', detail = '', code = null } = {}) {
+    this.state.authEvents = Array.isArray(this.state.authEvents) ? this.state.authEvents : [];
+    this.state.authEvents.unshift({
+      id: crypto.randomBytes(8).toString('base64url'),
+      type,
+      origin,
+      userAgent: String(userAgent || '').slice(0, 200),
+      detail: String(detail || ''),
+      code,
+      at: new Date().toISOString(),
+    });
+    if (this.state.authEvents.length > 60) {
+      this.state.authEvents.length = 60;
+    }
+  }
+
   _pruneExpiredCooldowns() {
     const now = Date.now();
     let changed = false;
     for (const [orig, entry] of Object.entries(this.state.revokedCooldowns || {})) {
-      if (!entry || Number(entry.until || 0) <= now) {
+      if (!entry) {
+        delete this.state.revokedCooldowns[orig];
+        changed = true;
+        continue;
+      }
+      if (entry.forever) continue;
+      if (Number(entry.until || 0) <= now) {
         delete this.state.revokedCooldowns[orig];
         changed = true;
       }
@@ -130,6 +154,16 @@ export class PasskeyAuthManager {
     const norm = this.normalizeOrigin(origin);
     const now = Date.now();
     const entry = this.state.revokedCooldowns?.[norm];
+    if (entry?.forever) {
+      return {
+        origin: norm,
+        forever: true,
+        until: null,
+        cooldownUntil: null,
+        retryAfterSec: null,
+        reason: entry.reason || 'blocked_forever',
+      };
+    }
     const specificUntil = entry && Number(entry.until) > now ? Number(entry.until) : 0;
     const globalUntil = Number(this.state.globalCooldownUntil || 0) > now ? Number(this.state.globalCooldownUntil) : 0;
     const until = Math.max(specificUntil, globalUntil);
@@ -142,6 +176,7 @@ export class PasskeyAuthManager {
     }
     return {
       origin: norm,
+      forever: false,
       until,
       cooldownUntil: new Date(until).toISOString(),
       retryAfterSec: Math.max(1, Math.ceil((until - now) / 1000)),
@@ -149,14 +184,60 @@ export class PasskeyAuthManager {
     };
   }
 
+  setOriginCooldown(origin, { cooldownSec = null, forever = false, reason = 'manual_block' } = {}) {
+    const norm = this.normalizeOrigin(origin);
+    this.state.revokedCooldowns = this.state.revokedCooldowns || {};
+    delete this.state.originGrants[norm];
+    delete this.state.pendingRequests[norm];
+    for (const [credId, pk] of Object.entries(this.state.passkeys)) {
+      if (pk.origin === norm) delete this.state.passkeys[credId];
+    }
+    for (const [sid, sess] of Object.entries(this.state.clientSessions || {})) {
+      if (sess.origin === norm) delete this.state.clientSessions[sid];
+    }
+    if (forever) {
+      this.state.revokedCooldowns[norm] = {
+        origin: norm,
+        forever: true,
+        until: null,
+        reason,
+        updatedAt: new Date().toISOString(),
+      };
+      this._recordEvent('cooldown_set', { origin: norm, detail: 'forever' });
+      this.save();
+      return this.getOriginCooldown(norm);
+    }
+    const ms =
+      cooldownSec !== null && cooldownSec !== undefined && Number.isFinite(Number(cooldownSec))
+        ? Math.max(0, Number(cooldownSec) * 1000)
+        : this.cooldownMs;
+    if (ms <= 0) {
+      delete this.state.revokedCooldowns[norm];
+      this.save();
+      return null;
+    }
+    this.state.revokedCooldowns[norm] = {
+      origin: norm,
+      forever: false,
+      until: Date.now() + ms,
+      reason,
+      updatedAt: new Date().toISOString(),
+    };
+    this._recordEvent('cooldown_set', { origin: norm, detail: `${Math.ceil(ms / 1000)}s` });
+    this.save();
+    return this.getOriginCooldown(norm);
+  }
+
   clearCooldown(origin = null) {
     if (origin) {
       const norm = this.normalizeOrigin(origin);
       delete this.state.revokedCooldowns?.[norm];
       this.deniedOrigins.delete(norm);
+      this._recordEvent('cooldown_cleared', { origin: norm });
     } else {
       this.state.revokedCooldowns = {};
       this.deniedOrigins.clear();
+      this._recordEvent('cooldown_cleared', { detail: 'all' });
     }
     this.state.globalCooldownUntil = 0;
     this.save();
@@ -172,12 +253,13 @@ export class PasskeyAuthManager {
       (a, b) => new Date(b.lastUsedAt || b.createdAt).getTime() - new Date(a.lastUsedAt || a.createdAt).getTime(),
     );
     const cooldowns = Object.values(this.state.revokedCooldowns || {})
-      .filter((c) => Number(c.until) > now)
+      .filter((c) => c.forever || Number(c.until) > now)
       .map((c) => ({
         origin: c.origin,
         reason: c.reason || 'revoked',
-        cooldownUntil: new Date(c.until).toISOString(),
-        retryAfterSec: Math.max(1, Math.ceil((Number(c.until) - now) / 1000)),
+        forever: Boolean(c.forever),
+        cooldownUntil: c.forever ? null : new Date(c.until).toISOString(),
+        retryAfterSec: c.forever ? null : Math.max(1, Math.ceil((Number(c.until) - now) / 1000)),
       }));
     return {
       approved: Object.values(this.state.originGrants),
@@ -185,6 +267,7 @@ export class PasskeyAuthManager {
       passkeys: Object.values(this.state.passkeys).map(({ publicKeyPem: _pk, ...rest }) => rest),
       sessions,
       cooldowns,
+      events: Array.isArray(this.state.authEvents) ? this.state.authEvents.slice(0, 50) : [],
     };
   }
 
@@ -205,8 +288,9 @@ export class PasskeyAuthManager {
     const cd = this.getOriginCooldown(norm);
     if (cd) {
       return {
-        status: 'cooldown',
+        status: cd.forever ? 'blocked_forever' : 'cooldown',
         origin: norm,
+        forever: Boolean(cd.forever),
         cooldownUntil: cd.cooldownUntil,
         retryAfterSec: cd.retryAfterSec,
         reason: cd.reason,
@@ -230,7 +314,7 @@ export class PasskeyAuthManager {
     return { status: 'none', origin: norm, hasPasskey: false };
   }
 
-  requestOriginAccess(origin) {
+  requestOriginAccess(origin, { userAgent = '' } = {}) {
     const norm = this.normalizeOrigin(origin);
     if (this.state.originGrants[norm]) {
       this.deniedOrigins.delete(norm);
@@ -241,12 +325,19 @@ export class PasskeyAuthManager {
         isNewRequest: false,
       };
     }
-    // Enforce anti-spam lockout cooldown after revocation or denial
+    // Enforce anti-spam lockout cooldown (or permanent block) after revocation or denial
     const cd = this.getOriginCooldown(norm);
     if (cd) {
-      return {
-        status: 'cooldown',
+      this._recordEvent(cd.forever ? 'request_blocked_forever' : 'request_blocked_cooldown', {
         origin: norm,
+        userAgent,
+        detail: cd.forever ? 'forever' : `${cd.retryAfterSec}s remaining`,
+      });
+      this.save();
+      return {
+        status: cd.forever ? 'blocked_forever' : 'cooldown',
+        origin: norm,
+        forever: Boolean(cd.forever),
         cooldownUntil: cd.cooldownUntil,
         retryAfterSec: cd.retryAfterSec,
         reason: cd.reason,
@@ -263,9 +354,11 @@ export class PasskeyAuthManager {
     const req = {
       origin: norm,
       code,
+      userAgent: String(userAgent || '').slice(0, 200),
       createdAt: new Date().toISOString(),
     };
     this.state.pendingRequests[norm] = req;
+    this._recordEvent('origin_requested', { origin: norm, userAgent, code });
     this.save();
     return { status: 'pending', ...req, hasPasskey: false, isNewRequest: true };
   }
@@ -281,29 +374,45 @@ export class PasskeyAuthManager {
       approvedBy,
     };
     this.state.originGrants[norm] = grant;
+    this._recordEvent('origin_approved', { origin: norm, detail: approvedBy });
     this.save();
     return grant;
   }
 
-  denyOrigin(origin) {
+  denyOrigin(origin, { cooldownSec = null, forever = false } = {}) {
     const norm = this.normalizeOrigin(origin);
     delete this.state.pendingRequests[norm];
-    const until = Date.now() + this.cooldownMs;
-    this.deniedOrigins.set(norm, until);
-    if (this.cooldownMs > 0) {
+    const ms =
+      cooldownSec !== null && cooldownSec !== undefined && Number.isFinite(Number(cooldownSec))
+        ? Math.max(0, Number(cooldownSec) * 1000)
+        : this.cooldownMs;
+    const until = forever ? null : Date.now() + ms;
+    if (!forever && until) this.deniedOrigins.set(norm, until);
+    if (forever || ms > 0) {
       this.state.revokedCooldowns = this.state.revokedCooldowns || {};
-      this.state.revokedCooldowns[norm] = { origin: norm, until, reason: 'denied' };
+      this.state.revokedCooldowns[norm] = {
+        origin: norm,
+        forever: Boolean(forever),
+        until,
+        reason: 'denied',
+        updatedAt: new Date().toISOString(),
+      };
     }
+    this._recordEvent('origin_denied', {
+      origin: norm,
+      detail: forever ? 'forever' : ms > 0 ? `${Math.ceil(ms / 1000)}s` : 'none',
+    });
     this.save();
     return {
-      status: 'denied',
+      status: forever ? 'blocked_forever' : 'denied',
       origin: norm,
-      cooldownUntil: this.cooldownMs > 0 ? new Date(until).toISOString() : null,
-      retryAfterSec: this.cooldownMs > 0 ? Math.max(1, Math.ceil(this.cooldownMs / 1000)) : 0,
+      forever: Boolean(forever),
+      cooldownUntil: !forever && until ? new Date(until).toISOString() : null,
+      retryAfterSec: !forever && ms > 0 ? Math.max(1, Math.ceil(ms / 1000)) : 0,
     };
   }
 
-  revokeOrigin(origin) {
+  revokeOrigin(origin, { cooldownSec = null, forever = false } = {}) {
     const norm = this.normalizeOrigin(origin);
     const existed = Boolean(
       this.state.originGrants[norm] ||
@@ -319,14 +428,24 @@ export class PasskeyAuthManager {
     for (const [sid, sess] of Object.entries(this.state.clientSessions || {})) {
       if (sess.origin === norm) delete this.state.clientSessions[sid];
     }
-    if (existed && this.cooldownMs > 0) {
+    const ms =
+      cooldownSec !== null && cooldownSec !== undefined && Number.isFinite(Number(cooldownSec))
+        ? Math.max(0, Number(cooldownSec) * 1000)
+        : this.cooldownMs;
+    if ((existed || forever || (cooldownSec !== null && ms > 0)) && (forever || ms > 0)) {
       this.state.revokedCooldowns = this.state.revokedCooldowns || {};
       this.state.revokedCooldowns[norm] = {
         origin: norm,
-        until: Date.now() + this.cooldownMs,
+        forever: Boolean(forever),
+        until: forever ? null : Date.now() + ms,
         reason: 'revoked',
+        updatedAt: new Date().toISOString(),
       };
     }
+    this._recordEvent('origin_revoked', {
+      origin: norm,
+      detail: forever ? 'forever' : ms > 0 ? `${Math.ceil(ms / 1000)}s` : 'none',
+    });
     this.save();
     return existed;
   }
@@ -350,7 +469,7 @@ export class PasskeyAuthManager {
     return existed;
   }
 
-  revokeAll() {
+  revokeAll({ cooldownSec = null, forever = false } = {}) {
     const existingOrigins = new Set([
       ...Object.keys(this.state.originGrants),
       ...Object.keys(this.state.pendingRequests),
@@ -368,14 +487,27 @@ export class PasskeyAuthManager {
     this.state.passkeys = {};
     this.state.clientSessions = {};
     this.state.revokedBefore = now;
-    if (this.cooldownMs > 0 && existingOrigins.size > 0) {
-      const until = now + this.cooldownMs;
+    const ms =
+      cooldownSec !== null && cooldownSec !== undefined && Number.isFinite(Number(cooldownSec))
+        ? Math.max(0, Number(cooldownSec) * 1000)
+        : this.cooldownMs;
+    if ((forever || ms > 0) && existingOrigins.size > 0) {
+      const until = forever ? null : now + ms;
       this.state.revokedCooldowns = this.state.revokedCooldowns || {};
       for (const orig of existingOrigins) {
-        this.state.revokedCooldowns[orig] = { origin: orig, until, reason: 'revoked' };
+        this.state.revokedCooldowns[orig] = {
+          origin: orig,
+          forever: Boolean(forever),
+          until,
+          reason: 'revoked',
+          updatedAt: new Date(now).toISOString(),
+        };
       }
-      this.state.globalCooldownUntil = until;
+      if (!forever && until) this.state.globalCooldownUntil = until;
     }
+    this._recordEvent('revoked_all', {
+      detail: forever ? 'forever' : ms > 0 ? `${Math.ceil(ms / 1000)}s` : 'none',
+    });
     this.save();
     return summary;
   }

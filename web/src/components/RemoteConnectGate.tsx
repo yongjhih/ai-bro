@@ -40,7 +40,9 @@ export function RemoteConnectGate({
   const [serverUrl, setServerUrl] = useState(
     () => window.localStorage.getItem('ai-chat:server-url') || 'http://127.0.0.1:3847',
   );
-  const [step, setStep] = useState<'connecting' | 'waiting_local' | 'cooldown' | 'passkey' | 'offline'>('connecting');
+  const [step, setStep] = useState<
+    'connecting' | 'waiting_local' | 'cooldown' | 'blocked_forever' | 'passkey' | 'offline'
+  >('connecting');
   const [code, setCode] = useState<string | null>(null);
   const [authorizeUrl, setAuthorizeUrl] = useState<string | null>(null);
   const [cooldownRemaining, setCooldownRemaining] = useState<number>(0);
@@ -194,6 +196,19 @@ export function RemoteConnectGate({
       });
       const data = await res.json();
 
+      if (data.status === 'blocked_forever' || data.forever === true) {
+        setCooldownRemaining(0);
+        setCode(null);
+        setAuthorizeUrl(null);
+        setStep('blocked_forever');
+        setStatusMsg(
+          locale === 'zh-TW'
+            ? '此網站已被本機永久封鎖。如需重新連線，請由本機擁有者在「授權管理」中手動解除封鎖。'
+            : 'This site has been permanently blocked locally. Ask the local owner to unblock it in Authorized Clients.',
+        );
+        return;
+      }
+
       if (res.status === 429 || data.status === 'cooldown') {
         const secs = Math.max(1, Number(data.retryAfterSec || 60));
         setCooldownRemaining(secs);
@@ -315,6 +330,8 @@ export function RemoteConnectGate({
         if (data.status === 'approved') {
           setHasPasskey(Boolean(data.hasPasskey));
           setStep('passkey');
+        } else if (data.status === 'blocked_forever' || data.forever === true) {
+          setStep('blocked_forever');
         } else if (data.status === 'none') {
           setCooldownRemaining(0);
         } else if (data.status === 'cooldown' && typeof data.retryAfterSec === 'number') {
@@ -369,24 +386,28 @@ export function RemoteConnectGate({
               <Button
                 variant="outline"
                 onClick={() => initiateConnection(true)}
-                disabled={busy || (step === 'cooldown' && cooldownRemaining > 0)}
+                disabled={busy || step === 'blocked_forever' || (step === 'cooldown' && cooldownRemaining > 0)}
                 className="gap-1.5"
               >
                 <RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
                 <span>
-                  {step === 'cooldown' && cooldownRemaining > 0
+                  {step === 'blocked_forever'
                     ? locale === 'zh-TW'
-                      ? `等待 ${cooldownRemaining}s`
-                      : `Wait ${cooldownRemaining}s`
-                    : locale === 'zh-TW'
-                      ? '重新連線'
-                      : 'Reconnect'}
+                      ? '已永久封鎖'
+                      : 'Blocked'
+                    : step === 'cooldown' && cooldownRemaining > 0
+                      ? locale === 'zh-TW'
+                        ? `等待 ${cooldownRemaining}s`
+                        : `Wait ${cooldownRemaining}s`
+                      : locale === 'zh-TW'
+                        ? '重新連線'
+                        : 'Reconnect'}
                 </span>
               </Button>
             </div>
           </div>
 
-          {revoked && step !== 'cooldown' && (
+          {revoked && step !== 'cooldown' && step !== 'blocked_forever' && (
             <Alert>
               <ShieldAlert className="size-4" />
               <AlertDescription className="text-xs">
@@ -395,6 +416,23 @@ export function RemoteConnectGate({
                   : 'Previous authorization was revoked locally. Please re-authorize and sign in with Passkey.'}
               </AlertDescription>
             </Alert>
+          )}
+
+          {step === 'blocked_forever' && (
+            <div
+              data-testid="remote-blocked-forever-card"
+              className="flex flex-col gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
+            >
+              <div className="flex items-start gap-2 text-xs font-medium text-destructive">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                <span>{statusMsg}</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {locale === 'zh-TW'
+                  ? '永久封鎖期間不會自動送出任何授權申請，也不會干擾本機畫面。'
+                  : 'While permanently blocked, this page will not send authorization requests or open local popups.'}
+              </p>
+            </div>
           )}
 
           {step === 'cooldown' && (

@@ -24,6 +24,7 @@ function createDefaultState() {
       lastUsedWorkdir: '',
       defaultModel: '',
       defaultPermissionMode: 'default',
+      sendShortcut: 'enter', // 'enter' | 'shift_enter'
     },
   };
 }

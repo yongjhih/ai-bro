@@ -44,12 +44,23 @@ async function probeRemoteAuthRevoked() {
     );
     if (!res.ok) return;
     const data = await res.json();
-    if (data.status === 'cooldown' || data.status === 'none' || data.status === 'denied') {
+    if (
+      data.status === 'blocked_forever' ||
+      data.status === 'cooldown' ||
+      data.status === 'none' ||
+      data.status === 'denied'
+    ) {
       window.dispatchEvent(
         new CustomEvent('ai-chat:auth-revoked', {
           detail: {
             status: 403,
-            code: data.status === 'cooldown' ? 'ORIGIN_COOLDOWN' : 'ORIGIN_NOT_APPROVED',
+            code:
+              data.status === 'blocked_forever'
+                ? 'ORIGIN_BLOCKED_FOREVER'
+                : data.status === 'cooldown'
+                  ? 'ORIGIN_COOLDOWN'
+                  : 'ORIGIN_NOT_APPROVED',
+            forever: Boolean(data.forever),
             retryAfterSec: data.retryAfterSec,
             cooldownUntil: data.cooldownUntil,
           },
@@ -132,15 +143,15 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ origin }),
     }),
-  denyOrigin: (origin: string) =>
+  denyOrigin: (origin: string, opts?: { cooldownSec?: number; forever?: boolean }) =>
     request<{ ok: boolean }>('/api/auth/origin-deny', {
       method: 'POST',
-      body: JSON.stringify({ origin }),
+      body: JSON.stringify({ origin, ...(opts || {}) }),
     }),
-  revokeOrigin: (origin: string) =>
+  revokeOrigin: (origin: string, opts?: { cooldownSec?: number; forever?: boolean }) =>
     request<{ ok: boolean }>('/api/auth/origin-revoke', {
       method: 'POST',
-      body: JSON.stringify({ origin }),
+      body: JSON.stringify({ origin, ...(opts || {}) }),
     }),
   revokePasskey: (credentialId: string) =>
     request<{ ok: boolean }>('/api/auth/passkey-revoke', {
@@ -152,11 +163,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ sessionId }),
     }),
-  revokeAllClients: () =>
+  revokeAllClients: (opts?: { cooldownSec?: number; forever?: boolean }) =>
     request<{ ok: boolean; origins: number; passkeys: number; sessions: number }>(
       '/api/auth/revoke-all',
-      { method: 'POST', body: JSON.stringify({}) },
+      { method: 'POST', body: JSON.stringify(opts || {}) },
     ),
+  setAuthCooldown: (origin: string, opts: { cooldownSec?: number; forever?: boolean }) =>
+    request<{ ok: boolean }>('/api/auth/cooldown-set', {
+      method: 'POST',
+      body: JSON.stringify({ origin, ...opts }),
+    }),
   clearAuthCooldown: (origin?: string) =>
     request<{ ok: boolean }>('/api/auth/cooldown-clear', {
       method: 'POST',

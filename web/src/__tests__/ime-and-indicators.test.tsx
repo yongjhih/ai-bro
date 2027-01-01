@@ -1669,6 +1669,18 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
           expiresAt: '2027-01-02T13:00:00Z',
         },
       ],
+      cooldowns: [],
+      events: [
+        {
+          id: 'ev-1',
+          type: 'origin_requested',
+          origin: 'https://yongjhih.github.io',
+          userAgent: 'Mozilla/5.0 Chrome/131.0.0.0',
+          detail: '',
+          code: '123456',
+          at: '2027-01-02T01:00:00Z',
+        },
+      ],
     });
     const revokeSessSpy = vi.spyOn(api, 'revokeClientSession').mockResolvedValue({ ok: true });
     const revokeOriginSpy = vi.spyOn(api, 'revokeOrigin').mockResolvedValue({ ok: true });
@@ -1679,13 +1691,22 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       expect(screen.getByTestId('authorized-origin-https://yongjhih.github.io')).toBeTruthy();
       expect(screen.getByTestId('authorized-session-sess-tok-1')).toBeTruthy();
       expect(screen.getByTestId('authorized-passkey-cred-abc123456789')).toBeTruthy();
+      expect(screen.getByTestId('auth-request-log')).toBeTruthy();
     });
 
     fireEvent.click(screen.getByTestId('revoke-session-sess-tok-1'));
     await waitFor(() => expect(revokeSessSpy).toHaveBeenCalledWith('sess-tok-1'));
 
+    // Pick 'forever' block duration before revoking origin!
+    fireEvent.change(screen.getByTestId('revoke-cooldown-select'), {
+      target: { value: 'forever' },
+    });
     fireEvent.click(screen.getByTestId('revoke-origin-https://yongjhih.github.io'));
-    await waitFor(() => expect(revokeOriginSpy).toHaveBeenCalledWith('https://yongjhih.github.io'));
+    await waitFor(() =>
+      expect(revokeOriginSpy).toHaveBeenCalledWith('https://yongjhih.github.io', {
+        forever: true,
+      }),
+    );
 
     originsSpy.mockRestore();
     revokeSessSpy.mockRestore();

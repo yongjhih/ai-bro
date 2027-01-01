@@ -1,13 +1,39 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Clock, Globe, KeyRound, Laptop, RefreshCw, ShieldAlert, ShieldOff, Trash2 } from 'lucide-react';
+import {
+  Ban,
+  Clock,
+  Globe,
+  History,
+  KeyRound,
+  Laptop,
+  RefreshCw,
+  ShieldAlert,
+  ShieldOff,
+  Trash2,
+} from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
-import type { AuthOriginsResponse } from '@/lib/types';
+import type { AuthAuditEvent, AuthOriginsResponse } from '@/lib/types';
 
-function summarizeUserAgent(ua: string): string {
+type CooldownPreset = '60' | '300' | '3600' | '86400' | 'forever';
+
+const COOLDOWN_PRESETS: Array<{ value: CooldownPreset; zh: string; en: string }> = [
+  { value: '60', zh: '1 分鐘 (60s)', en: '1 min (60s)' },
+  { value: '300', zh: '5 分鐘', en: '5 min' },
+  { value: '3600', zh: '1 小時', en: '1 hour' },
+  { value: '86400', zh: '24 小時', en: '24 hours' },
+  { value: 'forever', zh: '永久封鎖 (Forever)', en: 'Forever' },
+];
+
+function presetToOpts(preset: CooldownPreset): { cooldownSec?: number; forever?: boolean } {
+  if (preset === 'forever') return { forever: true };
+  return { cooldownSec: Number(preset), forever: false };
+}
+
+function summarizeUserAgent(ua?: string): string {
   if (!ua) return 'Web Client';
   const browser = /Edg\//.test(ua)
     ? 'Edge'
@@ -32,6 +58,47 @@ function summarizeUserAgent(ua: string): string {
   return os ? `${browser} · ${os}` : browser;
 }
 
+function formatRemainingDuration(sec: number | null | undefined, locale: Locale): string {
+  if (sec === null || sec === undefined) return '';
+  if (sec >= 3600) {
+    const h = Math.floor(sec / 3600);
+    const m = Math.ceil((sec % 3600) / 60);
+    return locale === 'zh-TW' ? `${h} 小時 ${m} 分` : `${h}h ${m}m`;
+  }
+  if (sec >= 60) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return locale === 'zh-TW' ? `${m} 分 ${s} 秒` : `${m}m ${s}s`;
+  }
+  return locale === 'zh-TW' ? `${sec} 秒` : `${sec}s`;
+}
+
+function eventLabel(ev: AuthAuditEvent, locale: Locale): { text: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' } {
+  const zh = locale === 'zh-TW';
+  switch (ev.type) {
+    case 'origin_requested':
+      return { text: zh ? '請求授權' : 'Requested', variant: 'outline' };
+    case 'origin_approved':
+      return { text: zh ? '已核准' : 'Approved', variant: 'secondary' };
+    case 'origin_denied':
+      return { text: zh ? '已拒絕' : 'Denied', variant: 'destructive' };
+    case 'origin_revoked':
+      return { text: zh ? '已撤銷' : 'Revoked', variant: 'destructive' };
+    case 'revoked_all':
+      return { text: zh ? '撤銷全部' : 'Revoked all', variant: 'destructive' };
+    case 'request_blocked_cooldown':
+      return { text: zh ? '閉鎖期攔截' : 'Blocked (cooldown)', variant: 'outline' };
+    case 'request_blocked_forever':
+      return { text: zh ? '永久封鎖攔截' : 'Blocked (forever)', variant: 'destructive' };
+    case 'cooldown_set':
+      return { text: zh ? '設定閉鎖' : 'Cooldown set', variant: 'outline' };
+    case 'cooldown_cleared':
+      return { text: zh ? '已解除閉鎖' : 'Unblocked', variant: 'secondary' };
+    default:
+      return { text: ev.type, variant: 'outline' };
+  }
+}
+
 export function AuthorizedClientsDialog({
   open,
   locale,
@@ -44,9 +111,11 @@ export function AuthorizedClientsDialog({
   onChanged?: () => void;
 }) {
   const t = getMessages(locale);
+  const zh = locale === 'zh-TW';
   const [data, setData] = useState<AuthOriginsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [cooldownPreset, setCooldownPreset] = useState<CooldownPreset>('60');
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -80,48 +149,71 @@ export function AuthorizedClientsDialog({
     }
   };
 
-  const hasAny =
+  const hasGrants =
     Boolean(data) &&
     (data!.approved.length > 0 ||
       data!.pending.length > 0 ||
       data!.passkeys.length > 0 ||
-      data!.sessions.length > 0 ||
-      (data!.cooldowns?.length || 0) > 0);
+      data!.sessions.length > 0);
+  const hasAny =
+    hasGrants ||
+    (data?.cooldowns?.length || 0) > 0 ||
+    (data?.events?.length || 0) > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[82vh] sm:max-w-2xl overflow-y-auto" data-testid="authorized-clients-dialog">
+      <DialogContent className="max-h-[84vh] sm:max-w-2xl overflow-y-auto" data-testid="authorized-clients-dialog">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 pr-8">
             <Globe className="size-4 shrink-0 text-primary" />
             <span>{t.clientsTitle}</span>
           </DialogTitle>
           <DialogDescription className="mt-1">{t.clientsDesc}</DialogDescription>
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={load}
-              disabled={loading}
-              aria-label="Refresh"
-            >
-              <RefreshCw className={loading ? 'mr-1.5 size-3.5 animate-spin' : 'mr-1.5 size-3.5'} />
-              {locale === 'zh-TW' ? '重新整理' : 'Refresh'}
-            </Button>
-            {hasAny && (
+
+          {/* Toolbar: Cooldown duration selector + Refresh + Revoke All */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock className="size-3.5 shrink-0" />
+              <span>{zh ? '撤銷／封鎖閉鎖期：' : 'Revoke cooldown:'}</span>
+              <select
+                data-testid="revoke-cooldown-select"
+                value={cooldownPreset}
+                onChange={(e) => setCooldownPreset(e.target.value as CooldownPreset)}
+                className="h-8 rounded-md border bg-background px-2 text-xs font-medium text-foreground outline-none"
+              >
+                {COOLDOWN_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {zh ? p.zh : p.en}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center gap-2">
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 size="sm"
-                data-testid="revoke-all-clients-btn"
-                disabled={busyKey !== null}
-                onClick={() => runAction('all', () => api.revokeAllClients())}
+                onClick={load}
+                disabled={loading}
+                aria-label="Refresh"
               >
-                <ShieldOff className="mr-1.5 size-3.5" />
-                {t.clientsRevokeAll}
+                <RefreshCw className={loading ? 'mr-1.5 size-3.5 animate-spin' : 'mr-1.5 size-3.5'} />
+                {zh ? '重新整理' : 'Refresh'}
               </Button>
-            )}
+              {hasGrants && (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  data-testid="revoke-all-clients-btn"
+                  disabled={busyKey !== null}
+                  onClick={() => runAction('all', () => api.revokeAllClients(presetToOpts(cooldownPreset)))}
+                >
+                  <ShieldOff className="mr-1.5 size-3.5" />
+                  {t.clientsRevokeAll}
+                </Button>
+              )}
+            </div>
           </div>
         </DialogHeader>
 
@@ -171,7 +263,9 @@ export function AuthorizedClientsDialog({
                       variant="outline"
                       size="sm"
                       disabled={busyKey !== null}
-                      onClick={() => runAction(`deny:${p.origin}`, () => api.denyOrigin(p.origin))}
+                      onClick={() =>
+                        runAction(`deny:${p.origin}`, () => api.denyOrigin(p.origin, presetToOpts(cooldownPreset)))
+                      }
                     >
                       {t.clientsDeny}
                     </Button>
@@ -222,7 +316,11 @@ export function AuthorizedClientsDialog({
                       data-testid={`revoke-origin-${grant.origin}`}
                       className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
                       disabled={busyKey !== null}
-                      onClick={() => runAction(`origin:${grant.origin}`, () => api.revokeOrigin(grant.origin))}
+                      onClick={() =>
+                        runAction(`origin:${grant.origin}`, () =>
+                          api.revokeOrigin(grant.origin, presetToOpts(cooldownPreset)),
+                        )
+                      }
                     >
                       <Trash2 className="mr-1 size-3.5" />
                       {t.clientsRevokeOrigin}
@@ -276,38 +374,76 @@ export function AuthorizedClientsDialog({
           </section>
         )}
 
-        {/* Active Anti-Spam Cooldowns */}
+        {/* Active Anti-Spam Cooldowns & Forever Blocks */}
         {data && data.cooldowns && data.cooldowns.length > 0 && (
           <section className="space-y-2">
             <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--status-waiting)]">
-              <Clock className="size-3.5" />
-              {locale === 'zh-TW' ? '撤銷後安全閉鎖中 (COOLDOWN)' : 'Revocation Cooldown'} ({data.cooldowns.length})
+              <Ban className="size-3.5" />
+              {zh ? '閉鎖／封鎖名單 (COOLDOWN / FOREVER)' : 'Blocked / Cooldown Origins'} ({data.cooldowns.length})
             </h4>
             <div className="space-y-2">
               {data.cooldowns.map((cd) => (
                 <div
                   key={cd.origin}
                   data-testid={`cooldown-origin-${cd.origin}`}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--status-waiting)]/35 bg-[var(--status-waiting)]/5 px-3 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--status-waiting)]/35 bg-[var(--status-waiting)]/5 px-3 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-mono text-xs font-medium">{cd.origin}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="truncate font-mono text-xs font-medium">{cd.origin}</span>
+                      {cd.forever && (
+                        <Badge variant="destructive" className="text-[10px]">
+                          {zh ? '永久封鎖' : 'Forever'}
+                        </Badge>
+                      )}
+                    </div>
                     <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
-                      {locale === 'zh-TW'
-                        ? `閉鎖剩餘約 ${cd.retryAfterSec} 秒（避免重複彈窗請求）`
-                        : `${cd.retryAfterSec}s remaining before origin may request again`}
+                      {cd.forever
+                        ? zh
+                          ? '已永久封鎖，將攔截所有授權請求直到手動解除'
+                          : 'Permanently blocked until manually unblocked'
+                        : zh
+                          ? `閉鎖剩餘約 ${formatRemainingDuration(cd.retryAfterSec, locale)}`
+                          : `${formatRemainingDuration(cd.retryAfterSec, locale)} remaining`}
                     </div>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid={`clear-cooldown-${cd.origin}`}
-                    disabled={busyKey !== null}
-                    onClick={() => runAction(`cd:${cd.origin}`, () => api.clearAuthCooldown(cd.origin))}
-                  >
-                    {locale === 'zh-TW' ? '解除閉鎖' : 'Clear cooldown'}
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <select
+                      aria-label={zh ? '調整閉鎖時長' : 'Adjust cooldown'}
+                      value={cd.forever ? 'forever' : ''}
+                      onChange={(e) => {
+                        const val = e.target.value as CooldownPreset;
+                        if (!val) return;
+                        runAction(`setcd:${cd.origin}`, () =>
+                          api.setAuthCooldown(cd.origin, presetToOpts(val)),
+                        );
+                      }}
+                      className="h-7 rounded-md border bg-background px-1.5 text-[11px] text-foreground outline-none"
+                    >
+                      <option value="">{zh ? '調整時長…' : 'Set duration…'}</option>
+                      {COOLDOWN_PRESETS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {zh ? p.zh : p.en}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid={`clear-cooldown-${cd.origin}`}
+                      disabled={busyKey !== null}
+                      onClick={() => runAction(`cd:${cd.origin}`, () => api.clearAuthCooldown(cd.origin))}
+                    >
+                      {cd.forever
+                        ? zh
+                          ? '解除封鎖'
+                          : 'Unblock'
+                        : zh
+                          ? '解除閉鎖'
+                          : 'Clear'}
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -353,6 +489,68 @@ export function AuthorizedClientsDialog({
                   </Button>
                 </div>
               ))}
+            </div>
+          </section>
+        )}
+
+        {/* Recent Authorization Request & Audit Log */}
+        {data && data.events && data.events.length > 0 && (
+          <section className="space-y-2" data-testid="auth-request-log">
+            <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <History className="size-3.5" />
+              {zh ? '最近授權請求與操作紀錄' : 'Recent Authorization Requests & Log'} ({data.events.length})
+            </h4>
+            <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-lg border bg-muted/20 p-2">
+              {data.events.slice(0, 20).map((ev) => {
+                const badge = eventLabel(ev, locale);
+                return (
+                  <div
+                    key={ev.id}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-card/80 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={badge.variant} className="h-4 px-1.5 text-[10px]">
+                          {badge.text}
+                        </Badge>
+                        {ev.origin && <span className="truncate font-mono text-foreground">{ev.origin}</span>}
+                        {ev.code && (
+                          <span className="font-mono text-[10px] text-muted-foreground">#{ev.code}</span>
+                        )}
+                        {ev.detail && (
+                          <span className="text-[10px] text-muted-foreground">({ev.detail})</span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-muted-foreground">
+                        {formatRelativeTime(ev.at, locale)}
+                        {ev.userAgent ? ` · ${summarizeUserAgent(ev.userAgent)}` : ''}
+                      </div>
+                    </div>
+                    {ev.origin && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 shrink-0 px-2 text-[11px] text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        disabled={busyKey !== null}
+                        onClick={() =>
+                          runAction(`block:${ev.id}`, () =>
+                            api.setAuthCooldown(ev.origin!, presetToOpts(cooldownPreset)),
+                          )
+                        }
+                      >
+                        {cooldownPreset === 'forever'
+                          ? zh
+                            ? '永久封鎖'
+                            : 'Block forever'
+                          : zh
+                            ? '閉鎖'
+                            : 'Block'}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
         )}
