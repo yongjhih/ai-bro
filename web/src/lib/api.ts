@@ -1,4 +1,5 @@
 import type {
+  AppSettings,
   AuthOriginsResponse,
   GithubPrDetail,
   HealthInfo,
@@ -58,6 +59,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthInfo>('/api/health'),
+  settings: () => request<{ settings: AppSettings }>('/api/settings'),
+  patchSettings: (patch: Partial<AppSettings>) =>
+    request<{ settings: AppSettings }>('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
   authOrigins: () => request<AuthOriginsResponse>('/api/auth/origins'),
   approveOrigin: (origin: string) =>
     request<{ ok: boolean }>('/api/auth/origin-approve', {
@@ -182,6 +189,8 @@ export const api = {
     adapterId: 'claude-code' | 'agy' | 'codex' | 'opencode';
     prompt?: string;
     mode?: 'headless' | 'terminal';
+    model?: string;
+    permissionMode?: string;
   }) =>
     request<{
       ok: boolean;
@@ -260,6 +269,7 @@ export const api = {
       'queue.updated',
       'todo.updated',
       'hibernation.updated',
+      'settings.updated',
       'ui.navigate',
       'auth.origin_requested',
       'auth.origin_approved',

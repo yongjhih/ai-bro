@@ -433,6 +433,17 @@ export interface AuthOriginsResponse {
   sessions: AuthorizedClientSession[];
 }
 
+export interface AppSettings {
+  locale: 'zh-TW' | 'en';
+  theme: 'light' | 'dark' | 'system';
+  defaultAdapter: 'agy' | 'claude-code' | 'codex' | 'opencode';
+  defaultWorkdirMode: 'last_used' | 'fixed';
+  defaultWorkdirPath: string;
+  lastUsedWorkdir: string;
+  defaultModel: string;
+  defaultPermissionMode: string;
+}
+
 export interface HealthInfo {
   ok: boolean;
   name: string;

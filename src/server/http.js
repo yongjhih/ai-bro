@@ -621,9 +621,23 @@ export async function createApp(overrides = {}) {
           );
         }
         const prompt = String(body.prompt || '').trim();
+        const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : '';
+        const permissionMode =
+          typeof body.permissionMode === 'string' && body.permissionMode.trim()
+            ? body.permissionMode.trim()
+            : '';
         const mode = body.mode === 'headless' ? 'headless' : 'terminal';
-        const command = buildNewSessionCommand({ adapterId, cwd: projectPath, prompt });
+        const command = buildNewSessionCommand({
+          adapterId,
+          cwd: projectPath,
+          prompt,
+          model,
+          permissionMode,
+        });
         const title = `${path.basename(projectPath)} · ${adapterId}`;
+
+        // Remember last used working directory automatically for global New Chat defaults
+        store.updateSettings({ lastUsedWorkdir: projectPath });
 
         // Direct-in-Messenger headless new conversation (no terminal window required!)
         if (mode === 'headless' && prompt) {
@@ -631,6 +645,8 @@ export async function createApp(overrides = {}) {
             adapterId,
             projectPath,
             prompt,
+            model: model || null,
+            permissionMode: permissionMode || null,
             index,
             onComplete: () => {
               index.scan({ progressive: false }).catch(() => {});
@@ -938,6 +954,39 @@ export async function createApp(overrides = {}) {
         const data = await getUsageAnalytics({ index, registry, sessionId });
         if (!data) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
         return sendJson(res, 200, data, corsHeaders);
+      }
+
+      if (pathname === '/api/settings' && req.method === 'GET') {
+        return sendJson(res, 200, { settings: store.getSettings() }, corsHeaders);
+      }
+
+      if (pathname === '/api/settings' && req.method === 'PATCH') {
+        const body = await readJsonBody(req);
+        const allowed = {};
+        if (body.locale === 'zh-TW' || body.locale === 'en') allowed.locale = body.locale;
+        if (body.theme === 'light' || body.theme === 'dark' || body.theme === 'system') {
+          allowed.theme = body.theme;
+        }
+        if (['agy', 'claude-code', 'codex', 'opencode'].includes(body.defaultAdapter)) {
+          allowed.defaultAdapter = body.defaultAdapter;
+        }
+        if (body.defaultWorkdirMode === 'last_used' || body.defaultWorkdirMode === 'fixed') {
+          allowed.defaultWorkdirMode = body.defaultWorkdirMode;
+        }
+        if (typeof body.defaultWorkdirPath === 'string') {
+          allowed.defaultWorkdirPath = body.defaultWorkdirPath.trim();
+        }
+        if (typeof body.lastUsedWorkdir === 'string') {
+          allowed.lastUsedWorkdir = body.lastUsedWorkdir.trim();
+        }
+        if (typeof body.defaultModel === 'string') {
+          allowed.defaultModel = body.defaultModel.trim();
+        }
+        if (typeof body.defaultPermissionMode === 'string') {
+          allowed.defaultPermissionMode = body.defaultPermissionMode.trim() || 'default';
+        }
+        const settings = store.updateSettings(allowed);
+        return sendJson(res, 200, { settings }, corsHeaders);
       }
 
       if (pathname === '/api/todos' && req.method === 'GET') {

@@ -14,6 +14,7 @@ import {
   Pin,
   Plus,
   Search,
+  Settings,
   SquarePen,
   Sun,
   Trash2,
@@ -26,7 +27,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
 import { AiChatLogo } from './AiChatLogo';
-import type { LaunchableAdapterId, NewSessionPreset } from './NewSessionDialog';
+import type { NewSessionPreset } from './NewSessionDialog';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
@@ -48,6 +49,7 @@ interface SidebarTreeProps {
   onSelectView: (view: AppView) => void;
   onToggleLocale: () => void;
   onToggleTheme: () => void;
+  onOpenSettings?: () => void;
   onNewSession?: (preset?: NewSessionPreset) => void;
   onAddTodo: (payload: { title: string; projectId?: string | null; linkUrl?: string }) => Promise<void>;
   onToggleTodo: (todo: WorkspaceTodo) => Promise<void>;
@@ -81,6 +83,7 @@ export function SidebarTree({
   onSelectView,
   onToggleLocale,
   onToggleTheme,
+  onOpenSettings,
   onNewSession,
   onAddTodo,
   onToggleTodo,
@@ -221,11 +224,24 @@ export function SidebarTree({
                 size="icon"
                 className="size-7"
                 data-testid="sidebar-new-session-btn"
-                onClick={() => onNewSession()}
+                onClick={() => onNewSession({ source: 'global' })}
                 title={t.newSession}
                 aria-label={t.newSession}
               >
                 <SquarePen className="size-3.5" />
+              </Button>
+            )}
+            {onOpenSettings && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-7"
+                data-testid="sidebar-settings-btn"
+                onClick={onOpenSettings}
+                title={t.settingsTitle}
+                aria-label={t.settingsTitle}
+              >
+                <Settings className="size-3.5" />
               </Button>
             )}
             <Button
@@ -730,18 +746,10 @@ export function SidebarTree({
                         data-testid={`project-new-session-${project.id}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          const firstAdapter = project.sessions[0]?.adapterId;
-                          const adapterId: LaunchableAdapterId | undefined =
-                            firstAdapter === 'agy' ||
-                            firstAdapter === 'claude-code' ||
-                            firstAdapter === 'codex' ||
-                            firstAdapter === 'opencode'
-                              ? firstAdapter
-                              : undefined;
                           onNewSession?.({
                             projectPath: project.path,
                             projectName: project.name,
-                            adapterId,
+                            source: 'project',
                           });
                         }}
                         title={t.newSessionInProject(project.name)}

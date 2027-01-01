@@ -18,6 +18,12 @@ function createDefaultState() {
     settings: {
       locale: 'zh-TW',
       theme: 'system',
+      defaultAdapter: 'agy',
+      defaultWorkdirMode: 'last_used', // 'last_used' | 'fixed'
+      defaultWorkdirPath: '',
+      lastUsedWorkdir: '',
+      defaultModel: '',
+      defaultPermissionMode: 'default',
     },
   };
 }
@@ -37,6 +43,11 @@ function normalizeSessionMeta(meta = {}) {
     draft: typeof meta.draft === 'string' ? meta.draft : '',
     draftQuoteId: typeof meta.draftQuoteId === 'string' ? meta.draftQuoteId : null,
     pinnedMessageIds: Array.isArray(meta.pinnedMessageIds) ? [...new Set(meta.pinnedMessageIds)] : [],
+    modelOverride: typeof meta.modelOverride === 'string' && meta.modelOverride.trim() ? meta.modelOverride.trim() : null,
+    permissionModeOverride:
+      typeof meta.permissionModeOverride === 'string' && meta.permissionModeOverride.trim()
+        ? meta.permissionModeOverride.trim()
+        : null,
   };
 }
 
@@ -134,6 +145,18 @@ export class StateStore extends EventEmitter {
     }
     if ('pinnedMessageIds' in patch && Array.isArray(patch.pinnedMessageIds)) {
       next.pinnedMessageIds = [...new Set(patch.pinnedMessageIds.map(String))];
+    }
+    if ('modelOverride' in patch) {
+      next.modelOverride =
+        typeof patch.modelOverride === 'string' && patch.modelOverride.trim()
+          ? patch.modelOverride.trim()
+          : null;
+    }
+    if ('permissionModeOverride' in patch) {
+      next.permissionModeOverride =
+        typeof patch.permissionModeOverride === 'string' && patch.permissionModeOverride.trim()
+          ? patch.permissionModeOverride.trim()
+          : null;
     }
     if ('togglePinMessageId' in patch && patch.togglePinMessageId) {
       const id = String(patch.togglePinMessageId);

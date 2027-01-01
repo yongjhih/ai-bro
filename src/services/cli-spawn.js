@@ -91,6 +91,8 @@ export async function startHeadlessNewSession({
   adapterId,
   projectPath,
   prompt,
+  model = null,
+  permissionMode = null,
   index = null,
   spawnFn = spawn,
   discoveryTimeoutMs = 3000,
@@ -107,12 +109,23 @@ export async function startHeadlessNewSession({
     binName = 'claude';
     knownSessionId = crypto.randomUUID();
     args = ['--session-id', knownSessionId, '-p', prompt, '--output-format', 'json'];
+    if (model) args.push('--model', model);
+    if (permissionMode && permissionMode !== 'default') {
+      args.push('--permission-mode', permissionMode);
+    }
   } else if (adapterId === 'agy') {
     binName = 'agy';
     args = ['-p', prompt, '--output-format', 'json'];
+    if (model) args.push('--model', model);
+    if (permissionMode === 'bypassPermissions' || permissionMode === 'dangerously-skip-permissions') {
+      args.push('--dangerously-skip-permissions');
+    } else if (permissionMode && ['accept-edits', 'auto', 'plan'].includes(permissionMode)) {
+      args.push('--mode', permissionMode);
+    }
   } else if (adapterId === 'codex') {
     binName = 'codex';
     args = ['exec', prompt];
+    if (model) args.push('--model', model);
   } else if (adapterId === 'opencode') {
     binName = 'opencode';
     args = ['run', prompt];

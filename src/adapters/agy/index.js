@@ -338,6 +338,14 @@ export class AgyAdapter extends BaseAdapter {
       }
       return { ok: false, error: 'No live agy process PID found to interrupt.' };
     }
+    if (action.type === 'switch_model' && action.model) {
+      action.store?.updateSessionMeta(session.id, { modelOverride: String(action.model) });
+      return { ok: true, data: { model: action.model, appliesOnNextTurn: true } };
+    }
+    if (action.type === 'switch_mode' && action.mode) {
+      action.store?.updateSessionMeta(session.id, { permissionModeOverride: String(action.mode) });
+      return { ok: true, data: { mode: action.mode, appliesOnNextTurn: true } };
+    }
     return { ok: false, error: `Unsupported action "${action.type}" for adapter "agy"` };
   }
 

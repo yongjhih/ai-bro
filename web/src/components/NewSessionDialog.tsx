@@ -24,6 +24,7 @@ export interface NewSessionPreset {
   projectPath?: string;
   projectName?: string;
   adapterId?: LaunchableAdapterId;
+  source?: 'global' | 'project';
 }
 
 const ADAPTER_OPTIONS: Array<{ id: LaunchableAdapterId; label: string }> = [

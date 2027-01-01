@@ -1,0 +1,287 @@
+import { useEffect, useMemo, useState } from 'react';
+import { FolderGit2, Languages, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import { getMessages, type Locale } from '@/lib/i18n';
+import {
+  ADAPTER_LIST,
+  getModelOptions,
+  getPermissionModeOptions,
+  type SupportedAdapterId,
+} from '@/lib/model-options';
+import type { AppSettings, ProjectNode } from '@/lib/types';
+import { cn } from '@/lib/utils';
+
+export function SettingsDialog({
+  open,
+  settings,
+  projects,
+  locale,
+  dark,
+  isRemote,
+  onOpenChange,
+  onUpdateSettings,
+  onToggleLocale,
+  onToggleTheme,
+  onOpenClients,
+}: {
+  open: boolean;
+  settings: AppSettings;
+  projects: ProjectNode[];
+  locale: Locale;
+  dark: boolean;
+  isRemote: boolean;
+  onOpenChange: (open: boolean) => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onToggleLocale: () => void;
+  onToggleTheme: () => void;
+  onOpenClients: () => void;
+}) {
+  const t = getMessages(locale);
+  const [defaultAdapter, setDefaultAdapter] = useState<SupportedAdapterId>(settings.defaultAdapter);
+  const [workdirMode, setWorkdirMode] = useState<'last_used' | 'fixed'>(settings.defaultWorkdirMode);
+  const [workdirPath, setWorkdirPath] = useState(settings.defaultWorkdirPath);
+  const [defaultModel, setDefaultModel] = useState(settings.defaultModel);
+  const [defaultPermission, setDefaultPermission] = useState(settings.defaultPermissionMode);
+  const [saving, setSaving] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const knownProjects = useMemo(
+    () =>
+      projects.filter(
+        (p) => p.path && p.path !== 'antigravity' && (p.path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p.path)),
+      ),
+    [projects],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setDefaultAdapter(settings.defaultAdapter);
+    setWorkdirMode(settings.defaultWorkdirMode);
+    setWorkdirPath(settings.defaultWorkdirPath);
+    setDefaultModel(settings.defaultModel);
+    setDefaultPermission(settings.defaultPermissionMode);
+    setSavedNotice(false);
+  }, [open, settings]);
+
+  const modelOptions = useMemo(
+    () => getModelOptions(defaultAdapter, defaultModel, locale),
+    [defaultAdapter, defaultModel, locale],
+  );
+  const permOptions = useMemo(
+    () => getPermissionModeOptions(defaultAdapter, locale),
+    [defaultAdapter, locale],
+  );
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onUpdateSettings({
+        defaultAdapter,
+        defaultWorkdirMode: workdirMode,
+        defaultWorkdirPath: workdirPath.trim(),
+        defaultModel: defaultModel.trim(),
+        defaultPermissionMode: defaultPermission || 'default',
+      });
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 1800);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] sm:max-w-xl overflow-y-auto" data-testid="settings-dialog">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 pr-8">
+            <Settings className="size-4 text-primary" />
+            <span>{t.settingsTitle}</span>
+          </DialogTitle>
+          <DialogDescription>{t.settingsDesc}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 pt-1 text-xs">
+          {/* Default AI Tool */}
+          <div className="space-y-1.5">
+            <label className="font-medium text-foreground">{t.settingsDefaultAdapter}</label>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {ADAPTER_LIST.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`settings-adapter-${opt.id}`}
+                  onClick={() => {
+                    setDefaultAdapter(opt.id);
+                    setDefaultModel('');
+                    setDefaultPermission('default');
+                  }}
+                  className={cn(
+                    'rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+                    defaultAdapter === opt.id
+                      ? 'border-primary bg-primary/12 font-medium text-primary'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Global New Chat Working Directory Mode */}
+          <div className="space-y-2">
+            <label className="font-medium text-foreground">{t.settingsWorkdirMode}</label>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                data-testid="settings-workdir-last-used"
+                onClick={() => setWorkdirMode('last_used')}
+                className={cn(
+                  'rounded-md border px-3 py-2 text-left transition-colors',
+                  workdirMode === 'last_used'
+                    ? 'border-primary bg-primary/12 text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <div className="font-medium">{t.settingsWorkdirLastUsed}</div>
+                <div className="mt-0.5 truncate font-mono text-[10px] opacity-80">
+                  {t.settingsLastUsedHint(settings.lastUsedWorkdir)}
+                </div>
+              </button>
+              <button
+                type="button"
+                data-testid="settings-workdir-fixed"
+                onClick={() => setWorkdirMode('fixed')}
+                className={cn(
+                  'rounded-md border px-3 py-2 text-left transition-colors',
+                  workdirMode === 'fixed'
+                    ? 'border-primary bg-primary/12 text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <div className="font-medium">{t.settingsWorkdirFixed}</div>
+                <div className="mt-0.5 truncate font-mono text-[10px] opacity-80">
+                  {workdirPath || knownProjects[0]?.path || '/path/to/workspace'}
+                </div>
+              </button>
+            </div>
+
+            <div className="space-y-1.5 pt-0.5">
+              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <FolderGit2 className="size-3.5" />
+                {t.settingsFixedWorkdirLabel}
+              </label>
+              <Input
+                data-testid="settings-workdir-input"
+                value={workdirPath}
+                onChange={(e) => setWorkdirPath(e.target.value)}
+                placeholder={knownProjects[0]?.path || '/Users/you/works/project'}
+                className="h-8 font-mono text-xs"
+              />
+              {knownProjects.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {knownProjects.slice(0, 6).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setWorkdirPath(p.path)}
+                      className={cn(
+                        'rounded border px-2 py-0.5 text-[11px] transition-colors',
+                        workdirPath === p.path
+                          ? 'border-primary/60 bg-primary/10 text-primary'
+                          : 'border-border/80 bg-muted/40 text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Default Model & Permission Mode */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="font-medium text-foreground">{t.settingsDefaultModel}</label>
+              <select
+                data-testid="settings-default-model"
+                value={defaultModel}
+                onChange={(e) => setDefaultModel(e.target.value)}
+                className="h-8 w-full rounded-md border bg-background px-2 text-xs text-foreground outline-none"
+              >
+                {modelOptions.map((m) => (
+                  <option key={m.value || '__default'} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="font-medium text-foreground">{t.settingsDefaultPermission}</label>
+              <select
+                data-testid="settings-default-permission"
+                value={defaultPermission}
+                onChange={(e) => setDefaultPermission(e.target.value)}
+                className="h-8 w-full rounded-md border bg-background px-2 text-xs text-foreground outline-none"
+              >
+                {permOptions.map((p) => (
+                  <option key={p.value} value={p.value}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <Separator />
+
+          {/* Appearance & Web Client Auth Management */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onToggleLocale}>
+                <Languages className="size-3.5" />
+                {locale === 'zh-TW' ? '繁體中文 → English' : 'English → 繁體中文'}
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onToggleTheme}>
+                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+                {dark ? (locale === 'zh-TW' ? '切換亮色' : 'Light') : (locale === 'zh-TW' ? '切換暗色' : 'Dark')}
+              </Button>
+            </div>
+
+            {!isRemote && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                onClick={() => {
+                  onOpenChange(false);
+                  onOpenClients();
+                }}
+              >
+                <ShieldCheck className="size-3.5 text-primary" />
+                {t.settingsClientsEntry}
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-1">
+            {savedNotice && (
+              <span className="text-xs font-medium text-[var(--status-active)]">{t.settingsSaved}</span>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+              {t.cancel}
+            </Button>
+            <Button type="button" size="sm" data-testid="settings-save-btn" disabled={saving} onClick={handleSave}>
+              {t.save}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

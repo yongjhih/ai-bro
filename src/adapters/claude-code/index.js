@@ -308,8 +308,10 @@ export class ClaudeCodeAdapter extends BaseAdapter {
         if (screenAfter === screen) {
           return { ok: false, error: 'Terminal screen did not change after /model command.' };
         }
+        action.store?.updateSessionMeta(session.id, { modelOverride: String(action.model) });
         return { ok: true, data: { model: action.model } };
       }
+      action.store?.updateSessionMeta(session.id, { modelOverride: String(action.model) });
       return { ok: true, data: { model: action.model, appliesOnNextResume: true } };
     }
 
@@ -330,8 +332,10 @@ export class ClaudeCodeAdapter extends BaseAdapter {
         if (screenAfter === screen) {
           return { ok: false, error: 'Terminal screen did not change after permission mode command.' };
         }
+        action.store?.updateSessionMeta(session.id, { permissionModeOverride: String(action.mode) });
         return { ok: true, data: { mode: action.mode } };
       }
+      action.store?.updateSessionMeta(session.id, { permissionModeOverride: String(action.mode) });
       return { ok: true, data: { mode: action.mode, appliesOnNextResume: true } };
     }
 

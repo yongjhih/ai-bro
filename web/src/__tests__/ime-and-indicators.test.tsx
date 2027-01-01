@@ -15,6 +15,7 @@ import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from '
 import { StatusBar } from '@/components/StatusBar';
 import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { NewConversationPane } from '@/components/NewConversationPane';
+import { SettingsDialog } from '@/components/SettingsDialog';
 import { api } from '@/lib/api';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
@@ -948,18 +949,19 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(hibBtn);
     await waitFor(() => expect(hibernatedCalled).toBe(1));
 
-    // Clicking + on project item invokes onNewSession with project path & adapter (no manual todo form)
+    // Clicking + on project item invokes onNewSession with project path (uses Settings default AI tool)
     fireEvent.click(screen.getByTestId('project-new-session-/Users/dev/works/payments'));
     expect(newSessionCalls).toHaveLength(1);
     expect(newSessionCalls[0]).toMatchObject({
       projectPath: '/Users/dev/works/payments',
       projectName: 'payments',
-      adapterId: 'agy',
+      source: 'project',
     });
 
-    // Global new session button also works
+    // Global new session button passes source: 'global'
     fireEvent.click(screen.getByTestId('sidebar-new-session-btn'));
     expect(newSessionCalls).toHaveLength(2);
+    expect(newSessionCalls[1]).toMatchObject({ source: 'global' });
     window.localStorage.removeItem('ai-chat:sidebar-group-mode');
   });
 
@@ -1739,10 +1741,156 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         adapterId: 'agy',
         prompt: 'Hello inline thread',
         mode: 'headless',
+        model: undefined,
+        permissionMode: 'default',
       });
       expect(startedIds).toEqual(['agy:new-inline-123']);
     });
 
     createSpy.mockRestore();
+  });
+
+  it('exposes Model and Permission controls right next to composer, and respects Settings defaults for global vs project new chats', async () => {
+    const controls: Array<Record<string, unknown>> = [];
+    const sess: SessionDetail = {
+      id: 'agy:ctrl-test',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Controls near composer',
+      defaultTitle: 'Controls near composer',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'Gemini Neon (High)',
+      permissionMode: 'default',
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    const { unmount } = render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async (_id, act) => {
+          controls.push(act);
+        }}
+      />,
+    );
+
+    fireEvent.change(screen.getByTestId('composer-model-select'), {
+      target: { value: 'Claude Opus 5.5 (High)' },
+    });
+    fireEvent.change(screen.getByTestId('composer-permission-select'), {
+      target: { value: 'plan' },
+    });
+    expect(controls).toEqual([
+      { type: 'switch_model', model: 'Claude Opus 5.5 (High)' },
+      { type: 'switch_mode', mode: 'plan' },
+    ]);
+    unmount();
+
+    // Global new chat respects Settings (fixed workdir + defaultAdapter + defaultModel + defaultPermissionMode)
+    const savedSettings = {
+      locale: 'zh-TW' as const,
+      theme: 'dark' as const,
+      defaultAdapter: 'claude-code' as const,
+      defaultWorkdirMode: 'fixed' as const,
+      defaultWorkdirPath: '/Users/dev/fixed-repo',
+      lastUsedWorkdir: '/Users/dev/last-repo',
+      defaultModel: 'claude-opus-4-5',
+      defaultPermissionMode: 'acceptEdits',
+    };
+    const { unmount: unmountNew } = render(
+      <NewConversationPane
+        preset={{ source: 'global' }}
+        settings={savedSettings}
+        projects={[
+          {
+            id: '/Users/dev/fixed-repo',
+            name: 'fixed-repo',
+            path: '/Users/dev/fixed-repo',
+            sessions: [],
+            todos: [],
+            unreadCount: 0,
+            waitingCount: 0,
+            runningCount: 0,
+            lastActivityAt: '2027-01-02T00:00:00Z',
+          },
+        ]}
+        locale="zh-TW"
+        sidebarOpen={true}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onSessionStarted={() => {}}
+      />,
+    );
+
+    expect((screen.getByTestId('new-chat-project-select') as HTMLSelectElement).value).toBe('/Users/dev/fixed-repo');
+    expect((screen.getByTestId('new-chat-adapter-select') as HTMLSelectElement).value).toBe('claude-code');
+    expect((screen.getByTestId('composer-model-select') as HTMLSelectElement).value).toBe('claude-opus-4-5');
+    expect((screen.getByTestId('composer-permission-select') as HTMLSelectElement).value).toBe('acceptEdits');
+    unmountNew();
+
+    // SettingsDialog persists updated defaults cleanly
+    const updates: Array<Record<string, unknown>> = [];
+    render(
+      <SettingsDialog
+        open={true}
+        settings={savedSettings}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={() => {}}
+        onUpdateSettings={async (patch) => {
+          updates.push(patch);
+        }}
+        onToggleLocale={() => {}}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-adapter-agy'));
+    fireEvent.click(screen.getByTestId('settings-workdir-last-used'));
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() =>
+      expect(updates[0]).toMatchObject({
+        defaultAdapter: 'agy',
+        defaultWorkdirMode: 'last_used',
+      }),
+    );
   });
 });

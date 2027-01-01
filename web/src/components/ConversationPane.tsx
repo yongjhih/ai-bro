@@ -61,6 +61,7 @@ import { TokenMixBar } from './UsageCharts';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { isImeEvent, useImeGuard } from '@/lib/ime';
+import { getModelOptions, getPermissionModeOptions } from '@/lib/model-options';
 import {
   handleFenceEnter,
   insertCodeIndent,
@@ -1779,6 +1780,47 @@ export function ConversationPane({
                     ))}
                   </div>
                 )}
+
+                {/* Compact inline Model & Permission Mode controls right next to the composer */}
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <label className="inline-flex items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
+                    <Cpu className="size-3 shrink-0 text-muted-foreground" />
+                    <select
+                      data-testid="composer-model-select"
+                      aria-label={t.modelLabel}
+                      value={session.model || ''}
+                      onChange={(e) => {
+                        const nextModel = e.target.value;
+                        if (nextModel) triggerControl({ type: 'switch_model', model: nextModel });
+                      }}
+                      className="max-w-[180px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none"
+                    >
+                      {getModelOptions(session.adapterId, session.model, locale).map((opt) => (
+                        <option key={opt.value || '__default'} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="inline-flex items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
+                    <Shield className="size-3 shrink-0 text-muted-foreground" />
+                    <select
+                      data-testid="composer-permission-select"
+                      aria-label={t.modeLabel}
+                      value={session.permissionMode || 'default'}
+                      onChange={(e) => {
+                        triggerControl({ type: 'switch_mode', mode: e.target.value });
+                      }}
+                      className="max-w-[160px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none"
+                    >
+                      {getPermissionModeOptions(session.adapterId, locale).map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
 
                 <div className="flex items-end gap-2">
                   <input

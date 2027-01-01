@@ -268,8 +268,10 @@ export class SessionIndex extends EventEmitter {
       lastPreview: summary.lastPreview,
       startedAt: summary.startedAt,
       lastActivityAt: summary.lastActivityAt,
-      model: summary.model,
-      permissionMode: summary.permissionMode,
+      model: meta.modelOverride || summary.model,
+      modelOverride: meta.modelOverride || null,
+      permissionMode: meta.permissionModeOverride || summary.permissionMode,
+      permissionModeOverride: meta.permissionModeOverride || null,
       usage: summary.usage,
       // Orthogonal marks: attention, unread, and hibernated never overwrite each other
       attention,
