@@ -187,6 +187,19 @@ export const api = {
     }
     return `${base}${urlPath}`;
   },
+  attachmentPreview: (sessionId: string, filePath: string) =>
+    request<{
+      kind: 'image' | 'pdf' | 'text' | 'binary';
+      name: string;
+      path: string;
+      size: number;
+      mimeType: string;
+      rawUrl: string;
+      content?: string;
+      truncated?: boolean;
+    }>(
+      `/api/attachments/preview?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(filePath)}&format=json`,
+    ),
   linkPreview: (url: string) =>
     request<LinkPreviewData>(`/api/link-preview?url=${encodeURIComponent(url)}`),
   githubPr: (repo: string, number: number) =>

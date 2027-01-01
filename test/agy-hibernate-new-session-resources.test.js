@@ -11,7 +11,11 @@ import {
   parseAgyLsofOutput,
   wakeAgySession,
 } from '../src/adapters/agy/runtime.js';
-import { buildNewSessionCommand } from '../src/services/terminal-launcher.js';
+import {
+  buildNewSessionCommand,
+  focusTerminalByTty,
+  parseCmuxTree,
+} from '../src/services/terminal-launcher.js';
 import { extractSessionResources } from '../src/services/integrations.js';
 import { resolveConfig } from '../src/config.js';
 import { StateStore } from '../src/state/store.js';
@@ -173,10 +177,10 @@ test('extractSessionResources auto-detects attachments, file links, PRs, GitHub/
     jiraBaseUrl: 'https://acme.atlassian.net',
   });
 
-  assert.equal(res.attachments.length, 2);
+  // Only explicit [Attachment: ...] items appear in attachments (not every file:// link!)
+  assert.equal(res.attachments.length, 1);
   assert.equal(res.attachments[0].kind, 'image');
-  assert.equal(res.attachments[0].previewUrl, '/api/uploads/abc-screen.png');
-  assert.equal(res.attachments[1].name, 'notes.md');
+  assert.match(res.attachments[0].previewUrl, /^\/api\/attachments\/preview\?/);
 
   assert.equal(res.prs.length, 1);
   assert.equal(res.prs[0].number, 42);
@@ -238,9 +242,62 @@ test('POST /api/sessions/new validates directory and launches requested adapter 
       body: JSON.stringify({ projectPath: '/nonexistent/dir/does-not-exist-xyz', adapterId: 'claude-code' }),
     });
     assert.equal(badRes.status, 400);
+
+    // Attachment preview endpoint: allows uploaded files & rejects unauthorized arbitrary paths with 403
+    const uploadedText = path.join(dataDir, 'uploads', 'sample.ts');
+    fs.mkdirSync(path.dirname(uploadedText), { recursive: true });
+    fs.writeFileSync(uploadedText, 'export const hello = "world";\n', 'utf8');
+
+    const okPrev = await fetch(
+      `http://127.0.0.1:${port}/api/attachments/preview?path=${encodeURIComponent(uploadedText)}&format=json`,
+    );
+    assert.equal(okPrev.status, 200);
+    const prevJson = await okPrev.json();
+    assert.equal(prevJson.kind, 'text');
+    assert.match(prevJson.content, /export const hello/);
+
+    const blockedPrev = await fetch(
+      `http://127.0.0.1:${port}/api/attachments/preview?path=${encodeURIComponent('/etc/hosts')}&format=json`,
+    );
+    assert.equal(blockedPrev.status, 403);
   } finally {
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
     fs.rmSync(projDir, { recursive: true, force: true });
   }
+});
+
+test('parseCmuxTree and focusTerminalByTty jump directly to exact cmux workspace and surface by TTY', async () => {
+  const sampleTree = [
+    'window window:1 [current] ◀ active',
+    '├── workspace workspace:11 "agy"',
+    '│   └── pane pane:12 [focused]',
+    '│       ├── surface surface:13 [terminal] "agy" tty=ttys003',
+    '│       └── surface surface:40 [terminal] "~/works/payments" tty=ttys007',
+  ].join('\n');
+
+  const map = parseCmuxTree(sampleTree);
+  assert.deepEqual(map.get('ttys007'), {
+    windowRef: 'window:1',
+    workspaceRef: 'workspace:11',
+    paneRef: 'pane:12',
+    surfaceRef: 'surface:40',
+  });
+
+  const invoked = [];
+  const res = await focusTerminalByTty({
+    tty: '/dev/ttys007',
+    platform: 'darwin',
+    runner: async (bin, args) => {
+      invoked.push([path.basename(bin), ...args]);
+      if (bin === 'pgrep') return { stdout: '2225\n' };
+      if (args[0] === 'tree') return { stdout: sampleTree };
+      return { stdout: 'OK\n' };
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.focused, 'cmux');
+  assert.equal(res.data.surfaceRef, 'surface:40');
+  assert.ok(invoked.some((cmd) => cmd[1] === 'select-workspace' && cmd.includes('workspace:11')));
+  assert.ok(invoked.some((cmd) => cmd[1] === 'focus-panel' && cmd.includes('surface:40')));
 });

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { URL } from 'node:url';
@@ -218,7 +219,9 @@ export async function createApp(overrides = {}) {
       const authHeader = String(req.headers.authorization || '');
       const bearer = authHeader.startsWith('Bearer ')
         ? authHeader.slice(7).trim()
-        : pathname === '/api/events' || pathname.startsWith('/api/uploads/')
+        : pathname === '/api/events' ||
+            pathname.startsWith('/api/uploads/') ||
+            pathname === '/api/attachments/preview'
           ? String(reqUrl.searchParams.get('token') || '').trim()
           : '';
       if (!auth.verifyToken(bearer, origin)) {
@@ -596,6 +599,7 @@ export async function createApp(overrides = {}) {
           const resources = extractSessionResources(detail.messages, detail.projectPath, {
             queue: detail.queue || [],
             uploadsDir: config.uploadsDir,
+            sessionId,
           });
 
           const allMessages = detail.messages || [];
@@ -785,6 +789,130 @@ export async function createApp(overrides = {}) {
           if (!ok) return sendJson(res, 404, { error: 'Todo not found' }, corsHeaders);
           return sendJson(res, 200, { ok: true }, corsHeaders);
         }
+      }
+
+      if (pathname === '/api/attachments/preview' && req.method === 'GET') {
+        const rawPath = reqUrl.searchParams.get('path') || '';
+        const sessionId = reqUrl.searchParams.get('sessionId') || '';
+        const format = reqUrl.searchParams.get('format') || 'raw';
+        if (!rawPath) {
+          return sendJson(res, 400, { error: 'path parameter is required' }, corsHeaders);
+        }
+        const resolved = path.resolve(rawPath);
+        const normalizedUploads = config.uploadsDir ? path.resolve(config.uploadsDir) : null;
+        const legacyUploads = path.resolve(os.homedir(), '.ai-bro', 'uploads');
+
+        let allowed =
+          Boolean(normalizedUploads && resolved.startsWith(normalizedUploads + path.sep)) ||
+          resolved.startsWith(legacyUploads + path.sep);
+
+        if (!allowed && sessionId) {
+          const detail = await index.getSessionDetail(sessionId);
+          if (detail) {
+            const resObj = extractSessionResources(detail.messages, detail.projectPath, {
+              queue: detail.queue || [],
+              uploadsDir: config.uploadsDir,
+              sessionId,
+            });
+            allowed = resObj.attachments.some((a) => path.resolve(a.path) === resolved);
+          }
+        }
+
+        if (!allowed) {
+          return sendJson(res, 403, { error: 'Attachment preview not authorized for this path' }, corsHeaders);
+        }
+        if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+          return sendJson(res, 404, { error: 'Attachment file not found' }, corsHeaders);
+        }
+
+        const stat = fs.statSync(resolved);
+        const ext = path.extname(resolved).toLowerCase();
+        const name = path.basename(resolved);
+        const previewMimeMap = {
+          ...MIME_TYPES,
+          '.jpeg': 'image/jpeg',
+          '.gif': 'image/gif',
+          '.bmp': 'image/bmp',
+          '.avif': 'image/avif',
+          '.pdf': 'application/pdf',
+          '.txt': 'text/plain; charset=utf-8',
+          '.md': 'text/markdown; charset=utf-8',
+          '.ts': 'text/plain; charset=utf-8',
+          '.tsx': 'text/plain; charset=utf-8',
+          '.py': 'text/plain; charset=utf-8',
+          '.go': 'text/plain; charset=utf-8',
+          '.rs': 'text/plain; charset=utf-8',
+          '.yaml': 'text/plain; charset=utf-8',
+          '.yml': 'text/plain; charset=utf-8',
+          '.log': 'text/plain; charset=utf-8',
+          '.csv': 'text/csv; charset=utf-8',
+        };
+        const mimeType = previewMimeMap[ext] || 'application/octet-stream';
+        const isImage = /^\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(ext);
+        const isPdf = ext === '.pdf';
+
+        if (format === 'json') {
+          const rawUrl = `/api/attachments/preview?sessionId=${encodeURIComponent(sessionId)}&path=${encodeURIComponent(rawPath)}`;
+          if (isImage) {
+            return sendJson(
+              res,
+              200,
+              { kind: 'image', name, path: rawPath, size: stat.size, mimeType, rawUrl },
+              corsHeaders,
+            );
+          }
+          if (isPdf) {
+            return sendJson(
+              res,
+              200,
+              { kind: 'pdf', name, path: rawPath, size: stat.size, mimeType, rawUrl },
+              corsHeaders,
+            );
+          }
+          const MAX_BYTES = 128 * 1024;
+          const fd = fs.openSync(resolved, 'r');
+          try {
+            const toRead = Math.min(stat.size, MAX_BYTES);
+            const buf = Buffer.alloc(toRead);
+            fs.readSync(fd, buf, 0, toRead, 0);
+            const isBinary = buf.includes(0);
+            if (isBinary) {
+              return sendJson(
+                res,
+                200,
+                { kind: 'binary', name, path: rawPath, size: stat.size, mimeType, rawUrl },
+                corsHeaders,
+              );
+            }
+            return sendJson(
+              res,
+              200,
+              {
+                kind: 'text',
+                name,
+                path: rawPath,
+                size: stat.size,
+                mimeType,
+                rawUrl,
+                content: buf.toString('utf8'),
+                truncated: stat.size > MAX_BYTES,
+              },
+              corsHeaders,
+            );
+          } finally {
+            fs.closeSync(fd);
+          }
+        }
+
+        res.writeHead(200, {
+          'Content-Type': mimeType,
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+          'Cache-Control': 'private, max-age=300',
+          ...corsHeaders,
+        });
+        fs.createReadStream(resolved).pipe(res);
+        return;
       }
 
       if (pathname === '/api/settings' && req.method === 'GET') {

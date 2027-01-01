@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BaseAdapter } from '../interface.js';
+import { focusTerminalByTty } from '../../services/terminal-launcher.js';
 import { detectClaudeBilling } from './billing.js';
 import { scanClaudeSessionSummary, parseClaudeSessionFull } from './parser.js';
 import { inspectClaudeRuntimes } from './runtime.js';
@@ -242,10 +243,12 @@ export class ClaudeCodeAdapter extends BaseAdapter {
   async controlSession(session, action) {
     const itermId = session.runtime?.iterm?.itermSessionId || session.hibernated?.itermSessionId;
 
-    if (action.type === 'focus_iterm') {
-      if (!itermId) return { ok: false, error: 'Session is not attached to an iTerm2 tab.' };
-      const ok = await focusItermSession(itermId);
-      return ok ? { ok: true } : { ok: false, error: 'iTerm2 tab could not be found.' };
+    if (action.type === 'focus_iterm' || action.type === 'jump_to_terminal') {
+      return focusTerminalByTty({
+        tty: session.runtime?.tty || session.hibernated?.tty || null,
+        itermSessionId: itermId || null,
+        focusItermFn: focusItermSession,
+      });
     }
 
     if (action.type === 'interrupt') {
