@@ -91,12 +91,22 @@ export default function App() {
 
   useEffect(() => {
     refreshTree();
-    const close = api.openEvents(() => {
+    const close = api.openEvents((eventType, payload) => {
+      if (eventType === 'ui.navigate' && payload && typeof payload === 'object') {
+        const nav = payload as { view?: AppView; sessionId?: string | null; messageId?: string | null };
+        if (nav.sessionId) {
+          setHighlightMessageId(nav.messageId || null);
+          navigate(`/s/${encodeURIComponent(nav.sessionId)}`, 'chat', nav.sessionId);
+        } else if (nav.view) {
+          navigate(nav.view === 'chat' ? '/' : `/${nav.view}`, nav.view, activeSessionId);
+        }
+        return;
+      }
       refreshTree();
       if (activeSessionId) refreshSession(activeSessionId);
     });
     return close;
-  }, [refreshTree, refreshSession, activeSessionId]);
+  }, [refreshTree, refreshSession, activeSessionId, navigate]);
 
   // Select first session automatically on root load when available
   useEffect(() => {

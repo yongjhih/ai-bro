@@ -21,8 +21,9 @@ export function decodeProjectDirFallback(encodedDirName) {
 export function extractProjectName(cwd, fallbackDirName = '') {
   const target = cwd || decodeProjectDirFallback(fallbackDirName);
   if (!target) return 'unknown';
-  const base = path.basename(target.replace(/\/+$/, ''));
-  return base || target;
+  const normalized = target.replace(/[\\/]+$/, '');
+  const parts = normalized.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || target;
 }
 
 function normalizeText(content) {

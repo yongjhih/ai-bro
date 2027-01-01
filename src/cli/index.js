@@ -4,10 +4,12 @@ import path from 'node:path';
 import { resolveConfig } from '../config.js';
 import { createApp } from '../server/http.js';
 import { StateStore } from '../state/store.js';
+import { PasskeyAuthManager } from '../auth/passkey.js';
 import { createDefaultRegistry } from '../adapters/default-registry.js';
 import { SessionIndex } from '../services/session-index.js';
 import { searchWorkspace } from '../services/search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
+import { startMcpStdioServer } from '../mcp/server.js';
 import {
   clearPid,
   fetchServerHealth,
@@ -32,7 +34,7 @@ function parseArgs(argv) {
       } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
         const next = argv[i + 1];
         // Boolean flags that don't take values
-        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version'].includes(key)) {
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web'].includes(key)) {
           flags[key] = true;
         } else {
           flags[key] = next;
@@ -46,6 +48,16 @@ function parseArgs(argv) {
     }
   }
   return { command: positionals[0] || 'help', args: positionals.slice(1), flags };
+}
+
+function openUrlCrossPlatform(url) {
+  if (process.platform === 'win32') {
+    execFile('cmd', ['/c', 'start', '', url], () => {});
+  } else if (process.platform === 'darwin') {
+    execFile('open', [url], () => {});
+  } else {
+    execFile('xdg-open', [url], () => {});
+  }
 }
 
 function formatTable(rows) {
@@ -93,6 +105,8 @@ Usage:
   ai-bro rename <sessionId> <newTitle>
   ai-bro mark <sessionId> [--read | --unread] [--attention <state>]
   ai-bro todo <list|add|done|rm> [...]
+  ai-bro auth <list|approve|revoke> [origin]
+  ai-bro mcp [--with-web]
   ai-bro open [sessionId]
 `);
     return 0;
@@ -349,13 +363,63 @@ Usage:
     }
   }
 
+  if (command === 'auth') {
+    const sub = args[0] || 'list';
+    const auth = new PasskeyAuthManager(config);
+    if (sub === 'list') {
+      const data = auth.listOrigins();
+      io.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
+      return 0;
+    }
+    if (sub === 'approve') {
+      const targetOrigin = args[1];
+      if (!targetOrigin) {
+        io.stderr.write('Usage: ai-bro auth approve <origin>\n');
+        return 1;
+      }
+      const grant = auth.approveOrigin(targetOrigin, 'cli');
+      io.stdout.write(`Approved origin: ${grant.origin}\n`);
+      return 0;
+    }
+    if (sub === 'revoke') {
+      const targetOrigin = args[1];
+      if (!targetOrigin) {
+        io.stderr.write('Usage: ai-bro auth revoke <origin>\n');
+        return 1;
+      }
+      const ok = auth.revokeOrigin(targetOrigin);
+      io.stdout.write(ok ? `Revoked origin: ${targetOrigin}\n` : `Origin not found: ${targetOrigin}\n`);
+      return 0;
+    }
+  }
+
+  if (command === 'mcp') {
+    const { index, store, registry } = await createOfflineServices(config, adapterOverrides);
+    let openViewHandler = null;
+    if (flags['with-web']) {
+      // Ensure local web server is running in detached mode and open views in the browser
+      const existing = await fetchServerHealth(config);
+      if (!existing?.ok) {
+        await startDetachedDaemon(config, BIN_PATH);
+      }
+      openViewHandler = async ({ view, sessionId }) => {
+        const targetUrl = sessionId
+          ? `http://${config.host}:${config.port}/s/${encodeURIComponent(sessionId)}`
+          : `http://${config.host}:${config.port}/${view === 'chat' ? '' : view}`;
+        openUrlCrossPlatform(targetUrl);
+      };
+    }
+    startMcpStdioServer({ index, store, registry, onOpenView: openViewHandler });
+    await new Promise((resolve) => process.stdin.once('end', resolve));
+    return 0;
+  }
+
   if (command === 'open') {
     const sessionId = args[0];
     const url = sessionId
       ? `http://${config.host}:${config.port}/s/${encodeURIComponent(sessionId)}`
       : `http://${config.host}:${config.port}/`;
-    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
-    execFile(opener, [url], () => {});
+    openUrlCrossPlatform(url);
     io.stdout.write(`Opening ${url}\n`);
     return 0;
   }

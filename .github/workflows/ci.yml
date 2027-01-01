@@ -25,14 +25,19 @@ jobs:
           args: --config .gitleaks.toml --redact
 
   server-tests:
-    name: Server & CLI tests (zero-dep Node)
-    runs-on: ubuntu-latest
+    name: Server & CLI tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Verify zero runtime dependencies
+        shell: bash
         run: |
           node -e '
             const pkg = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
@@ -42,6 +47,7 @@ jobs:
             }
           '
       - name: Run Node tests with coverage
+        shell: bash
         run: |
           if ls test/*.test.js test/**/*.test.js >/dev/null 2>&1; then
             npm run test:coverage

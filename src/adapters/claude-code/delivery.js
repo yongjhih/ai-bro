@@ -412,6 +412,19 @@ export async function wakeClaudeSession({
     }
   }
 
+  // On Windows, wake in a Windows Terminal tab (`wt.exe`) if available
+  if (process.platform === 'win32') {
+    try {
+      await runner('wt', ['-w', '0', 'new-tab', '-d', cwd, 'claude', '--resume', session.id], {
+        timeout: 3000,
+      });
+      store.updateSessionMeta(session.id, { hibernated: null });
+      return { ok: true, data: { wokeIn: 'windows_terminal_tab' } };
+    } catch {
+      // fall through
+    }
+  }
+
   store.updateSessionMeta(session.id, { hibernated: null });
   return { ok: true, data: { wokeIn: 'resume_on_send' } };
 }

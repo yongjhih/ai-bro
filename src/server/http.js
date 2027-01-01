@@ -4,12 +4,15 @@ import path from 'node:path';
 import { URL } from 'node:url';
 import { resolveConfig } from '../config.js';
 import { StateStore } from '../state/store.js';
+import { PasskeyAuthManager } from '../auth/passkey.js';
 import { createDefaultRegistry } from '../adapters/default-registry.js';
 import { SessionIndex } from '../services/session-index.js';
 import { DeliveryQueueService } from '../services/delivery-queue.js';
 import { searchWorkspace } from '../services/search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
 import { detectCapabilities } from '../services/capabilities.js';
+import { getIntegrationsStatus, listGithubItems, listJiraIssues } from '../services/integrations.js';
+import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -67,6 +70,7 @@ function isLocalOrigin(origin) {
 export async function createApp(overrides = {}) {
   const config = resolveConfig(overrides);
   const store = new StateStore(config);
+  const auth = new PasskeyAuthManager(config);
   const registry = overrides.registry || createDefaultRegistry(config, overrides);
 
   const index = new SessionIndex({
@@ -103,8 +107,10 @@ export async function createApp(overrides = {}) {
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
+    const localOrigin = isLocalOrigin(origin);
+    const approvedExternalOrigin = Boolean(origin && !localOrigin && auth.isOriginApproved(origin));
     const corsHeaders = {};
-    if (origin && isLocalOrigin(origin)) {
+    if (origin && (localOrigin || approvedExternalOrigin || req.url?.startsWith('/api/auth/origin-request'))) {
       corsHeaders['Access-Control-Allow-Origin'] = origin;
       corsHeaders['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS';
       corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
@@ -120,7 +126,125 @@ export async function createApp(overrides = {}) {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || `${config.host}:${config.port}`}`);
     const pathname = reqUrl.pathname;
 
+    // Cross-origin protection: external origins MUST have local consent + valid Passkey token
+    // except for the public origin-request / passkey handshake endpoints.
+    const isAuthHandshakeRoute =
+      pathname === '/api/auth/origin-request' ||
+      pathname.startsWith('/api/auth/passkey/');
+    if (origin && !localOrigin && !isAuthHandshakeRoute) {
+      if (!approvedExternalOrigin) {
+        return sendJson(
+          res,
+          403,
+          { error: `Origin "${origin}" requires local approval first (POST /api/auth/origin-request).` },
+          corsHeaders,
+        );
+      }
+      const authHeader = String(req.headers.authorization || '');
+      const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!auth.verifyToken(bearer, origin)) {
+        return sendJson(
+          res,
+          401,
+          { error: 'Passkey login required for cross-origin access.' },
+          corsHeaders,
+        );
+      }
+    }
+
     try {
+      // --- Auth & Origin Consent routes ---
+      if (pathname === '/api/auth/origins' && req.method === 'GET') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Origin management is localhost-only.' }, corsHeaders);
+        }
+        return sendJson(res, 200, auth.listOrigins(), corsHeaders);
+      }
+
+      if (pathname === '/api/auth/origin-request' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetOrigin = origin || body.origin;
+        if (!targetOrigin) return sendJson(res, 400, { error: 'Origin is required' }, corsHeaders);
+        const result = auth.requestOriginAccess(targetOrigin);
+        broadcast('auth.origin_requested', result);
+        return sendJson(res, 200, result, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/origin-approve' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Origin approval MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
+        const grant = auth.approveOrigin(body.origin, 'local-web');
+        broadcast('auth.origin_approved', grant);
+        return sendJson(res, 200, { ok: true, grant }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/origin-revoke' && req.method === 'POST') {
+        if (origin && !localOrigin) {
+          return sendJson(res, 403, { error: 'Origin revocation MUST happen locally.' }, corsHeaders);
+        }
+        const body = await readJsonBody(req);
+        if (!body.origin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
+        return sendJson(res, 200, { ok: auth.revokeOrigin(body.origin) }, corsHeaders);
+      }
+
+      if (pathname === '/api/auth/passkey/register/options' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetOrigin = origin || body.origin;
+        return sendJson(res, 200, auth.createRegistrationOptions(targetOrigin), corsHeaders);
+      }
+
+      if (pathname === '/api/auth/passkey/register/verify' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetOrigin = origin || body.origin;
+        return sendJson(res, 200, auth.verifyRegistration({ ...body, origin: targetOrigin }), corsHeaders);
+      }
+
+      if (pathname === '/api/auth/passkey/login/options' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetOrigin = origin || body.origin;
+        return sendJson(res, 200, auth.createLoginOptions(targetOrigin), corsHeaders);
+      }
+
+      if (pathname === '/api/auth/passkey/login/verify' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const targetOrigin = origin || body.origin;
+        return sendJson(res, 200, auth.verifyLogin({ ...body, origin: targetOrigin }), corsHeaders);
+      }
+
+      // --- Streamable HTTP MCP endpoint ---
+      if (pathname === '/mcp' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const rpcRes = await handleMcpJsonRpc(body, {
+          index,
+          store,
+          registry,
+          onOpenView: (target) => broadcast('ui.navigate', target),
+        });
+        if (!rpcRes) {
+          res.writeHead(204, corsHeaders);
+          res.end();
+          return;
+        }
+        return sendJson(res, 200, rpcRes, corsHeaders);
+      }
+
+      // --- Optional Jira & GitHub integrations ---
+      if (pathname === '/api/integrations/status' && req.method === 'GET') {
+        return sendJson(res, 200, await getIntegrationsStatus(), corsHeaders);
+      }
+
+      if (pathname === '/api/integrations/github/issues' && req.method === 'GET') {
+        const repo = reqUrl.searchParams.get('repo') || null;
+        return sendJson(res, 200, await listGithubItems({ repo }), corsHeaders);
+      }
+
+      if (pathname === '/api/integrations/jira/issues' && req.method === 'GET') {
+        const jql = reqUrl.searchParams.get('jql') || undefined;
+        return sendJson(res, 200, await listJiraIssues({ jql }), corsHeaders);
+      }
       // --- API routes ---
       if (pathname === '/api/health' && req.method === 'GET') {
         const defaultAdapter = registry.get('claude-code');
@@ -327,6 +451,7 @@ export async function createApp(overrides = {}) {
   return {
     config,
     store,
+    auth,
     registry,
     index,
     deliveryQueue,
