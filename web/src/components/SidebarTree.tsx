@@ -316,28 +316,30 @@ export function SidebarTree({
           </div>
         </div>
 
-        {/* Navigation strip */}
-        <div className="grid grid-cols-4 gap-1 px-2.5 pb-2">
-          {navItems.map(({ view, label, Icon }) => {
-            const active = activeView === view;
-            return (
-              <button
-                key={view}
-                type="button"
-                onClick={() => onSelectView(view)}
-                className={cn(
-                  'flex flex-col items-center justify-center gap-0.5 rounded-md py-1.5 text-[11px] font-medium transition-colors',
-                  active
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
-                )}
-              >
-                <Icon className="size-3.5" />
-                <span className="truncate">{label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Navigation strip (desktop/foldable/tablet sidebar; phones use floating MobileBottomDock) */}
+        {!mobileFullWidth && (
+          <div className="grid grid-cols-4 gap-1 px-2.5 pb-2" data-testid="sidebar-top-nav">
+            {navItems.map(({ view, label, Icon }) => {
+              const active = activeView === view;
+              return (
+                <button
+                  key={view}
+                  type="button"
+                  onClick={() => onSelectView(view)}
+                  className={cn(
+                    'flex flex-col items-center justify-center gap-0.5 rounded-md py-1.5 text-[11px] font-medium transition-colors',
+                    active
+                      ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                      : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-foreground',
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Quick filter input + Recent / By-Project switcher */}
         <div className="flex items-center gap-1.5 px-2.5 pb-2">
@@ -470,7 +472,7 @@ export function SidebarTree({
 
         {/* Project + Session + Todo Tree */}
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div className="flex w-full flex-col gap-2 p-2">
+          <div className={cn('flex w-full flex-col gap-2 p-2', mobileFullWidth && 'pb-24')}>
             {loading && !tree && (
               <div className="flex flex-col gap-2 p-1">
                 <Skeleton className="h-14 w-full" />

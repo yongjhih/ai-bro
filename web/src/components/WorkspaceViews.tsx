@@ -95,7 +95,7 @@ export function SearchView({
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
       <ViewHeader title={t.navSearch} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto p-4">
+      <div className={isPhone ? 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto p-4 pb-24' : 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto p-4'}>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -238,7 +238,7 @@ export function UsageView({
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
       <ViewHeader title={t.globalUsage} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 overflow-y-auto p-4 tabular-nums">
+      <div className={isPhone ? 'mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 overflow-y-auto p-4 pb-24 tabular-nums' : 'mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 overflow-y-auto p-4 tabular-nums'}>
         {data && (
           <>
             <div className="grid gap-3 sm:grid-cols-4">
@@ -442,7 +442,7 @@ export function AiChatView({
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
       <ViewHeader title={t.aiChatTitle} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-hidden p-4">
+      <div className={isPhone ? 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-hidden p-4 pb-22' : 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-hidden p-4'}>
         <Alert>
           <ShieldCheck className="size-4" />
           <AlertDescription className="text-xs">{t.aiChatNotice}</AlertDescription>
@@ -626,7 +626,7 @@ export function HibernationView({
         </Button>
       </header>
 
-      <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 overflow-y-auto p-4">
+      <div className={isPhone ? 'mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 overflow-y-auto p-4 pb-24' : 'mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 overflow-y-auto p-4'}>
         {notice && (
           <Alert>
             <AlertDescription className="text-xs">{notice}</AlertDescription>

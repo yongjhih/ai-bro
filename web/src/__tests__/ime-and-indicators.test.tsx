@@ -11,6 +11,7 @@ import { RichMessageContent } from '@/components/RichMessageContent';
 import { HoverPreviewLink, PrStatePill } from '@/components/LinkHoverPreview';
 import { ConversationPane } from '@/components/ConversationPane';
 import { SidebarTree } from '@/components/SidebarTree';
+import { MobileBottomDock } from '@/components/MobileBottomDock';
 import { LiveActivityFeed } from '@/components/LiveActivityFeed';
 import { InlineCodeComposer } from '@/components/InlineCodeComposer';
 import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from '@/components/UsageCharts';
@@ -4286,5 +4287,68 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     } finally {
       skillsSpy.mockRestore();
     }
+  });
+
+  it('renders floating translucent MobileBottomDock on mobile, hides top sidebar nav strip, and switches views cleanly', () => {
+    const selectedViews: string[] = [];
+    const { rerender } = render(
+      <>
+        <SidebarTree
+          open={true}
+          width={312}
+          mobileFullWidth={true}
+          tree={null}
+          loading={false}
+          activeSessionId={null}
+          activeView="chat"
+          locale="zh-TW"
+          dark={true}
+          onSelectSession={() => {}}
+          onSelectView={(v) => selectedViews.push(v)}
+          onToggleTheme={() => {}}
+          onAddTodo={async () => {}}
+          onToggleTodo={async () => {}}
+          onDeleteTodo={async () => {}}
+        />
+        <MobileBottomDock
+          activeView="chat"
+          locale="zh-TW"
+          waitingCount={3}
+          onSelectView={(v) => selectedViews.push(v)}
+        />
+      </>,
+    );
+
+    // Mobile full-width sidebar hides redundant top nav strip
+    expect(screen.queryByTestId('sidebar-top-nav')).toBeNull();
+    // Floating bottom dock shows all 4 primary tabs + waiting badge
+    expect(screen.getByTestId('mobile-bottom-dock')).toBeTruthy();
+    expect(screen.getByTestId('mobile-dock-tab-chat').getAttribute('aria-current')).toBe('page');
+    expect(screen.getByTestId('mobile-dock-waiting-badge').textContent).toBe('3');
+
+    fireEvent.click(screen.getByTestId('mobile-dock-tab-usage'));
+    expect(selectedViews).toEqual(['usage']);
+
+    // Desktop sidebar (mobileFullWidth=false) still renders top nav strip
+    rerender(
+      <SidebarTree
+        open={true}
+        width={312}
+        mobileFullWidth={false}
+        tree={null}
+        loading={false}
+        activeSessionId={null}
+        activeView="usage"
+        locale="zh-TW"
+        dark={true}
+        onSelectSession={() => {}}
+        onSelectView={() => {}}
+        onToggleTheme={() => {}}
+        onAddTodo={async () => {}}
+        onToggleTodo={async () => {}}
+        onDeleteTodo={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('sidebar-top-nav')).toBeTruthy();
   });
 });
