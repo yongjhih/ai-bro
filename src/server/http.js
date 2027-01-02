@@ -37,6 +37,7 @@ import {
   isLoopbackHost,
 } from '../services/network.js';
 import { buildAppleMobileConfig, ensureTlsCredentials } from '../services/tls.js';
+import { discoverLocalSkills } from '../services/skills.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -1102,6 +1103,15 @@ export async function createApp(overrides = {}) {
           },
           corsHeaders,
         );
+      }
+
+      if (pathname === '/api/skills' && req.method === 'GET') {
+        const projectPath = reqUrl.searchParams.get('projectPath') || null;
+        const skills = discoverLocalSkills({
+          projectPath,
+          claudeDir: config.claudeDir,
+        });
+        return sendJson(res, 200, { skills }, corsHeaders);
       }
 
       if (pathname === '/api/sessions' && req.method === 'GET') {

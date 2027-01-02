@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   AuthOriginsResponse,
+  DiscoveredSkill,
   GithubPrDetail,
   HealthInfo,
   HibernationHistoryEntry,
@@ -184,6 +185,10 @@ export const api = {
       body: JSON.stringify(origin ? { origin } : {}),
     }),
   tree: () => request<WorkspaceTree>('/api/tree'),
+  skills: (projectPath?: string | null) => {
+    const qs = projectPath ? `?projectPath=${encodeURIComponent(projectPath)}` : '';
+    return request<{ skills: DiscoveredSkill[] }>(`/api/skills${qs}`);
+  },
   session: (id: string, opts?: { limit?: number; before?: number; fromIndex?: number }) => {
     const q = new URLSearchParams();
     if (opts?.limit !== undefined) q.set('limit', String(opts.limit));
