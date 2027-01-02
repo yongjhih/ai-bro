@@ -24,8 +24,19 @@
 
 | Package | Who It Is For | What You Get |
 | --- | --- | --- |
-| **Desktop App（桌面版）** | Everyday users who want a single click to launch both the local server and Messenger UI. | Bundled local server + automatic launcher + signed checksums (`scripts/codesign-macos.sh` for Apple Developer ID). |
-| **Server Package（伺服器套件）** | Developers who connect via GitHub Pages `/app` (with automatic local popup + Passkey), CLI, MCP, Docker, or `.devcontainer`. | Zero-runtime-dependency Node server & CLI + local Web UI + dual-mode MCP + SHA-256 & GitHub Build Attestation. |
+| **Desktop App（桌面版 macOS `.dmg`）** · [Download Release](https://github.com/yongjhih/ai-chat/releases/latest) | Everyday users who want a single click to launch both the local server and Messenger UI without installing Node.js. | Native Swift + `WKWebView` app (`ai-chat.app`) + menu bar icon + bundled standalone Node.js & zero-dep local server (`--lan --tls`) + `codesign` signature + SHA-256 & GitHub Sigstore Attestation (supports Apple Developer ID notarization via `scripts/codesign-macos.sh`). |
+| **Server Package（伺服器套件 `.tar.gz`）** · [Download Release](https://github.com/yongjhih/ai-chat/releases/latest) | Developers who connect via GitHub Pages `/app` (with automatic local popup + Passkey), CLI, MCP, Docker, or `.devcontainer`. | Zero-runtime-dependency Node server & CLI + local Web UI + dual-mode MCP + SHA-256 & GitHub Sigstore Attestation. |
+
+### Verify Signed Releases
+
+```bash
+shasum -a 256 -c SHA256SUMS.txt
+gh attestation verify ai-chat-desktop-*.dmg --owner yongjhih
+gh attestation verify ai-chat-server-*.tar.gz --owner yongjhih
+codesign --verify --deep --strict /Applications/ai-chat.app
+```
+
+Build locally on macOS: `npm run package:dmg` (set `APPLE_SIGNING_IDENTITY` & `APPLE_NOTARY_PROFILE` for Apple Developer ID notarization).
 
 ## Quick Start (`ai-chat serve` Modes)
 

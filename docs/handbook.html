@@ -52,7 +52,14 @@ npm run web:test
 # 啟動模式（自動開本機 WebApp / 獨立 WebApp 埠號 / 純服務模式）
 node bin/ai-chat.js serve --daemon
 node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848
-node bin/ai-chat.js serve --daemon --no-web</code></pre>
+node bin/ai-chat.js serve --daemon --no-web
+
+# 本機打包與簽署 macOS Desktop .dmg（含獨立 Node.js 執行期）與 Server .tar.gz
+npm run package:dmg
+npm run package:server
+# 若要使用 Apple Developer ID 正式簽署並公證：
+# APPLE_SIGNING_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+# APPLE_NOTARY_PROFILE="ai-chat-notary" npm run package:dmg</code></pre>
     </section>
 
     <section class="section">
