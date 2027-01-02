@@ -17,6 +17,7 @@ import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { NewConversationPane } from '@/components/NewConversationPane';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { RemoteConnectGate } from '@/components/RemoteConnectGate';
+import { LocalConsentDialog } from '@/components/LocalConsentDialog';
 import {
   isDirectLocalOrLanHostname,
   normalizeServerUrl,
@@ -2788,5 +2789,112 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     } finally {
       ghPrSpy.mockRestore();
     }
+  });
+
+  it('shows Messenger preview shell, Wi-Fi/BT server list with auto-requested status, client device/IP, and LAN policy setting', async () => {
+    // 1. RemoteConnectGate displays Messenger preview shell, auto-requested badge, policy badge & client device/IP
+    window.localStorage.removeItem('ai-chat:server-url');
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === 'http://192.168.1.55:3847/api/discover') {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: 'ai-chat',
+            version: '0.1.0',
+            hostname: 'Office-Mac.local',
+            port: 3847,
+            lanBound: true,
+            lanUrls: ['http://192.168.1.55:3847'],
+            lanAccessPolicy: 'ask',
+            clientInfo: { ip: '192.168.1.104', deviceName: 'iPhone · Safari', isLanClient: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === 'http://192.168.1.55:3847/api/auth/origin-request') {
+        return new Response(
+          JSON.stringify({
+            status: 'pending',
+            code: '778899',
+            authorizeUrl: 'http://192.168.1.55:3847/authorize?code=778899',
+            lanAccessPolicy: 'ask',
+            clientInfo: { ip: '192.168.1.104', deviceName: 'iPhone · Safari', isLanClient: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+
+    try {
+      const { unmount } = render(<RemoteConnectGate locale="zh-TW" onConnected={() => {}} />);
+      expect(screen.getByTestId('remote-messenger-shell')).toBeTruthy();
+
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('lan-server-http://192.168.1.55:3847')).toBeTruthy();
+          expect(screen.getByTestId('lan-server-auto-requested-http://192.168.1.55:3847')).toBeTruthy();
+          expect(screen.getByText('778899')).toBeTruthy();
+          expect(screen.getByTestId('remote-device-identity').textContent).toContain('iPhone · Safari · 192.168.1.104');
+        },
+        { timeout: 5000 },
+      );
+      unmount();
+    } finally {
+      globalThis.fetch = origFetch;
+      window.localStorage.removeItem('ai-chat:server-url');
+    }
+
+    // 2. LocalConsentDialog shows requesting client device name & IP
+    const { unmount: unmountConsent } = render(
+      <LocalConsentDialog
+        request={{
+          origin: 'https://yongjhih.github.io',
+          code: '778899',
+          deviceName: 'iPhone · Safari',
+          clientIp: '192.168.1.104',
+        }}
+        locale="zh-TW"
+        onResolved={() => {}}
+      />,
+    );
+    expect(screen.getByTestId('local-consent-client-info').textContent).toContain('iPhone · Safari · 192.168.1.104');
+    unmountConsent();
+
+    // 3. SettingsDialog lets local owner toggle lanAccessPolicy between 'ask' and 'allow'
+    const saved: Array<Record<string, unknown>> = [];
+    render(
+      <SettingsDialog
+        open={true}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+          defaultChatTheme: 'classic',
+          lanAccessPolicy: 'ask',
+        }}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={() => {}}
+        onUpdateSettings={async (patch) => {
+          saved.push(patch);
+        }}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-lan-policy-allow'));
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() => expect(saved[0]).toMatchObject({ lanAccessPolicy: 'allow' }));
   });
 });

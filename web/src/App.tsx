@@ -93,7 +93,12 @@ export default function App() {
       const params = new URLSearchParams(window.location.search);
       const originParam = params.get('origin');
       if (originParam) {
-        return { origin: originParam, code: params.get('code') || '' };
+        return {
+          origin: originParam,
+          code: params.get('code') || '',
+          deviceName: params.get('device') || undefined,
+          clientIp: params.get('ip') || undefined,
+        };
       }
     }
     return null;
@@ -554,6 +559,8 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         <RemoteConnectGate
           locale={locale}
           revoked={revokedNotice}
+          dark={dark}
+          onToggleTheme={() => setDark((d) => !d)}
           onConnected={() => {
             setRevokedNotice(false);
             setRemoteConnected(true);

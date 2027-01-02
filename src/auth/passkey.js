@@ -112,13 +112,18 @@ export class PasskeyAuthManager {
     return changed;
   }
 
-  _recordEvent(type, { origin = null, userAgent = '', detail = '', code = null } = {}) {
+  _recordEvent(
+    type,
+    { origin = null, userAgent = '', clientIp = '', deviceName = '', detail = '', code = null } = {},
+  ) {
     this.state.authEvents = Array.isArray(this.state.authEvents) ? this.state.authEvents : [];
     this.state.authEvents.unshift({
       id: crypto.randomBytes(8).toString('base64url'),
       type,
       origin,
       userAgent: String(userAgent || '').slice(0, 200),
+      clientIp: String(clientIp || '').slice(0, 80),
+      deviceName: String(deviceName || '').slice(0, 80),
       detail: String(detail || ''),
       code,
       at: new Date().toISOString(),
@@ -307,6 +312,9 @@ export class PasskeyAuthManager {
         status: 'pending',
         origin: norm,
         code: pending.code,
+        clientIp: pending.clientIp || '',
+        deviceName: pending.deviceName || '',
+        isLanClient: Boolean(pending.isLanClient),
         createdAt: pending.createdAt,
         hasPasskey: false,
       };
@@ -314,7 +322,10 @@ export class PasskeyAuthManager {
     return { status: 'none', origin: norm, hasPasskey: false };
   }
 
-  requestOriginAccess(origin, { userAgent = '' } = {}) {
+  requestOriginAccess(
+    origin,
+    { userAgent = '', clientIp = '', deviceName = '', isLanClient = false, autoApproveLan = false } = {},
+  ) {
     const norm = this.normalizeOrigin(origin);
     if (this.state.originGrants[norm]) {
       this.deniedOrigins.delete(norm);
@@ -322,6 +333,9 @@ export class PasskeyAuthManager {
         status: 'approved',
         origin: norm,
         hasPasskey: this.hasPasskeyForOrigin(norm),
+        clientIp,
+        deviceName,
+        isLanClient: Boolean(isLanClient),
         isNewRequest: false,
       };
     }
@@ -331,6 +345,8 @@ export class PasskeyAuthManager {
       this._recordEvent(cd.forever ? 'request_blocked_forever' : 'request_blocked_cooldown', {
         origin: norm,
         userAgent,
+        clientIp,
+        deviceName,
         detail: cd.forever ? 'forever' : `${cd.retryAfterSec}s remaining`,
       });
       this.save();
@@ -341,13 +357,58 @@ export class PasskeyAuthManager {
         cooldownUntil: cd.cooldownUntil,
         retryAfterSec: cd.retryAfterSec,
         reason: cd.reason,
+        clientIp,
+        deviceName,
+        isLanClient: Boolean(isLanClient),
         hasPasskey: false,
         isNewRequest: false,
       };
     }
     this.deniedOrigins.delete(norm);
+
+    // Optional server preference: auto-approve LAN/loopback devices (still requires Passkey!)
+    if (autoApproveLan && isLanClient) {
+      delete this.state.pendingRequests[norm];
+      const grant = {
+        origin: norm,
+        approvedAt: new Date().toISOString(),
+        approvedBy: 'lan-auto-allow',
+        clientIp: String(clientIp || '').slice(0, 80),
+        deviceName: String(deviceName || '').slice(0, 80),
+      };
+      this.state.originGrants[norm] = grant;
+      this._recordEvent('origin_auto_approved', {
+        origin: norm,
+        userAgent,
+        clientIp,
+        deviceName,
+        detail: 'lan-auto-allow',
+      });
+      this.save();
+      return {
+        status: 'approved',
+        origin: norm,
+        hasPasskey: this.hasPasskeyForOrigin(norm),
+        autoApproved: true,
+        clientIp,
+        deviceName,
+        isLanClient: true,
+        isNewRequest: true,
+      };
+    }
+
     const existing = this.state.pendingRequests[norm];
     if (existing && Date.now() - new Date(existing.createdAt).getTime() < 5 * 60 * 1000) {
+      let updated = false;
+      if (clientIp && existing.clientIp !== clientIp) {
+        existing.clientIp = String(clientIp).slice(0, 80);
+        updated = true;
+      }
+      if (deviceName && existing.deviceName !== deviceName) {
+        existing.deviceName = String(deviceName).slice(0, 80);
+        updated = true;
+      }
+      if (updated) this.save();
       return { status: 'pending', ...existing, hasPasskey: false, isNewRequest: false };
     }
     const code = String(crypto.randomInt(100000, 999999));
@@ -355,16 +416,20 @@ export class PasskeyAuthManager {
       origin: norm,
       code,
       userAgent: String(userAgent || '').slice(0, 200),
+      clientIp: String(clientIp || '').slice(0, 80),
+      deviceName: String(deviceName || '').slice(0, 80),
+      isLanClient: Boolean(isLanClient),
       createdAt: new Date().toISOString(),
     };
     this.state.pendingRequests[norm] = req;
-    this._recordEvent('origin_requested', { origin: norm, userAgent, code });
+    this._recordEvent('origin_requested', { origin: norm, userAgent, clientIp, deviceName, code });
     this.save();
     return { status: 'pending', ...req, hasPasskey: false, isNewRequest: true };
   }
 
   approveOrigin(origin, approvedBy = 'local-user') {
     const norm = this.normalizeOrigin(origin);
+    const pending = this.state.pendingRequests[norm];
     this.deniedOrigins.delete(norm);
     delete this.state.revokedCooldowns?.[norm];
     delete this.state.pendingRequests[norm];
@@ -372,9 +437,16 @@ export class PasskeyAuthManager {
       origin: norm,
       approvedAt: new Date().toISOString(),
       approvedBy,
+      clientIp: pending?.clientIp || '',
+      deviceName: pending?.deviceName || '',
     };
     this.state.originGrants[norm] = grant;
-    this._recordEvent('origin_approved', { origin: norm, detail: approvedBy });
+    this._recordEvent('origin_approved', {
+      origin: norm,
+      clientIp: grant.clientIp,
+      deviceName: grant.deviceName,
+      detail: approvedBy,
+    });
     this.save();
     return grant;
   }
@@ -540,7 +612,16 @@ export class PasskeyAuthManager {
     };
   }
 
-  verifyRegistration({ origin, credentialId, publicKeySpkiBase64url, clientDataJSON, label = 'Passkey', userAgent = '' }) {
+  verifyRegistration({
+    origin,
+    credentialId,
+    publicKeySpkiBase64url,
+    clientDataJSON,
+    label = 'Passkey',
+    userAgent = '',
+    clientIp = '',
+    deviceName = '',
+  }) {
     const norm = this.normalizeOrigin(origin);
     if (!this.state.originGrants[norm]) {
       throw Object.assign(new Error('Origin not approved'), { statusCode: 403 });
@@ -576,7 +657,12 @@ export class PasskeyAuthManager {
     this.state.passkeys[record.credentialId] = record;
     this.save();
 
-    const token = this.issueToken(norm, record.credentialId, { userAgent, label: record.label });
+    const token = this.issueToken(norm, record.credentialId, {
+      userAgent,
+      label: record.label,
+      clientIp,
+      deviceName,
+    });
     return { ok: true, credentialId: record.credentialId, token };
   }
 
@@ -607,7 +693,16 @@ export class PasskeyAuthManager {
     };
   }
 
-  verifyLogin({ origin, credentialId, clientDataJSON, authenticatorData, signature, userAgent = '' }) {
+  verifyLogin({
+    origin,
+    credentialId,
+    clientDataJSON,
+    authenticatorData,
+    signature,
+    userAgent = '',
+    clientIp = '',
+    deviceName = '',
+  }) {
     const norm = this.normalizeOrigin(origin);
     const cred = this.state.passkeys[credentialId];
     if (!cred || cred.origin !== norm || !this.state.originGrants[norm]) {
@@ -656,13 +751,20 @@ export class PasskeyAuthManager {
       this.save();
     }
 
-    const token = this.issueToken(norm, cred.credentialId, { userAgent, label: cred.label });
+    const token = this.issueToken(norm, cred.credentialId, {
+      userAgent,
+      label: cred.label,
+      clientIp,
+      deviceName,
+    });
     return { ok: true, credentialId: cred.credentialId, token };
   }
 
   issueToken(origin, credentialId, opts = 12 * 60 * 60 * 1000) {
     const ttlMs = typeof opts === 'number' ? opts : Number(opts?.ttlMs || 12 * 60 * 60 * 1000);
     const userAgent = typeof opts === 'object' && opts?.userAgent ? String(opts.userAgent).slice(0, 240) : '';
+    const clientIp = typeof opts === 'object' && opts?.clientIp ? String(opts.clientIp).slice(0, 80) : '';
+    const deviceName = typeof opts === 'object' && opts?.deviceName ? String(opts.deviceName).slice(0, 80) : '';
     const label = typeof opts === 'object' && opts?.label ? String(opts.label) : 'Passkey';
     const now = Date.now();
     const exp = now + ttlMs;
@@ -681,6 +783,8 @@ export class PasskeyAuthManager {
       credentialId,
       label,
       userAgent,
+      clientIp,
+      deviceName,
       createdAt: new Date(now).toISOString(),
       lastUsedAt: new Date(now).toISOString(),
       expiresAt: new Date(exp).toISOString(),

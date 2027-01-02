@@ -1,3 +1,9 @@
+export interface DiscoveredClientInfo {
+  ip: string;
+  deviceName: string;
+  isLanClient: boolean;
+}
+
 export interface DiscoveredServer {
   url: string;
   hostname: string;
@@ -6,6 +12,8 @@ export interface DiscoveredServer {
   kind: 'localhost' | 'lan';
   latencyMs: number;
   lanUrls: string[];
+  lanAccessPolicy?: 'ask' | 'allow';
+  clientInfo?: DiscoveredClientInfo;
   mode?: string;
 }
 
@@ -240,6 +248,17 @@ export async function probeAiChatServer(
     const lanUrls = Array.isArray(data.lanUrls)
       ? data.lanUrls.map((u) => String(u)).filter(Boolean)
       : [];
+    const rawPolicy = data.lanAccessPolicy;
+    const lanAccessPolicy = rawPolicy === 'allow' || rawPolicy === 'ask' ? rawPolicy : undefined;
+    const rawClient = data.clientInfo as Record<string, unknown> | undefined;
+    const clientInfo =
+      rawClient && typeof rawClient === 'object'
+        ? {
+            ip: String(rawClient.ip || ''),
+            deviceName: String(rawClient.deviceName || ''),
+            isLanClient: Boolean(rawClient.isLanClient),
+          }
+        : undefined;
     return {
       url,
       hostname: String(data.hostname || parsed.hostname),
@@ -248,6 +267,8 @@ export async function probeAiChatServer(
       kind: isLoopbackHostname(parsed.hostname) ? 'localhost' : 'lan',
       latencyMs: Math.max(1, Date.now() - startedAt),
       lanUrls,
+      lanAccessPolicy,
+      clientInfo,
       mode: typeof data.mode === 'string' ? data.mode : undefined,
     };
   } catch {

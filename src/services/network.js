@@ -84,3 +84,73 @@ export function buildLanUrls({ host, port, protocol = 'http', interfaces, hostna
 
   return urls;
 }
+
+export function normalizeClientIp(rawAddr) {
+  let ip = String(rawAddr || '').trim();
+  if (!ip) return '';
+  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
+  if (ip === '::1') return '127.0.0.1';
+  // Strip IPv6 zone index like fe80::1%en0
+  const zoneIdx = ip.indexOf('%');
+  if (zoneIdx !== -1) ip = ip.slice(0, zoneIdx);
+  return ip;
+}
+
+export function isLanOrLoopbackIp(rawAddr) {
+  const ip = normalizeClientIp(rawAddr).toLowerCase();
+  if (!ip) return false;
+  if (ip === '127.0.0.1' || ip.startsWith('127.') || ip === '::1') return true;
+  if (ip.startsWith('192.168.') || ip.startsWith('10.')) return true;
+  const m172 = ip.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  // IPv6 ULA (fc00::/7) or link-local (fe80::/10)
+  if (ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80:')) return true;
+  return false;
+}
+
+export function parseClientDeviceName(userAgent = '') {
+  const ua = String(userAgent || '');
+  if (!ua) return 'Unknown Device';
+
+  const device = /iPhone/.test(ua)
+    ? 'iPhone'
+    : /iPad/.test(ua)
+      ? 'iPad'
+      : /Android/.test(ua)
+        ? /Mobile/.test(ua)
+          ? 'Android Phone'
+          : 'Android Tablet'
+        : /Macintosh|Mac OS X/.test(ua)
+          ? 'macOS'
+          : /Windows/.test(ua)
+            ? 'Windows'
+            : /CrOS/.test(ua)
+              ? 'ChromeOS'
+              : /Linux/.test(ua)
+                ? 'Linux'
+                : 'Device';
+
+  const browser = /EdgA?\/|EdgiOS\//.test(ua)
+    ? 'Edge'
+    : /CriOS\/|Chrome\//.test(ua)
+      ? 'Chrome'
+      : /FxiOS\/|Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : '';
+
+  return browser ? `${device} · ${browser}` : device;
+}
+
+export function extractClientInfo(req) {
+  const rawAddr = req?.socket?.remoteAddress || req?.connection?.remoteAddress || '';
+  const ip = normalizeClientIp(rawAddr) || 'unknown';
+  const userAgent = String(req?.headers?.['user-agent'] || '').slice(0, 240);
+  const deviceName = parseClientDeviceName(userAgent);
+  const isLanClient = isLanOrLoopbackIp(ip);
+  return { ip, deviceName, userAgent, isLanClient };
+}

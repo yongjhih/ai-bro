@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Sun, Wifi } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -17,7 +17,7 @@ import {
   getPermissionModeOptions,
   type SupportedAdapterId,
 } from '@/lib/model-options';
-import type { AppSettings, ProjectNode, SendShortcut } from '@/lib/types';
+import type { AppSettings, LanAccessPolicy, ProjectNode, SendShortcut } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 export function SettingsDialog({
@@ -57,6 +57,9 @@ export function SettingsDialog({
   const [defaultChatTheme, setDefaultChatTheme] = useState<ChatThemeId>(() =>
     resolveChatThemeId(null, settings.defaultChatTheme),
   );
+  const [lanAccessPolicy, setLanAccessPolicy] = useState<LanAccessPolicy>(
+    settings.lanAccessPolicy === 'allow' ? 'allow' : 'ask',
+  );
   const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -78,6 +81,7 @@ export function SettingsDialog({
     setDefaultPermission(settings.defaultPermissionMode);
     setSendShortcut(settings.sendShortcut || 'enter');
     setDefaultChatTheme(resolveChatThemeId(null, settings.defaultChatTheme));
+    setLanAccessPolicy(settings.lanAccessPolicy === 'allow' ? 'allow' : 'ask');
     setSelectedLocale(locale);
     setSavedNotice(false);
   }, [open, settings, locale]);
@@ -103,6 +107,7 @@ export function SettingsDialog({
         defaultPermissionMode: defaultPermission || 'default',
         sendShortcut,
         defaultChatTheme,
+        ...(!isRemote ? { lanAccessPolicy } : {}),
       });
       if (selectedLocale !== locale) {
         if (onChangeLocale) onChangeLocale(selectedLocale);
@@ -359,6 +364,46 @@ export function SettingsDialog({
               })}
             </div>
           </div>
+
+          {/* Server LAN Remote Access Policy (localhost owner only) */}
+          {!isRemote && (
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 font-medium text-foreground">
+                <Wifi className="size-3.5 text-muted-foreground" />
+                {t.settingsLanPolicy}
+              </label>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <button
+                  type="button"
+                  data-testid="settings-lan-policy-ask"
+                  onClick={() => setLanAccessPolicy('ask')}
+                  className={cn(
+                    'rounded-md border px-3 py-2 text-left transition-colors',
+                    lanAccessPolicy === 'ask'
+                      ? 'border-primary bg-primary/12 text-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <div className="font-medium">{t.settingsLanPolicyAsk}</div>
+                  <div className="mt-0.5 text-[10px] opacity-80">{t.settingsLanPolicyAskDesc}</div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="settings-lan-policy-allow"
+                  onClick={() => setLanAccessPolicy('allow')}
+                  className={cn(
+                    'rounded-md border px-3 py-2 text-left transition-colors',
+                    lanAccessPolicy === 'allow'
+                      ? 'border-primary bg-primary/12 text-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  <div className="font-medium">{t.settingsLanPolicyAllow}</div>
+                  <div className="mt-0.5 text-[10px] opacity-80">{t.settingsLanPolicyAllowDesc}</div>
+                </button>
+              </div>
+            </div>
+          )}
 
           <Separator />
 

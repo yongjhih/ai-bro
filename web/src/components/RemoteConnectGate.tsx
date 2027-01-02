@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -6,25 +6,34 @@ import {
   KeyRound,
   Laptop,
   Loader2,
+  MessageSquare,
+  Moon,
   Radar,
   RefreshCw,
+  Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Sparkles,
+  Sun,
+  BarChart3,
   Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { AiChatLogo } from '@/components/AiChatLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import type { Locale } from '@/lib/i18n';
+import { getMessages, type Locale } from '@/lib/i18n';
 import {
   COMMON_SUBNET_PREFIXES,
   DEFAULT_SERVER_PORT,
+  type DiscoveredClientInfo,
   type DiscoveredServer,
   type LanScanProgress,
   isDirectLocalOrLanHostname,
+  isLoopbackHostname,
   loadRecentServers,
   normalizeServerUrl,
   normalizeSubnetPrefix,
@@ -48,14 +57,47 @@ function base64urlToBuf(str: string): ArrayBuffer {
   return out.buffer;
 }
 
+function detectLocalBrowserDeviceLabel(): string {
+  if (typeof navigator === 'undefined') return 'Browser';
+  const ua = navigator.userAgent || '';
+  const device = /iPhone/.test(ua)
+    ? 'iPhone'
+    : /iPad/.test(ua)
+      ? 'iPad'
+      : /Android/.test(ua)
+        ? /Mobile/.test(ua)
+          ? 'Android Phone'
+          : 'Android Tablet'
+        : /Macintosh|Mac OS X/.test(ua)
+          ? 'macOS'
+          : /Windows/.test(ua)
+            ? 'Windows'
+            : /Linux/.test(ua)
+              ? 'Linux'
+              : 'Device';
+  const browser = /EdgA?\/|EdgiOS\//.test(ua)
+    ? 'Edge'
+    : /CriOS\/|Chrome\//.test(ua)
+      ? 'Chrome'
+      : /FxiOS\/|Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Safari\//.test(ua)
+          ? 'Safari'
+          : '';
+  return browser ? `${device} · ${browser}` : device;
+}
+
 export function isRemoteHost(): boolean {
   if (typeof window === 'undefined') return false;
   return !isDirectLocalOrLanHostname(window.location.hostname);
 }
 
 interface GateStrings {
-  title: string;
-  desc: string;
+  shellSubtitle: string;
+  notConnectedBadge: string;
+  previewSidebarHint: string;
+  nearbyTitle: string;
+  nearbyDesc: string;
   serverUrlLabel: string;
   reconnect: string;
   blocked: string;
@@ -74,16 +116,13 @@ interface GateStrings {
   passkeyAdd: string;
   passkeyCreate: string;
   offlineErr: string;
-  lanSectionTitle: string;
   lanScanBtn: string;
-  lanScanningBtn: string;
   lanStopBtn: string;
   lanSubnetLabel: string;
   lanPortLabel: string;
   lanFoundCount: (n: number) => string;
   lanProgress: (done: number, total: number) => string;
   lanConnectBtn: string;
-  lanOpenDirectBtn: string;
   lanLocalBadge: string;
   lanBadge: string;
   lanEmptyHint: string;
@@ -92,15 +131,28 @@ interface GateStrings {
   lanDirectInputPlaceholder: string;
   lanDirectOpen: string;
   lanRecentLabel: string;
+  autoRequestedBadge: string;
+  manualRequestedBadge: string;
+  approvedPasskeyBadge: string;
+  autoApprovedLanBadge: string;
+  availableBadge: string;
+  policyAllowBadge: string;
+  policyAskBadge: string;
+  thisDeviceLabel: string;
+  manualSectionTitle: string;
+  composerPreviewPlaceholder: string;
 }
 
 function getGateStrings(locale: Locale): GateStrings {
   if (locale === 'ja') {
     return {
-      title: 'ローカル / LAN の ai-chat Server に接続',
-      desc: '会話データはローカルに留まります。初回接続時はホスト側で承認画面が自動で開き、Passkey でログインできます。',
-      serverUrlLabel: 'サーバー URL',
-      reconnect: '再接続',
+      shellSubtitle: '未接続 · サーバーを検索中',
+      notConnectedBadge: '未接続',
+      previewSidebarHint: 'ai-chat Server に接続するとプロジェクトとチャット一覧が表示されます',
+      nearbyTitle: '近くの ai-chat Server',
+      nearbyDesc: 'Wi-Fi / Bluetooth のように同一ネットワーク上の ai-chat Server を自動スキャンし、検出したサーバーへ自動で接続リクエストを送信します。',
+      serverUrlLabel: '手動でサーバー URL を指定',
+      reconnect: '接続',
       blocked: '永久ブロック',
       waitSec: (s) => `待機 ${s}s`,
       revokedAlert: '以前の認証はホスト側で取り消されました。再度承認と Passkey 認証を行ってください。',
@@ -109,40 +161,50 @@ function getGateStrings(locale: Locale): GateStrings {
       cooldownDesc: '認証が取り消されたか拒否されたため、クールダウン中です。カウントダウン終了後に自動再申請します。',
       cooldownLabel: 'クールダウン残り時間',
       cooldownNote: '0秒になると自動で再申請されます。ホスト側で即時解除も可能です。',
-      detecting: 'ai-chat Server を検出しています…',
+      detecting: '接続リクエストを送信しています…',
       verifyCodeLabel: '確認コード',
       openLocalHint: '承認ページが自動で開かない場合は、右のボタンから直接開いてください。',
       openLocalBtn: '承認ページを開く',
       passkeyLogin: 'Passkey でログイン',
       passkeyAdd: '別の Passkey を追加',
       passkeyCreate: 'Passkey を作成してログイン',
-      offlineErr: '指定の ai-chat Server に接続できません。下の LAN スキャンで同一 Wi-Fi 上の PC を探すか、`ai-chat serve --lan --daemon` を起動してください。',
-      lanSectionTitle: 'LAN 自動スキャン（スマホ・同一 Wi-Fi 用）',
-      lanScanBtn: 'LAN をスキャン',
-      lanScanningBtn: 'スキャン中…',
+      offlineErr: '指定の ai-chat Server に接続できません。PC で `ai-chat serve --lan --daemon` を起動し、下のリストから選択してください。',
+      lanScanBtn: '再スキャン',
       lanStopBtn: '停止',
       lanSubnetLabel: 'サブネット',
       lanPortLabel: 'ポート',
-      lanFoundCount: (n) => `${n} 台のサーバーを検出`,
+      lanFoundCount: (n) => `${n} 台検出`,
       lanProgress: (d, t) => `スキャン中 ${d}/${t}`,
       lanConnectBtn: '接続',
-      lanOpenDirectBtn: '直接開く',
       lanLocalBadge: 'この端末',
       lanBadge: 'LAN',
-      lanEmptyHint: '未検出です。ホスト側で `ai-chat serve --lan --daemon` を実行してからスキャンしてください。',
+      lanEmptyHint: '近くのサーバーがまだ見つかりません。PC で `ai-chat serve --lan --daemon` を起動して再スキャンしてください。',
       lanPhoneTipTitle: 'スマホからの直接アクセス（HTTPS 制限回避）',
-      lanPhoneTipBody: 'HTTPS ページ（GitHub Pages）からプレーン HTTP の LAN IP への接続はブラウザに遮断されることがあります。PC で `ai-chat serve --lan --daemon` を起動後、下の LAN アドレスを直接開くか HTTPS（Tailscale 等）をご利用ください。',
+      lanPhoneTipBody: 'HTTPS（GitHub Pages）からプレーン HTTP の LAN IP への通信はモバイルブラウザに遮断される場合があります。下の LAN アドレスから直接開けます。',
       lanDirectInputPlaceholder: '例: 192.168.1.42 または MacBook.local',
       lanDirectOpen: 'LAN で直接開く',
       lanRecentLabel: '最近のサーバー',
+      autoRequestedBadge: '自動接続リクエスト送信済',
+      manualRequestedBadge: '承認待ち',
+      approvedPasskeyBadge: '承認済 · Passkey 待機',
+      autoApprovedLanBadge: 'LAN ポリシーで自動承認済',
+      availableBadge: '接続可能',
+      policyAllowBadge: 'LAN 自動許可',
+      policyAskBadge: '都度確認',
+      thisDeviceLabel: 'この端末',
+      manualSectionTitle: '手動接続・スキャン設定',
+      composerPreviewPlaceholder: 'サーバーに接続するとここから直接返信できます…',
     };
   }
   if (locale === 'ko') {
     return {
-      title: '로컬 / LAN ai-chat Server 연결',
-      desc: '대화 내용은 로컬에만 유지됩니다. 최초 연결 시 호스트에서 승인 창이 자동으로 열리고 Passkey로 로그인합니다.',
-      serverUrlLabel: '서버 주소',
-      reconnect: '다시 연결',
+      shellSubtitle: '연결 안 됨 · 서버 검색 중',
+      notConnectedBadge: '연결 안 됨',
+      previewSidebarHint: 'ai-chat Server에 연결되면 프로젝트와 대화 목록이 여기에 표시됩니다',
+      nearbyTitle: '주변 ai-chat Server',
+      nearbyDesc: 'Wi-Fi / Bluetooth 목록처럼 같은 네트워크의 ai-chat Server를 자동 스캔하고 발견된 서버에 자동으로 연결 요청을 보냅니다.',
+      serverUrlLabel: '서버 주소 직접 입력',
+      reconnect: '연결',
       blocked: '영구 차단됨',
       waitSec: (s) => `대기 ${s}s`,
       revokedAlert: '이전 권한이 호스트에서 철회되었습니다. 다시 승인 및 Passkey 로그인을 진행해 주세요.',
@@ -151,40 +213,50 @@ function getGateStrings(locale: Locale): GateStrings {
       cooldownDesc: '최근 권한이 철회되거나 거부되어 쿨다운 중입니다. 카운트다운이 끝나면 자동으로 재요청합니다.',
       cooldownLabel: '쿨다운 남은 시간',
       cooldownNote: '0초가 되면 자동으로 재요청됩니다. 호스트에서 즉시 해제할 수도 있습니다.',
-      detecting: 'ai-chat Server를 찾는 중…',
+      detecting: '연결 요청을 보내는 중…',
       verifyCodeLabel: '확인 코드',
       openLocalHint: '승인 페이지가 자동으로 열리지 않으면 오른쪽 버튼을 눌러 직접 열어 주세요.',
       openLocalBtn: '승인 페이지 열기',
       passkeyLogin: 'Passkey로 로그인',
       passkeyAdd: '다른 Passkey 추가',
       passkeyCreate: 'Passkey 생성 및 로그인',
-      offlineErr: '지정한 ai-chat Server에 연결할 수 없습니다. 아래 LAN 스캔으로 같은 Wi-Fi의 PC를 찾거나 `ai-chat serve --lan --daemon`을 실행하세요.',
-      lanSectionTitle: 'LAN 자동 스캔 (모바일 · 같은 Wi-Fi)',
-      lanScanBtn: 'LAN 스캔',
-      lanScanningBtn: '스캔 중…',
+      offlineErr: '지정한 ai-chat Server에 연결할 수 없습니다. PC에서 `ai-chat serve --lan --daemon` 실행 후 아래 목록에서 선택하세요.',
+      lanScanBtn: '다시 스캔',
       lanStopBtn: '중지',
       lanSubnetLabel: '서브넷',
       lanPortLabel: '포트',
-      lanFoundCount: (n) => `서버 ${n}대 발견`,
+      lanFoundCount: (n) => `${n}대 발견`,
       lanProgress: (d, t) => `스캔 중 ${d}/${t}`,
       lanConnectBtn: '연결',
-      lanOpenDirectBtn: '직접 열기',
       lanLocalBadge: '현재 기기',
       lanBadge: 'LAN',
-      lanEmptyHint: '발견된 서버가 없습니다. PC에서 `ai-chat serve --lan --daemon` 실행 후 다시 스캔해 보세요.',
+      lanEmptyHint: '아직 주변 서버가 발견되지 않았습니다. PC에서 `ai-chat serve --lan --daemon` 실행 후 다시 스캔해 보세요.',
       lanPhoneTipTitle: '모바일 직접 접속 (HTTPS 혼합 콘텐츠 우회)',
-      lanPhoneTipBody: 'HTTPS 페이지(GitHub Pages)에서는 브라우저 보안 정책으로 일반 HTTP LAN IP 호출이 차단될 수 있습니다. PC에서 `ai-chat serve --lan --daemon` 실행 후 아래 LAN 주소를 직접 열거나 HTTPS(Tailscale 등)를 사용하세요.',
+      lanPhoneTipBody: 'HTTPS(GitHub Pages)에서는 모바일 브라우저 정책으로 일반 HTTP LAN 스캔이 차단될 수 있습니다. 아래에서 LAN 주소를 직접 열 수 있습니다.',
       lanDirectInputPlaceholder: '예: 192.168.1.42 또는 MacBook.local',
       lanDirectOpen: 'LAN 직접 열기',
       lanRecentLabel: '최근 서버',
+      autoRequestedBadge: '자동 연결 요청됨',
+      manualRequestedBadge: '승인 대기 중',
+      approvedPasskeyBadge: '승인됨 · Passkey 대기',
+      autoApprovedLanBadge: 'LAN 정책 자동 승인',
+      availableBadge: '연결 가능',
+      policyAllowBadge: 'LAN 자동 허용',
+      policyAskBadge: '호스트 확인 필요',
+      thisDeviceLabel: '현재 기기',
+      manualSectionTitle: '수동 연결 및 스캔 설정',
+      composerPreviewPlaceholder: '서버에 연결하면 여기서 바로 답장할 수 있습니다…',
     };
   }
   if (locale === 'en') {
     return {
-      title: 'Connect to Local / LAN ai-chat Server',
-      desc: 'Your sessions stay on your machine. First-time connection opens a local approval window and prompts Passkey sign-in — no terminal commands needed.',
-      serverUrlLabel: 'Server URL',
-      reconnect: 'Reconnect',
+      shellSubtitle: 'Not connected · Scanning for servers',
+      notConnectedBadge: 'Disconnected',
+      previewSidebarHint: 'Connect to an ai-chat Server to load your projects and live AI conversations',
+      nearbyTitle: 'Nearby ai-chat Servers',
+      nearbyDesc: 'Automatically scans your device and Wi-Fi LAN like a Wi-Fi / Bluetooth list, and auto-requests connection to discovered servers.',
+      serverUrlLabel: 'Manual server URL',
+      reconnect: 'Connect',
       blocked: 'Blocked',
       waitSec: (s) => `Wait ${s}s`,
       revokedAlert: 'Previous authorization was revoked locally. Please re-authorize and sign in with Passkey.',
@@ -193,39 +265,49 @@ function getGateStrings(locale: Locale): GateStrings {
       cooldownDesc: 'Access for this site was recently revoked or denied locally. Entering anti-spam cooldown before requesting authorization again.',
       cooldownLabel: 'Cooldown remaining',
       cooldownNote: 'Re-authorization will be requested automatically once the timer reaches 0. The local owner can also clear the cooldown in Authorized Clients.',
-      detecting: 'Detecting ai-chat Server…',
+      detecting: 'Sending connection request…',
       verifyCodeLabel: 'Verification code',
       openLocalHint: 'If your browser did not switch to the local tab, open the authorization page directly.',
       openLocalBtn: 'Open Local Auth Page',
       passkeyLogin: 'Sign in with Passkey',
       passkeyAdd: 'Register another Passkey',
       passkeyCreate: 'Create Passkey & Sign in',
-      offlineErr: 'Could not reach the ai-chat Server. Scan your LAN below to find a computer on the same Wi-Fi, or run `ai-chat serve --lan --daemon`.',
-      lanSectionTitle: 'LAN Auto-Discovery (Phone / Same Wi-Fi)',
-      lanScanBtn: 'Scan LAN',
-      lanScanningBtn: 'Scanning…',
+      offlineErr: 'Could not reach the target ai-chat Server. Start `ai-chat serve --lan --daemon` on your computer and select it from the nearby list.',
+      lanScanBtn: 'Scan',
       lanStopBtn: 'Stop',
       lanSubnetLabel: 'Subnet',
       lanPortLabel: 'Port',
-      lanFoundCount: (n) => `${n} server${n === 1 ? '' : 's'} found`,
+      lanFoundCount: (n) => `${n} found`,
       lanProgress: (d, t) => `Scanning ${d}/${t}`,
       lanConnectBtn: 'Connect',
-      lanOpenDirectBtn: 'Open Direct',
-      lanLocalBadge: 'This device',
+      lanLocalBadge: 'Localhost',
       lanBadge: 'LAN',
-      lanEmptyHint: 'No servers found yet. Run `ai-chat serve --lan --daemon` on your computer and tap Scan LAN.',
+      lanEmptyHint: 'No nearby servers found yet. Run `ai-chat serve --lan --daemon` on your computer and tap Scan.',
       lanPhoneTipTitle: 'Direct LAN Access on Phone (HTTPS Mixed-Content Bypass)',
-      lanPhoneTipBody: 'Mobile browsers on HTTPS (GitHub Pages) often block plain HTTP LAN probes. Start `ai-chat serve --lan --daemon` on your computer, then open its LAN IP directly below (or use HTTPS / Tailscale).',
+      lanPhoneTipBody: 'Mobile browsers on HTTPS (GitHub Pages) often block plain HTTP LAN probes. Open your computer LAN address directly below (or use HTTPS / Tailscale).',
       lanDirectInputPlaceholder: 'e.g. 192.168.1.42 or MacBook.local',
       lanDirectOpen: 'Open LAN URL',
       lanRecentLabel: 'Recent servers',
+      autoRequestedBadge: 'Auto-requested',
+      manualRequestedBadge: 'Awaiting approval',
+      approvedPasskeyBadge: 'Approved · Passkey ready',
+      autoApprovedLanBadge: 'Auto-approved by LAN policy',
+      availableBadge: 'Available',
+      policyAllowBadge: 'LAN auto-allow',
+      policyAskBadge: 'Ask locally',
+      thisDeviceLabel: 'This device',
+      manualSectionTitle: 'Manual URL & Scan Options',
+      composerPreviewPlaceholder: 'Connect to an ai-chat server to reply directly from here…',
     };
   }
   return {
-    title: '連線至本機 / 區網 ai-chat Server',
-    desc: '對話內容只留在本機。首次連線會自動在本機彈出授權畫面，同意後直接以 Passkey 登入，不需要手動輸入指令。',
-    serverUrlLabel: '伺服器位址',
-    reconnect: '重新連線',
+    shellSubtitle: '尚未連線 · 正在尋找伺服器',
+    notConnectedBadge: '尚未連線',
+    previewSidebarHint: '接入 ai-chat Server 後，你的專案與即時 AI 對話清單會顯示在這裡',
+    nearbyTitle: '附近的 ai-chat Server',
+    nearbyDesc: '如同 Wi-Fi / 藍牙裝置清單，自動掃描本機與同 Wi-Fi 區網的 ai-chat Server，並對偵測到的伺服器自動發起連線請求。',
+    serverUrlLabel: '手動輸入伺服器位址',
+    reconnect: '連線',
     blocked: '已永久封鎖',
     waitSec: (s) => `等待 ${s}s`,
     revokedAlert: '先前授權已在本機被撤銷，請重新完成授權與 Passkey 驗證。',
@@ -234,44 +316,63 @@ function getGateStrings(locale: Locale): GateStrings {
     cooldownDesc: '此網站授權已被本機撤銷或拒絕，為避免重複彈窗干擾，已進入安全閉鎖期。倒數結束後將自動重新申請授權。',
     cooldownLabel: '安全閉鎖期倒數',
     cooldownNote: '倒數歸零後將自動重新送出授權申請；若你是本機擁有者，也可直接在本機「授權管理」中點選「解除閉鎖」。',
-    detecting: '正在偵測 ai-chat Server…',
+    detecting: '正在自動發起連線請求…',
     verifyCodeLabel: '本機視窗核對碼',
     openLocalHint: '若瀏覽器未自動切換到本機分頁，可直接點右側按鈕開啟授權頁。',
     openLocalBtn: '開啟本機授權頁',
     passkeyLogin: '使用 Passkey 登入',
     passkeyAdd: '新增另一把 Passkey',
     passkeyCreate: '使用 Passkey 建立並登入',
-    offlineErr: '找不到執行中的 ai-chat Server。若使用手機或另一台裝置，請在電腦執行 `ai-chat serve --lan --daemon` 並使用下方區網自動掃描。',
-    lanSectionTitle: '區網自動掃描（手機／同 Wi-Fi 遠端使用）',
-    lanScanBtn: '掃描區網',
-    lanScanningBtn: '掃描中…',
+    offlineErr: '找不到預設的 ai-chat Server。若使用手機或另一台裝置，請在電腦執行 `ai-chat serve --lan --daemon`，上方清單會自動掃描顯示。',
+    lanScanBtn: '重新掃描',
     lanStopBtn: '停止',
     lanSubnetLabel: '網段前綴',
     lanPortLabel: '埠號',
-    lanFoundCount: (n) => `已找到 ${n} 台伺服器`,
-    lanProgress: (d, t) => `掃描進度 ${d}/${t}`,
+    lanFoundCount: (n) => `已找到 ${n} 台`,
+    lanProgress: (d, t) => `掃描中 ${d}/${t}`,
     lanConnectBtn: '連線',
-    lanOpenDirectBtn: '直接開啟',
     lanLocalBadge: '本機',
     lanBadge: '區網',
-    lanEmptyHint: '尚未找到區網伺服器。請在電腦執行 `ai-chat serve --lan --daemon` 後再按「掃描區網」。',
+    lanEmptyHint: '尚未找到附近伺服器。請在電腦執行 `ai-chat serve --lan --daemon` 後按「重新掃描」。',
     lanPhoneTipTitle: '手機直接開啟（避開 HTTPS 混合內容阻擋）',
-    lanPhoneTipBody: '手機瀏覽器在 HTTPS 網頁（GitHub Pages）通常會阻擋明文 HTTP 的區網掃描。建議電腦啟動 `ai-chat serve --lan --daemon` 後，直接在下方輸入電腦區網 IP 開啟（或搭配 Tailscale HTTPS）。',
+    lanPhoneTipBody: '手機瀏覽器在 HTTPS（GitHub Pages）常會阻擋明文 HTTP 的區網掃描。可直接在下方輸入電腦區網 IP 開啟（或搭配 Tailscale HTTPS）。',
     lanDirectInputPlaceholder: '例如 192.168.1.42 或 MacBook.local',
     lanDirectOpen: '直接以區網開啟',
-    lanRecentLabel: '最近連線過的伺服器',
+    lanRecentLabel: '最近連線過',
+    autoRequestedBadge: '已自動發起連線請求',
+    manualRequestedBadge: '等待本機核准',
+    approvedPasskeyBadge: '已核准 · 等待 Passkey',
+    autoApprovedLanBadge: '區網策略已自動核准',
+    availableBadge: '可連線',
+    policyAllowBadge: '區網自動允許',
+    policyAskBadge: '需本機詢問',
+    thisDeviceLabel: '此裝置',
+    manualSectionTitle: '手動連線與掃描設定',
+    composerPreviewPlaceholder: '選擇並連線至 ai-chat Server 後，即可從這裡直接回覆…',
   };
+}
+
+interface ActiveRequestMeta {
+  url: string;
+  autoRequested: boolean;
+  autoApproved: boolean;
+  lanAccessPolicy?: 'ask' | 'allow';
 }
 
 export function RemoteConnectGate({
   locale,
   revoked = false,
+  dark,
+  onToggleTheme,
   onConnected,
 }: {
   locale: Locale;
   revoked?: boolean;
+  dark?: boolean;
+  onToggleTheme?: () => void;
   onConnected: () => void;
 }) {
+  const t = getMessages(locale);
   const g = getGateStrings(locale);
   const [serverUrl, setServerUrl] = useState(
     () =>
@@ -293,6 +394,17 @@ export function RemoteConnectGate({
   const [scanSubnet, setScanSubnet] = useState('192.168.1.');
   const [scanPort, setScanPort] = useState(String(DEFAULT_SERVER_PORT));
   const [directLanInput, setDirectLanInput] = useState('');
+  const [clientIdentity, setClientIdentity] = useState<DiscoveredClientInfo | null>(null);
+  const [activeMeta, setActiveMeta] = useState<ActiveRequestMeta>(() => ({
+    url: (
+      readServerUrlFromQuery() ||
+      window.localStorage.getItem('ai-chat:server-url') ||
+      'http://127.0.0.1:3847'
+    ).replace(/\/+$/, ''),
+    autoRequested: true,
+    autoApproved: false,
+  }));
+  const [autoRequestedUrls, setAutoRequestedUrls] = useState<Record<string, boolean>>({});
   const [scanState, setScanState] = useState<LanScanProgress>({
     scanned: 0,
     total: 0,
@@ -308,6 +420,7 @@ export function RemoteConnectGate({
 
   const origin = window.location.origin;
   const base = (normalizeServerUrl(serverUrl) || serverUrl).replace(/\/+$/, '');
+  const fallbackDeviceLabel = useMemo(() => detectLocalBrowserDeviceLabel(), []);
 
   const runPasskeyRegister = useCallback(async () => {
     setBusy(true);
@@ -351,7 +464,7 @@ export function RemoteConnectGate({
           credentialId: cred.id,
           publicKeySpkiBase64url: bufToBase64url(spki),
           clientDataJSON: bufToBase64url(response.clientDataJSON),
-          label: navigator.userAgent.slice(0, 48),
+          label: clientIdentity?.deviceName || fallbackDeviceLabel,
         }),
       });
       const verify = await verifyRes.json();
@@ -374,7 +487,7 @@ export function RemoteConnectGate({
     } finally {
       setBusy(false);
     }
-  }, [base, origin, locale, onConnected]);
+  }, [base, origin, locale, onConnected, clientIdentity?.deviceName, fallbackDeviceLabel]);
 
   const runPasskeyLogin = useCallback(async () => {
     setBusy(true);
@@ -438,7 +551,7 @@ export function RemoteConnectGate({
   }, [base, origin, locale, onConnected]);
 
   const initiateConnection = useCallback(
-    async (forceOpen = false, overrideUrl?: string) => {
+    async (forceOpen = false, overrideUrl?: string, isAuto = false) => {
       const targetBase = (normalizeServerUrl(overrideUrl || serverUrl) || overrideUrl || serverUrl).replace(
         /\/+$/,
         '',
@@ -449,6 +562,15 @@ export function RemoteConnectGate({
       setBusy(true);
       setErrorMsg(null);
       setStep('connecting');
+      setActiveMeta((prev) => ({
+        ...prev,
+        url: targetBase,
+        autoRequested: isAuto,
+        autoApproved: false,
+      }));
+      if (isAuto) {
+        setAutoRequestedUrls((prev) => ({ ...prev, [targetBase]: true }));
+      }
       autoPasskeyAttemptedRef.current = false;
       try {
         window.localStorage.setItem('ai-chat:server-url', targetBase);
@@ -458,6 +580,20 @@ export function RemoteConnectGate({
           body: JSON.stringify({ origin, forceOpen }),
         });
         const data = await res.json();
+
+        if (data.clientInfo && typeof data.clientInfo === 'object') {
+          setClientIdentity(data.clientInfo as DiscoveredClientInfo);
+        }
+        const serverPolicy =
+          data.lanAccessPolicy === 'allow' || data.lanAccessPolicy === 'ask'
+            ? (data.lanAccessPolicy as 'ask' | 'allow')
+            : undefined;
+        setActiveMeta({
+          url: targetBase,
+          autoRequested: isAuto,
+          autoApproved: Boolean(data.autoApproved),
+          lanAccessPolicy: serverPolicy,
+        });
 
         if (data.status === 'blocked_forever' || data.forever === true) {
           setCooldownRemaining(0);
@@ -485,9 +621,13 @@ export function RemoteConnectGate({
           setHasPasskey(Boolean(data.hasPasskey));
           setStep('passkey');
           setStatusMsg(
-            locale === 'zh-TW'
-              ? '本機已授權此網域，正在啟動 Passkey 驗證…'
-              : 'Origin approved locally. Starting Passkey verification…',
+            data.autoApproved
+              ? locale === 'zh-TW'
+                ? '此伺服器已啟用「區網裝置自動核准」，正在啟動 Passkey 驗證…'
+                : 'Auto-approved by server LAN policy. Starting Passkey verification…'
+              : locale === 'zh-TW'
+                ? '本機已授權此網域，正在啟動 Passkey 驗證…'
+                : 'Origin approved locally. Starting Passkey verification…',
           );
         } else {
           setCode(data.code);
@@ -498,8 +638,8 @@ export function RemoteConnectGate({
           setStep('waiting_local');
           setStatusMsg(
             locale === 'zh-TW'
-              ? '已由本機 Server 自動開啟授權確認頁，點選「同意連線」後將自動啟用 Passkey。'
-              : 'Local server opened the authorization page. Click Approve there to trigger Passkey automatically.',
+              ? '已自動向此伺服器發起連線請求並開啟核准確認頁，同意後將自動啟用 Passkey。'
+              : 'Connection request sent automatically. Approve on the host to trigger Passkey sign-in.',
           );
         }
       } catch {
@@ -538,6 +678,10 @@ export function RemoteConnectGate({
           if (progress.detectedSubnet && !opts?.subnetOverride) {
             setScanSubnet(progress.detectedSubnet);
           }
+          const withClient = progress.found.find((f) => f.clientInfo?.ip);
+          if (withClient?.clientInfo) {
+            setClientIdentity((cur) => cur || withClient.clientInfo || null);
+          }
           setScanState(progress);
         },
       });
@@ -545,16 +689,16 @@ export function RemoteConnectGate({
       if (controller.signal.aborted) return;
       if (
         opts?.autoConnectIfSingle &&
-        finalResult.found.length === 1 &&
+        finalResult.found.length > 0 &&
         finalResult.found[0].url !== base
       ) {
-        initiateConnection(false, finalResult.found[0].url);
+        // Automatically initiate connection request for the top discovered nearby server
+        initiateConnection(false, finalResult.found[0].url, true);
       }
     },
     [base, recentServers, scanPort, scanSubnet, initiateConnection],
   );
 
-  // Clean up any active LAN scan on unmount
   useEffect(() => {
     return () => {
       scanAbortRef.current?.abort();
@@ -563,19 +707,19 @@ export function RemoteConnectGate({
 
   // Automatically start handshake on page load — zero manual CLI steps!
   useEffect(() => {
-    initiateConnection();
+    initiateConnection(false, undefined, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Whenever initial target is offline (e.g. phone opening GitHub Pages /app where 127.0.0.1 is absent),
-  // automatically kick off LAN discovery once so nearby ai-chat servers appear without extra clicks.
+  // automatically kick off LAN discovery once so nearby ai-chat servers appear like a Wi-Fi/BT list.
   useEffect(() => {
     if (step !== 'offline' || autoScanTriggeredRef.current) return;
     autoScanTriggeredRef.current = true;
     startLanScan({ autoConnectIfSingle: true });
   }, [step, startLanScan]);
 
-  // Poll local server while waiting for the user to click Approve in the auto-opened localhost popup
+  // Poll server while waiting for host approval
   useEffect(() => {
     if (step !== 'waiting_local') return;
     const timer = window.setInterval(async () => {
@@ -585,6 +729,9 @@ export function RemoteConnectGate({
         );
         if (!res.ok) return;
         const data = await res.json();
+        if (data.clientInfo && typeof data.clientInfo === 'object') {
+          setClientIdentity(data.clientInfo as DiscoveredClientInfo);
+        }
         if (data.status === 'approved') {
           setHasPasskey(Boolean(data.hasPasskey));
           setStep('passkey');
@@ -616,7 +763,7 @@ export function RemoteConnectGate({
   useEffect(() => {
     if (step !== 'cooldown') return;
     if (cooldownRemaining <= 0) {
-      initiateConnection(false);
+      initiateConnection(false, undefined, true);
       return;
     }
     const tick = window.setTimeout(() => {
@@ -663,10 +810,47 @@ export function RemoteConnectGate({
     }
   }, [step, hasPasskey, runPasskeyLogin, runPasskeyRegister]);
 
+  // Combine discovered servers with the active target (when reachable) into a unified Wi-Fi/BT device list
+  const deviceList = useMemo<DiscoveredServer[]>(() => {
+    const map = new Map<string, DiscoveredServer>();
+    for (const srv of scanState.found) {
+      map.set(srv.url, srv);
+    }
+    if (step !== 'offline' && base && !map.has(base)) {
+      let hostLabel = base;
+      let portNum = DEFAULT_SERVER_PORT;
+      let kind: 'localhost' | 'lan' = 'lan';
+      try {
+        const u = new URL(base);
+        hostLabel = u.hostname;
+        portNum = Number(u.port || DEFAULT_SERVER_PORT);
+        kind = isLoopbackHostname(u.hostname) ? 'localhost' : 'lan';
+      } catch {
+        // ignore
+      }
+      map.set(base, {
+        url: base,
+        hostname: hostLabel,
+        version: '0.1.0',
+        port: portNum,
+        kind,
+        latencyMs: 1,
+        lanUrls: [],
+        lanAccessPolicy: activeMeta.lanAccessPolicy,
+      });
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      // Keep active server at top, then LAN / localhost by latency
+      if (a.url === base && b.url !== base) return -1;
+      if (b.url === base && a.url !== base) return 1;
+      return a.latencyMs - b.latencyMs;
+    });
+  }, [scanState.found, step, base, activeMeta.lanAccessPolicy]);
+
   const handleSelectServer = (srv: DiscoveredServer) => {
     stopLanScan();
     setRecentServers(saveRecentServer(srv.url));
-    initiateConnection(true, srv.url);
+    initiateConnection(true, srv.url, false);
   };
 
   const handleOpenDirectLan = () => {
@@ -677,368 +861,668 @@ export function RemoteConnectGate({
     window.location.href = url;
   };
 
+  const deviceSummaryText = clientIdentity?.ip
+    ? `${clientIdentity.deviceName || fallbackDeviceLabel} · ${clientIdentity.ip}`
+    : fallbackDeviceLabel;
+
   return (
-    <div className="flex min-h-full w-full items-center justify-center overflow-y-auto bg-background p-3 sm:p-4">
-      <Card className="my-auto w-full max-w-xl">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2.5 text-base">
-            <AiChatLogo className="size-6 shrink-0" decorative />
-            <span>{g.title}</span>
-          </CardTitle>
-          <CardDescription className="text-xs">{g.desc}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-muted-foreground" htmlFor="ai-chat-server-url">
-              {g.serverUrlLabel}
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <Input
-                id="ai-chat-server-url"
-                value={serverUrl}
-                onChange={(e) => setServerUrl(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') initiateConnection(true);
-                }}
-                className="font-mono text-xs"
-              />
+    <div
+      data-testid="remote-messenger-shell"
+      className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground"
+    >
+      {/* Main Messenger App Shell Preview (Sidebar Preview + Nearby Server Discovery Main Pane) */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Left Sidebar Preview (Desktop / Tablet): shows the real Messenger layout skeleton */}
+        <aside
+          aria-label="Messenger sidebar preview"
+          className="hidden w-72 shrink-0 flex-col border-r bg-sidebar/60 md:flex"
+        >
+          {/* Brand Header */}
+          <div className="flex items-center justify-between border-b px-3 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <AiChatLogo className="size-7 shrink-0" decorative />
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold leading-tight">ai-chat</div>
+                <div className="truncate text-[11px] text-muted-foreground">{g.shellSubtitle}</div>
+              </div>
+            </div>
+            {onToggleTheme && (
               <Button
-                variant="outline"
-                onClick={() => initiateConnection(true)}
-                disabled={busy || step === 'blocked_forever' || (step === 'cooldown' && cooldownRemaining > 0)}
-                className="shrink-0 gap-1.5"
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                onClick={onToggleTheme}
+                aria-label="Toggle theme"
               >
-                <RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
-                <span>
-                  {step === 'blocked_forever'
-                    ? g.blocked
-                    : step === 'cooldown' && cooldownRemaining > 0
-                      ? g.waitSec(cooldownRemaining)
-                      : g.reconnect}
-                </span>
+                {dark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
               </Button>
+            )}
+          </div>
+
+          {/* Muted Messenger Navigation Strip */}
+          <div className="grid grid-cols-4 gap-1 border-b px-2 py-1.5 opacity-60">
+            <div className="flex flex-col items-center gap-0.5 rounded-md bg-accent/70 py-1.5 text-[10px] font-medium text-foreground">
+              <MessageSquare className="size-3.5" />
+              <span className="truncate">{t.navChats}</span>
+            </div>
+            <div className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px] text-muted-foreground">
+              <Search className="size-3.5" />
+              <span className="truncate">{t.navSearch}</span>
+            </div>
+            <div className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px] text-muted-foreground">
+              <BarChart3 className="size-3.5" />
+              <span className="truncate">{t.navUsage}</span>
+            </div>
+            <div className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px] text-muted-foreground">
+              <Sparkles className="size-3.5" />
+              <span className="truncate">{t.navAiChat}</span>
             </div>
           </div>
 
-          {revoked && step !== 'cooldown' && step !== 'blocked_forever' && (
-            <Alert>
-              <ShieldAlert className="size-4" />
-              <AlertDescription className="text-xs">{g.revokedAlert}</AlertDescription>
-            </Alert>
-          )}
-
-          {step === 'blocked_forever' && (
-            <div
-              data-testid="remote-blocked-forever-card"
-              className="flex flex-col gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
-            >
-              <div className="flex items-start gap-2 text-xs font-medium text-destructive">
-                <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                <span>{statusMsg}</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">{g.blockedForeverNote}</p>
+          {/* Subtle Session List Preview Skeleton */}
+          <div className="flex flex-1 flex-col gap-2.5 overflow-hidden p-3">
+            <div className="rounded-md border border-dashed bg-background/50 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+              {g.previewSidebarHint}
             </div>
-          )}
-
-          {step === 'cooldown' && (
-            <div
-              data-testid="remote-cooldown-card"
-              className="flex flex-col gap-3 rounded-lg border border-[var(--status-waiting)]/40 bg-[var(--status-waiting)]/8 p-4"
-            >
-              <div className="flex items-start gap-2 text-xs font-medium text-foreground">
-                <Clock className="mt-0.5 size-4 shrink-0 text-[var(--status-waiting)]" />
-                <span>{statusMsg}</span>
-              </div>
-              <div className="flex items-baseline justify-between rounded-md border bg-background px-3 py-2">
-                <span className="text-xs text-muted-foreground">{g.cooldownLabel}</span>
-                <span
-                  data-testid="remote-cooldown-seconds"
-                  className="font-mono text-xl font-bold text-[var(--status-waiting)] tabular-nums"
-                >
-                  {cooldownRemaining}s
-                </span>
-              </div>
-              <p className="text-[11px] text-muted-foreground">{g.cooldownNote}</p>
-            </div>
-          )}
-
-          {step === 'connecting' && (
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-              <Loader2 className="size-4 animate-spin text-primary" />
-              <span>{g.detecting}</span>
-            </div>
-          )}
-
-          {step === 'waiting_local' && (
-            <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4">
-              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-                <span>{statusMsg}</span>
-              </div>
-              {code && (
-                <div className="flex items-baseline justify-between rounded-md border bg-background px-3 py-2">
-                  <span className="text-xs text-muted-foreground">{g.verifyCodeLabel}</span>
-                  <span className="font-mono text-2xl font-bold tracking-[0.2em] text-foreground tabular-nums">
-                    {code}
-                  </span>
+            <div className="flex flex-col gap-2 opacity-45" aria-hidden="true">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="rounded-lg border bg-card/60 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="h-3 w-32 rounded bg-muted" />
+                    <div className="h-2.5 w-8 rounded bg-muted" />
+                  </div>
+                  <div className="mt-2 h-2.5 w-44 rounded bg-muted/70" />
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <div className="h-4 w-12 rounded-full bg-muted" />
+                    <div className="h-4 w-14 rounded-full bg-muted/70" />
+                  </div>
                 </div>
-              )}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-muted-foreground">{g.openLocalHint}</p>
-                {authorizeUrl && (
-                  <a
-                    href={authorizeUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    data-testid="open-local-authorize-link"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
-                  >
-                    <ExternalLink className="size-3" />
-                    <span>{g.openLocalBtn}</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
-
-          {step === 'passkey' && (
-            <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-4">
-              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-                <ShieldCheck className="size-4 shrink-0 text-primary" />
-                <span>{statusMsg}</span>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {hasPasskey ? (
-                  <>
-                    <Button onClick={runPasskeyLogin} disabled={busy} className="gap-1.5">
-                      <KeyRound className="size-4" />
-                      <span>{g.passkeyLogin}</span>
-                    </Button>
-                    <Button variant="outline" onClick={runPasskeyRegister} disabled={busy} className="gap-1.5">
-                      <CheckCircle2 className="size-4" />
-                      <span>{g.passkeyAdd}</span>
-                    </Button>
-                  </>
-                ) : (
-                  <Button onClick={runPasskeyRegister} disabled={busy} className="gap-1.5">
-                    <KeyRound className="size-4" />
-                    <span>{g.passkeyCreate}</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {errorMsg && (
-            <Alert variant="destructive">
-              <AlertDescription className="text-xs">{errorMsg}</AlertDescription>
-            </Alert>
-          )}
-
-          {/* LAN Auto-Discovery section for phones & devices on the same Wi-Fi */}
-          <div
-            data-testid="lan-discovery-section"
-            className="flex flex-col gap-3 rounded-lg border bg-muted/20 p-3.5"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-foreground">
-                <Radar className={scanState.active ? 'size-4 shrink-0 animate-spin text-primary' : 'size-4 shrink-0 text-primary'} />
-                <span className="truncate">{g.lanSectionTitle}</span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {scanState.active ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    data-testid="lan-scan-stop-btn"
-                    onClick={stopLanScan}
-                    className="h-7 px-2.5 text-xs"
-                  >
-                    {g.lanStopBtn}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    data-testid="lan-scan-btn"
-                    onClick={() => startLanScan()}
-                    className="h-7 gap-1.5 px-2.5 text-xs"
-                  >
-                    <Wifi className="size-3.5" />
-                    <span>{g.lanScanBtn}</span>
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Subnet & port controls */}
-            <div className="flex flex-wrap items-end gap-2">
-              <div className="min-w-[140px] flex-1">
-                <label className="mb-1 block text-[11px] text-muted-foreground" htmlFor="lan-subnet-input">
-                  {g.lanSubnetLabel}
-                </label>
-                <Input
-                  id="lan-subnet-input"
-                  data-testid="lan-subnet-input"
-                  value={scanSubnet}
-                  onChange={(e) => setScanSubnet(e.target.value)}
-                  placeholder="192.168.1."
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-              <div className="w-24">
-                <label className="mb-1 block text-[11px] text-muted-foreground" htmlFor="lan-port-input">
-                  {g.lanPortLabel}
-                </label>
-                <Input
-                  id="lan-port-input"
-                  data-testid="lan-port-input"
-                  value={scanPort}
-                  onChange={(e) => setScanPort(e.target.value)}
-                  placeholder="3847"
-                  className="h-8 font-mono text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1">
-              {COMMON_SUBNET_PREFIXES.map((prefix) => (
-                <button
-                  key={prefix}
-                  type="button"
-                  onClick={() => {
-                    setScanSubnet(prefix);
-                    startLanScan({ subnetOverride: prefix });
-                  }}
-                  className={
-                    scanSubnet === prefix
-                      ? 'rounded-full border border-primary bg-primary/12 px-2 py-0.5 font-mono text-[10px] font-medium text-primary'
-                      : 'rounded-full border bg-background px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:border-foreground/30 hover:text-foreground'
-                  }
-                >
-                  {prefix}*
-                </button>
               ))}
-              {scanState.active && scanState.total > 0 && (
-                <span data-testid="lan-scan-progress" className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {g.lanProgress(scanState.scanned, scanState.total)}
-                </span>
-              )}
-              {!scanState.active && scanState.found.length > 0 && (
-                <span className="ml-auto text-[11px] font-medium text-primary">
-                  {g.lanFoundCount(scanState.found.length)}
-                </span>
-              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Main Pane: Top Messenger Bar + Wi-Fi/Bluetooth Server Discovery List + Preview Composer */}
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Top Conversation Bar */}
+          <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b bg-background/95 px-3 sm:px-4">
+            <div className="flex min-w-0 items-center gap-2">
+              <AiChatLogo className="size-6 shrink-0 md:hidden" decorative />
+              <span className="truncate text-sm font-semibold">{g.nearbyTitle}</span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-muted/50 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {scanState.active ? (
+                  <Loader2 className="size-3 animate-spin text-primary" />
+                ) : (
+                  <WifiOff className="size-3" />
+                )}
+                <span>{g.notConnectedBadge}</span>
+              </span>
             </div>
 
-            {/* Discovered servers list */}
-            {scanState.found.length > 0 ? (
-              <div className="flex flex-col gap-1.5" data-testid="lan-discovered-list">
-                {scanState.found.map((srv) => (
-                  <div
-                    key={srv.url}
-                    data-testid={`lan-server-${srv.url}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-3 py-2"
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {srv.kind === 'localhost' ? (
-                        <Laptop className="size-4 shrink-0 text-primary" />
-                      ) : (
-                        <Wifi className="size-4 shrink-0 text-primary" />
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-xs font-medium text-foreground">{srv.hostname}</span>
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                            {srv.kind === 'localhost' ? g.lanLocalBadge : g.lanBadge}
-                          </span>
-                          <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                            {srv.latencyMs}ms
-                          </span>
-                        </div>
-                        <div className="truncate font-mono text-[11px] text-muted-foreground">{srv.url}</div>
-                      </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <div
+                data-testid="remote-device-identity"
+                className="hidden items-center gap-1.5 rounded-full border bg-muted/40 px-2.5 py-1 font-mono text-[11px] text-muted-foreground sm:inline-flex"
+                title={g.thisDeviceLabel}
+              >
+                <Smartphone className="size-3 shrink-0 text-primary" />
+                <span className="max-w-[220px] truncate">{deviceSummaryText}</span>
+              </div>
+              {onToggleTheme && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8 md:hidden"
+                  onClick={onToggleTheme}
+                  aria-label="Toggle theme"
+                >
+                  {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+                </Button>
+              )}
+            </div>
+          </header>
+
+          {/* Main Scrollable Content: Wi-Fi / Bluetooth-style Server Discovery */}
+          <main className="flex-1 overflow-y-auto px-3 py-4 sm:px-6 sm:py-6">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+              {revoked && step !== 'cooldown' && step !== 'blocked_forever' && (
+                <Alert>
+                  <ShieldAlert className="size-4" />
+                  <AlertDescription className="text-xs">{g.revokedAlert}</AlertDescription>
+                </Alert>
+              )}
+
+              {/* Wi-Fi / Bluetooth-style Nearby Server List Card */}
+              <section
+                data-testid="lan-discovery-section"
+                className="overflow-hidden rounded-xl border bg-card shadow-xs"
+              >
+                {/* List Header */}
+                <div className="flex items-center justify-between gap-2 border-b bg-muted/25 px-4 py-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Radar
+                        className={
+                          scanState.active || step === 'connecting'
+                            ? 'size-4 shrink-0 animate-spin text-primary'
+                            : 'size-4 shrink-0 text-primary'
+                        }
+                      />
+                      <h2 className="truncate text-sm font-semibold">{g.nearbyTitle}</h2>
+                      {scanState.active && scanState.total > 0 ? (
+                        <span
+                          data-testid="lan-scan-progress"
+                          className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-medium text-primary tabular-nums"
+                        >
+                          {g.lanProgress(scanState.scanned, scanState.total)}
+                        </span>
+                      ) : deviceList.length > 0 ? (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                          {g.lanFoundCount(deviceList.length)}
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      {g.nearbyDesc}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {scanState.active ? (
                       <Button
                         type="button"
                         size="sm"
-                        data-testid={`lan-connect-${srv.url}`}
-                        onClick={() => handleSelectServer(srv)}
-                        className="h-7 px-2.5 text-xs"
+                        variant="outline"
+                        data-testid="lan-scan-stop-btn"
+                        onClick={stopLanScan}
+                        className="h-8 px-3 text-xs"
                       >
-                        {g.lanConnectBtn}
+                        {g.lanStopBtn}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        data-testid="lan-scan-btn"
+                        onClick={() => startLanScan()}
+                        className="h-8 gap-1.5 px-3 text-xs"
+                      >
+                        <Wifi className="size-3.5" />
+                        <span>{g.lanScanBtn}</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Device Rows (Wi-Fi / Bluetooth style) */}
+                {deviceList.length > 0 ? (
+                  <div className="divide-y" data-testid="lan-discovered-list">
+                    {deviceList.map((srv) => {
+                      const isActiveTarget = srv.url === base;
+                      const isAutoRequested = Boolean(
+                        autoRequestedUrls[srv.url] || (isActiveTarget && activeMeta.autoRequested),
+                      );
+                      const policy = srv.lanAccessPolicy || (isActiveTarget ? activeMeta.lanAccessPolicy : undefined);
+                      const isRowConnecting = isActiveTarget && step === 'connecting';
+                      const isRowWaiting = isActiveTarget && step === 'waiting_local';
+                      const isRowPasskey = isActiveTarget && step === 'passkey';
+                      const isRowCooldown = isActiveTarget && step === 'cooldown';
+                      const isRowBlocked = isActiveTarget && step === 'blocked_forever';
+
+                      return (
+                        <div
+                          key={srv.url}
+                          data-testid={`lan-server-${srv.url}`}
+                          className={
+                            isActiveTarget
+                              ? 'flex flex-col gap-3 bg-primary/[0.04] px-4 py-3'
+                              : 'flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/30'
+                          }
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <div
+                                className={
+                                  isActiveTarget
+                                    ? 'relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary ring-2 ring-primary/25'
+                                    : 'flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground'
+                                }
+                              >
+                                {srv.kind === 'localhost' ? (
+                                  <Laptop className="size-4" />
+                                ) : (
+                                  <Wifi className="size-4" />
+                                )}
+                                {(isRowConnecting || isRowWaiting) && (
+                                  <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full bg-primary ring-2 ring-card animate-pulse" />
+                                )}
+                              </div>
+
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="truncate text-sm font-medium text-foreground">
+                                    {srv.hostname}
+                                  </span>
+                                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                    {srv.kind === 'localhost' ? g.lanLocalBadge : g.lanBadge}
+                                  </span>
+                                  {policy && (
+                                    <span
+                                      className={
+                                        policy === 'allow'
+                                          ? 'rounded bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-medium text-emerald-600 dark:text-emerald-400'
+                                          : 'rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground'
+                                      }
+                                    >
+                                      {policy === 'allow' ? g.policyAllowBadge : g.policyAskBadge}
+                                    </span>
+                                  )}
+                                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                                    {srv.latencyMs}ms
+                                  </span>
+                                </div>
+                                <div className="truncate font-mono text-[11px] text-muted-foreground">
+                                  {srv.url}
+                                </div>
+
+                                {/* Explicit Auto-Requested / Live Handshake Status Pill */}
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                  {(isRowConnecting || isRowWaiting) && isAutoRequested && (
+                                    <span
+                                      data-testid={`lan-server-auto-requested-${srv.url}`}
+                                      className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary"
+                                    >
+                                      <Loader2 className="size-2.5 animate-spin" />
+                                      <span>{g.autoRequestedBadge}</span>
+                                    </span>
+                                  )}
+                                  {isRowWaiting && !isAutoRequested && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-medium text-primary">
+                                      <Loader2 className="size-2.5 animate-spin" />
+                                      <span>{g.manualRequestedBadge}</span>
+                                    </span>
+                                  )}
+                                  {isRowPasskey && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                      <ShieldCheck className="size-2.5" />
+                                      <span>
+                                        {activeMeta.autoApproved
+                                          ? g.autoApprovedLanBadge
+                                          : g.approvedPasskeyBadge}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {isRowCooldown && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--status-waiting)]/15 px-2 py-0.5 text-[10px] font-semibold text-[var(--status-waiting)] tabular-nums">
+                                      <Clock className="size-2.5" />
+                                      <span>{g.waitSec(cooldownRemaining)}</span>
+                                    </span>
+                                  )}
+                                  {isRowBlocked && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-destructive/12 px-2 py-0.5 text-[10px] font-semibold text-destructive">
+                                      <ShieldAlert className="size-2.5" />
+                                      <span>{g.blocked}</span>
+                                    </span>
+                                  )}
+                                  {!isActiveTarget && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+                                      <span className="size-1.5 rounded-full bg-emerald-500" />
+                                      <span>{g.availableBadge}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={isActiveTarget ? 'outline' : 'default'}
+                                data-testid={`lan-connect-${srv.url}`}
+                                disabled={
+                                  busy ||
+                                  isRowBlocked ||
+                                  (isRowCooldown && cooldownRemaining > 0)
+                                }
+                                onClick={() => handleSelectServer(srv)}
+                                className="h-8 px-3 text-xs"
+                              >
+                                {isRowConnecting ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : isRowBlocked ? (
+                                  g.blocked
+                                ) : isRowCooldown && cooldownRemaining > 0 ? (
+                                  g.waitSec(cooldownRemaining)
+                                ) : (
+                                  g.lanConnectBtn
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+
+                          {/* Expanded Handshake Drawer directly inside the active server row */}
+                          {isRowBlocked && (
+                            <div
+                              data-testid="remote-blocked-forever-card"
+                              className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3"
+                            >
+                              <div className="flex items-start gap-2 text-xs font-medium text-destructive">
+                                <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                                <span>{statusMsg}</span>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">{g.blockedForeverNote}</p>
+                            </div>
+                          )}
+
+                          {isRowCooldown && (
+                            <div
+                              data-testid="remote-cooldown-card"
+                              className="flex flex-col gap-2.5 rounded-lg border border-[var(--status-waiting)]/40 bg-[var(--status-waiting)]/8 p-3"
+                            >
+                              <div className="flex items-start gap-2 text-xs font-medium text-foreground">
+                                <Clock className="mt-0.5 size-4 shrink-0 text-[var(--status-waiting)]" />
+                                <span>{statusMsg}</span>
+                              </div>
+                              <div className="flex items-baseline justify-between rounded-md border bg-background px-3 py-2">
+                                <span className="text-xs text-muted-foreground">{g.cooldownLabel}</span>
+                                <span
+                                  data-testid="remote-cooldown-seconds"
+                                  className="font-mono text-xl font-bold text-[var(--status-waiting)] tabular-nums"
+                                >
+                                  {cooldownRemaining}s
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-muted-foreground">{g.cooldownNote}</p>
+                            </div>
+                          )}
+
+                          {isRowWaiting && (
+                            <div className="flex flex-col gap-2.5 rounded-lg border bg-background/90 p-3">
+                              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                                <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />
+                                <span>{statusMsg}</span>
+                              </div>
+                              {code && (
+                                <div className="flex items-baseline justify-between rounded-md border bg-muted/30 px-3 py-2">
+                                  <span className="text-xs text-muted-foreground">{g.verifyCodeLabel}</span>
+                                  <span className="font-mono text-2xl font-bold tracking-[0.2em] text-foreground tabular-nums">
+                                    {code}
+                                  </span>
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                <span>
+                                  {g.thisDeviceLabel}:{' '}
+                                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">
+                                    {deviceSummaryText}
+                                  </code>
+                                </span>
+                                {authorizeUrl && (
+                                  <a
+                                    href={authorizeUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    data-testid="open-local-authorize-link"
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-md border bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
+                                  >
+                                    <ExternalLink className="size-3" />
+                                    <span>{g.openLocalBtn}</span>
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {isRowPasskey && (
+                            <div className="flex flex-col gap-2.5 rounded-lg border bg-background/90 p-3">
+                              <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+                                <ShieldCheck className="size-4 shrink-0 text-primary" />
+                                <span>{statusMsg}</span>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {hasPasskey ? (
+                                  <>
+                                    <Button size="sm" onClick={runPasskeyLogin} disabled={busy} className="gap-1.5">
+                                      <KeyRound className="size-3.5" />
+                                      <span>{g.passkeyLogin}</span>
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={runPasskeyRegister}
+                                      disabled={busy}
+                                      className="gap-1.5"
+                                    >
+                                      <CheckCircle2 className="size-3.5" />
+                                      <span>{g.passkeyAdd}</span>
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <Button size="sm" onClick={runPasskeyRegister} disabled={busy} className="gap-1.5">
+                                    <KeyRound className="size-3.5" />
+                                    <span>{g.passkeyCreate}</span>
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+                    {scanState.active || step === 'connecting' ? (
+                      <>
+                        <Loader2 className="size-6 animate-spin text-primary" />
+                        <p className="text-xs font-medium text-foreground">{g.detecting}</p>
+                      </>
+                    ) : (
+                      <>
+                        <WifiOff className="size-6 text-muted-foreground/70" />
+                        <p className="max-w-md text-xs text-muted-foreground">{g.lanEmptyHint}</p>
+                      </>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {errorMsg && step === 'offline' && deviceList.length === 0 && (
+                <Alert variant="destructive">
+                  <AlertDescription className="text-xs">{errorMsg}</AlertDescription>
+                </Alert>
+              )}
+
+              {/* Manual URL, Subnet Scanner Controls & Recent Servers */}
+              <section className="flex flex-col gap-3 rounded-xl border bg-card/60 p-4">
+                <div className="text-xs font-semibold text-foreground">{g.manualSectionTitle}</div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[11px] font-medium text-muted-foreground" htmlFor="ai-chat-server-url">
+                    {g.serverUrlLabel}
+                  </label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Input
+                      id="ai-chat-server-url"
+                      value={serverUrl}
+                      onChange={(e) => setServerUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') initiateConnection(true, undefined, false);
+                      }}
+                      className="h-8 font-mono text-xs"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => initiateConnection(true, undefined, false)}
+                      disabled={
+                        busy ||
+                        step === 'blocked_forever' ||
+                        (step === 'cooldown' && cooldownRemaining > 0)
+                      }
+                      className="h-8 shrink-0 gap-1.5 text-xs"
+                    >
+                      <RefreshCw className={busy ? 'size-3.5 animate-spin' : 'size-3.5'} />
+                      <span>
+                        {step === 'blocked_forever'
+                          ? g.blocked
+                          : step === 'cooldown' && cooldownRemaining > 0
+                            ? g.waitSec(cooldownRemaining)
+                            : g.reconnect}
+                      </span>
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Subnet & Port Quick Selectors */}
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-[140px] flex-1">
+                    <label className="mb-1 block text-[11px] text-muted-foreground" htmlFor="lan-subnet-input">
+                      {g.lanSubnetLabel}
+                    </label>
+                    <Input
+                      id="lan-subnet-input"
+                      data-testid="lan-subnet-input"
+                      value={scanSubnet}
+                      onChange={(e) => setScanSubnet(e.target.value)}
+                      placeholder="192.168.1."
+                      className="h-8 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="w-24">
+                    <label className="mb-1 block text-[11px] text-muted-foreground" htmlFor="lan-port-input">
+                      {g.lanPortLabel}
+                    </label>
+                    <Input
+                      id="lan-port-input"
+                      data-testid="lan-port-input"
+                      value={scanPort}
+                      onChange={(e) => setScanPort(e.target.value)}
+                      placeholder="3847"
+                      className="h-8 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {COMMON_SUBNET_PREFIXES.map((prefix) => (
+                    <button
+                      key={prefix}
+                      type="button"
+                      onClick={() => {
+                        setScanSubnet(prefix);
+                        startLanScan({ subnetOverride: prefix });
+                      }}
+                      className={
+                        scanSubnet === prefix
+                          ? 'rounded-full border border-primary bg-primary/12 px-2 py-0.5 font-mono text-[10px] font-medium text-primary'
+                          : 'rounded-full border bg-background px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:border-foreground/30 hover:text-foreground'
+                      }
+                    >
+                      {prefix}*
+                    </button>
+                  ))}
+                </div>
+
+                {recentServers.filter((u) => !deviceList.some((f) => f.url === u)).length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-muted-foreground">{g.lanRecentLabel}:</span>
+                    {recentServers
+                      .filter((u) => !deviceList.some((f) => f.url === u))
+                      .slice(0, 4)
+                      .map((url) => (
+                        <button
+                          key={url}
+                          type="button"
+                          onClick={() => initiateConnection(true, url, false)}
+                          className="rounded-md border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-accent"
+                        >
+                          {url.replace(/^https?:\/\//, '')}
+                        </button>
+                      ))}
+                  </div>
+                )}
+
+                {(scanState.mixedContentBlocked || step === 'offline') && (
+                  <div
+                    data-testid="lan-phone-direct-helper"
+                    className="flex flex-col gap-2 rounded-lg border border-dashed bg-background/70 p-2.5"
+                  >
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
+                      <Smartphone className="size-3.5 shrink-0 text-primary" />
+                      <span>{g.lanPhoneTipTitle}</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
+                    <div className="flex flex-col gap-1.5 sm:flex-row">
+                      <Input
+                        data-testid="lan-direct-input"
+                        value={directLanInput}
+                        onChange={(e) => setDirectLanInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleOpenDirectLan();
+                        }}
+                        placeholder={g.lanDirectInputPlaceholder}
+                        className="h-8 font-mono text-xs"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        data-testid="lan-direct-open-btn"
+                        onClick={handleOpenDirectLan}
+                        disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
+                        className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
+                      >
+                        <ExternalLink className="size-3.5" />
+                        <span>{g.lanDirectOpen}</span>
                       </Button>
                     </div>
                   </div>
-                ))}
-              </div>
-            ) : !scanState.active && scanState.scanned > 0 ? (
-              <p className="text-[11px] text-muted-foreground">{g.lanEmptyHint}</p>
-            ) : null}
+                )}
+              </section>
+            </div>
+          </main>
 
-            {/* Recent remembered servers */}
-            {recentServers.filter((u) => !scanState.found.some((f) => f.url === u)).length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] text-muted-foreground">{g.lanRecentLabel}:</span>
-                {recentServers
-                  .filter((u) => !scanState.found.some((f) => f.url === u))
-                  .slice(0, 4)
-                  .map((url) => (
-                    <button
-                      key={url}
-                      type="button"
-                      onClick={() => initiateConnection(true, url)}
-                      className="rounded-md border bg-background px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-accent"
-                    >
-                      {url.replace(/^https?:\/\//, '')}
-                    </button>
-                  ))}
+          {/* Muted Messenger Composer Preview Strip */}
+          <div className="hidden shrink-0 border-t bg-background/80 px-4 py-2.5 opacity-55 sm:block" aria-hidden="true">
+            <div className="mx-auto flex max-w-2xl items-center gap-2 rounded-xl border bg-muted/30 px-3 py-2">
+              <span className="flex-1 truncate text-xs text-muted-foreground">
+                {g.composerPreviewPlaceholder}
+              </span>
+              <div className="inline-flex h-7 items-center gap-1 rounded-md bg-primary/40 px-2.5 text-xs font-medium text-primary-foreground">
+                <Send className="size-3.5" />
+                <span>{t.send}</span>
               </div>
-            )}
-
-            {/* Mobile HTTPS Mixed-Content Direct-LAN fallback helper */}
-            {(scanState.mixedContentBlocked || step === 'offline') && (
-              <div
-                data-testid="lan-phone-direct-helper"
-                className="flex flex-col gap-2 rounded-md border border-dashed bg-background/70 p-2.5"
-              >
-                <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
-                  <Smartphone className="size-3.5 shrink-0 text-primary" />
-                  <span>{g.lanPhoneTipTitle}</span>
-                </div>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
-                <div className="flex flex-col gap-1.5 sm:flex-row">
-                  <Input
-                    data-testid="lan-direct-input"
-                    value={directLanInput}
-                    onChange={(e) => setDirectLanInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleOpenDirectLan();
-                    }}
-                    placeholder={g.lanDirectInputPlaceholder}
-                    className="h-8 font-mono text-xs"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    data-testid="lan-direct-open-btn"
-                    onClick={handleOpenDirectLan}
-                    disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
-                    className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
-                  >
-                    <ExternalLink className="size-3.5" />
-                    <span>{g.lanDirectOpen}</span>
-                  </Button>
-                </div>
-              </div>
-            )}
+            </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+
+      {/* Bottom Status Bar Preview */}
+      <footer className="flex h-7 shrink-0 items-center justify-between gap-2 border-t bg-muted/30 px-3 text-[11px] text-muted-foreground">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={
+              step === 'passkey'
+                ? 'size-2 shrink-0 rounded-full bg-emerald-500'
+                : scanState.active || step === 'waiting_local' || step === 'connecting'
+                  ? 'size-2 shrink-0 rounded-full bg-primary animate-pulse'
+                  : 'size-2 shrink-0 rounded-full bg-muted-foreground/50'
+            }
+          />
+          <span className="truncate font-medium">
+            {scanState.active ? g.lanProgress(scanState.scanned, scanState.total) : g.notConnectedBadge}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5 font-mono text-[10px]">
+          <Smartphone className="size-3 text-primary" />
+          <span className="max-w-[200px] truncate">{deviceSummaryText}</span>
+        </div>
+      </footer>
     </div>
   );
 }

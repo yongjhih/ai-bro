@@ -27,6 +27,7 @@ function createDefaultState() {
       defaultPermissionMode: 'default',
       sendShortcut: 'enter', // 'enter' | 'shift_enter'
       defaultChatTheme: 'classic',
+      lanAccessPolicy: 'ask', // 'ask' | 'allow'
     },
   };
 }

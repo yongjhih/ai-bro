@@ -29,6 +29,7 @@ import { resolveUploadedFile, saveUploadedFile } from '../services/uploads.js';
 import { fetchLinkPreview } from '../services/link-preview.js';
 import {
   buildLanUrls,
+  extractClientInfo,
   getHealthProbeHost,
   getMdnsHostname,
   isLoopbackHost,
@@ -107,10 +108,16 @@ const BUILT_IN_LOGO_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><defs><linearGradient id="g" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3B82F6"/><stop offset="52%" stop-color="#2563EB"/><stop offset="100%" stop-color="#3730A3"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="15" fill="url(#g)"/><path d="M24 14.5H40C46.35 14.5 51.5 19.65 51.5 26V32.5C51.5 38.85 46.35 44 40 44H25.2L16.3 49.75C14.95 50.62 13.28 49.35 13.78 47.82L15.95 41.25C13.8 39.05 12.5 35.95 12.5 32.5V26C12.5 19.65 17.65 14.5 24 14.5Z" fill="#FFF"/><path d="M20.5 23.8L27.8 29.25L20.5 34.7" stroke="#1E40AF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M39.5 21.4C40.55 25.85 42.4 28.2 46.85 29.25C42.4 30.3 40.55 32.65 39.5 37.1C38.45 32.65 36.6 30.3 32.15 29.25C36.6 28.2 38.45 25.85 39.5 21.4Z" fill="#2563EB"/></svg>';
 const BUILT_IN_FAVICON_URI = `data:image/svg+xml,${encodeURIComponent(BUILT_IN_LOGO_SVG)}`;
 
-function renderBuiltInAuthorizePage(origin, code) {
+function renderBuiltInAuthorizePage(origin, code, device = '', ip = '') {
   const safeOrigin = escapeHtml(origin || '');
   const safeCode = escapeHtml(code || '');
-  return `<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" type="image/svg+xml" href="${BUILT_IN_FAVICON_URI}"><title>ai-chat Local Authorization</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;background:#0b1120;color:#f1f5f9}main{width:min(440px,92vw);background:#111827;border:1px solid #1e293b;border-radius:14px;padding:24px}.hdr{display:flex;align-items:center;gap:10px;margin:0 0 8px}.hdr svg{width:28px;height:28px;flex-shrink:0}h1{font-size:18px;margin:0}p{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}.box{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:16px}.origin{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.code{font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:.2em;margin-top:8px}.row{display:flex;gap:8px;justify-content:flex-end}button{padding:9px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#f1f5f9}.primary{background:#2563eb;border-color:#2563eb;color:#fff}#msg{margin-top:12px;font-size:13px}</style></head><body><main><div class="hdr">${BUILT_IN_LOGO_SVG}<h1>外部網站請求連線至本機 ai-chat</h1></div><p>請確認來源網址與 6 位數核對碼一致。同意後對方瀏覽器將自動彈出 Passkey 完成登入。</p><div class="box"><div class="origin">${safeOrigin}</div><div class="code">${safeCode}</div></div><div class="row"><button id="deny" type="button">拒絕</button><button id="approve" class="primary" type="button">同意連線並繼續 Passkey</button></div><div id="msg"></div><script>const origin=${JSON.stringify(origin || '')};const msg=document.getElementById('msg');async function act(ep,okText){const r=await fetch('/api/auth/'+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin})});msg.textContent=r.ok?okText:'操作失敗';}document.getElementById('approve').onclick=()=>act('origin-approve','已同意授權！請切回原本的網站分頁完成 Passkey 驗證。');document.getElementById('deny').onclick=()=>act('origin-deny','已拒絕本次連線請求。');</script></body></html>`;
+  const safeDevice = escapeHtml(device || '');
+  const safeIp = escapeHtml(ip || '');
+  const deviceLine =
+    safeDevice || safeIp
+      ? `<div style="margin-top:6px;font-size:12px;color:#cbd5e1;font-family:ui-monospace,monospace">${safeDevice}${safeDevice && safeIp ? ' · ' : ''}${safeIp}</div>`
+      : '';
+  return `<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" type="image/svg+xml" href="${BUILT_IN_FAVICON_URI}"><title>ai-chat Local Authorization</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;background:#0b1120;color:#f1f5f9}main{width:min(440px,92vw);background:#111827;border:1px solid #1e293b;border-radius:14px;padding:24px}.hdr{display:flex;align-items:center;gap:10px;margin:0 0 8px}.hdr svg{width:28px;height:28px;flex-shrink:0}h1{font-size:18px;margin:0}p{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}.box{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:16px}.origin{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.code{font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:.2em;margin-top:8px}.row{display:flex;gap:8px;justify-content:flex-end}button{padding:9px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#f1f5f9}.primary{background:#2563eb;border-color:#2563eb;color:#fff}#msg{margin-top:12px;font-size:13px}</style></head><body><main><div class="hdr">${BUILT_IN_LOGO_SVG}<h1>外部網站請求連線至本機 ai-chat</h1></div><p>請確認來源網址、連線裝置與 6 位數核對碼一致。同意後對方瀏覽器將自動彈出 Passkey 完成登入。</p><div class="box"><div class="origin">${safeOrigin}</div>${deviceLine}<div class="code">${safeCode}</div></div><div class="row"><button id="deny" type="button">拒絕</button><button id="approve" class="primary" type="button">同意連線並繼續 Passkey</button></div><div id="msg"></div><script>const origin=${JSON.stringify(origin || '')};const msg=document.getElementById('msg');async function act(ep,okText){const r=await fetch('/api/auth/'+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin})});msg.textContent=r.ok?okText:'操作失敗';}document.getElementById('approve').onclick=()=>act('origin-approve','已同意授權！請切回原本的網站分頁完成 Passkey 驗證。');document.getElementById('deny').onclick=()=>act('origin-deny','已拒絕本次連線請求。');</script></body></html>`;
 }
 
 function serveStaticWeb(config, pathname, res) {
@@ -294,16 +301,42 @@ export async function createApp(overrides = {}) {
       if (pathname === '/api/auth/origin-status' && req.method === 'GET') {
         const targetOrigin = origin || reqUrl.searchParams.get('origin');
         if (!targetOrigin) return sendJson(res, 400, { error: 'origin is required' }, corsHeaders);
-        return sendJson(res, 200, auth.getOriginStatus(targetOrigin), corsHeaders);
+        const clientInfo = extractClientInfo(req);
+        const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
+        return sendJson(
+          res,
+          200,
+          {
+            ...auth.getOriginStatus(targetOrigin),
+            lanAccessPolicy,
+            clientInfo: {
+              ip: clientInfo.ip,
+              deviceName: clientInfo.deviceName,
+              isLanClient: clientInfo.isLanClient,
+            },
+          },
+          corsHeaders,
+        );
       }
 
       if (pathname === '/api/auth/origin-request' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
         if (!targetOrigin) return sendJson(res, 400, { error: 'Origin is required' }, corsHeaders);
+        const clientInfo = extractClientInfo(req);
+        const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
         const result = auth.requestOriginAccess(targetOrigin, {
-          userAgent: String(req.headers['user-agent'] || ''),
+          userAgent: clientInfo.userAgent,
+          clientIp: clientInfo.ip,
+          deviceName: clientInfo.deviceName,
+          isLanClient: clientInfo.isLanClient,
+          autoApproveLan: lanAccessPolicy === 'allow',
         });
+        const clientSummary = {
+          ip: clientInfo.ip,
+          deviceName: clientInfo.deviceName,
+          isLanClient: clientInfo.isLanClient,
+        };
         if (result.status === 'blocked_forever') {
           broadcast('auth.clients_updated', { type: 'request_blocked_forever', origin: result.origin });
           return sendJson(
@@ -311,6 +344,8 @@ export async function createApp(overrides = {}) {
             403,
             {
               ...result,
+              lanAccessPolicy,
+              clientInfo: clientSummary,
               error: `Origin "${result.origin}" is permanently blocked locally.`,
             },
             corsHeaders,
@@ -324,17 +359,29 @@ export async function createApp(overrides = {}) {
             429,
             {
               ...result,
+              lanAccessPolicy,
+              clientInfo: clientSummary,
               error: `Origin "${result.origin}" was recently revoked or denied. Please wait ${result.retryAfterSec}s before requesting access again.`,
             },
             { ...corsHeaders, 'Retry-After': String(result.retryAfterSec) },
           );
         }
+        if (result.status === 'approved' && result.autoApproved) {
+          broadcast('auth.clients_updated', { type: 'origin_auto_approved', origin: result.origin });
+        }
         let authorizeUrl = null;
         if (result.status === 'pending') {
           const addr = server.address();
           const boundPort = typeof addr === 'object' && addr ? addr.port : config.port;
-          authorizeUrl = `http://${config.host}:${boundPort}/authorize?origin=${encodeURIComponent(result.origin)}&code=${encodeURIComponent(result.code)}`;
-          broadcast('auth.origin_requested', result);
+          const localHost = getHealthProbeHost(config.host);
+          const q = new URLSearchParams({
+            origin: result.origin,
+            code: result.code || '',
+            device: clientInfo.deviceName,
+            ip: clientInfo.ip,
+          });
+          authorizeUrl = `http://${localHost}:${boundPort}/authorize?${q.toString()}`;
+          broadcast('auth.origin_requested', { ...result, clientInfo: clientSummary });
           broadcast('auth.clients_updated', { type: 'origin_requested', origin: result.origin });
           const now = Date.now();
           const lastPopup = lastAuthPopupByOrigin.get(result.origin) || 0;
@@ -346,7 +393,12 @@ export async function createApp(overrides = {}) {
             openAuthPrompt(authorizeUrl, result);
           }
         }
-        return sendJson(res, 200, { ...result, authorizeUrl }, corsHeaders);
+        return sendJson(
+          res,
+          200,
+          { ...result, authorizeUrl, lanAccessPolicy, clientInfo: clientSummary },
+          corsHeaders,
+        );
       }
 
       if (pathname === '/api/auth/origin-approve' && req.method === 'POST') {
@@ -469,10 +521,13 @@ export async function createApp(overrides = {}) {
       if (pathname === '/api/auth/passkey/register/verify' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
+        const clientInfo = extractClientInfo(req);
         const result = auth.verifyRegistration({
           ...body,
           origin: targetOrigin,
-          userAgent: String(req.headers['user-agent'] || ''),
+          userAgent: clientInfo.userAgent,
+          clientIp: clientInfo.ip,
+          deviceName: clientInfo.deviceName,
         });
         broadcast('auth.clients_updated', { type: 'passkey_registered', origin: targetOrigin });
         return sendJson(res, 200, result, corsHeaders);
@@ -487,10 +542,13 @@ export async function createApp(overrides = {}) {
       if (pathname === '/api/auth/passkey/login/verify' && req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetOrigin = origin || body.origin;
+        const clientInfo = extractClientInfo(req);
         const result = auth.verifyLogin({
           ...body,
           origin: targetOrigin,
-          userAgent: String(req.headers['user-agent'] || ''),
+          userAgent: clientInfo.userAgent,
+          clientIp: clientInfo.ip,
+          deviceName: clientInfo.deviceName,
         });
         broadcast('auth.clients_updated', { type: 'client_logged_in', origin: targetOrigin });
         return sendJson(res, 200, result, corsHeaders);
@@ -581,6 +639,8 @@ export async function createApp(overrides = {}) {
         const lanBound = !isLoopbackHost(config.host);
         const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
         const displayHost = getHealthProbeHost(config.host);
+        const clientInfo = extractClientInfo(req);
+        const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
         return sendJson(
           res,
           200,
@@ -594,6 +654,12 @@ export async function createApp(overrides = {}) {
             port: apiPort,
             lanBound,
             lanUrls,
+            lanAccessPolicy,
+            clientInfo: {
+              ip: clientInfo.ip,
+              deviceName: clientInfo.deviceName,
+              isLanClient: clientInfo.isLanClient,
+            },
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
             apiUrl: lanUrls[0] || `http://${displayHost}:${apiPort}`,
             webUrl:
@@ -622,6 +688,7 @@ export async function createApp(overrides = {}) {
         const lanBound = !isLoopbackHost(config.host);
         const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
         const displayHost = getHealthProbeHost(config.host);
+        const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
         return sendJson(
           res,
           200,
@@ -634,6 +701,7 @@ export async function createApp(overrides = {}) {
             port: apiPort,
             lanBound,
             lanUrls,
+            lanAccessPolicy,
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
             serveWeb: config.serveWeb,
             apiUrl: `http://${displayHost}:${apiPort}`,
@@ -1132,6 +1200,12 @@ export async function createApp(overrides = {}) {
         if (typeof body.defaultChatTheme === 'string' && CANONICAL_CHAT_THEMES.includes(body.defaultChatTheme)) {
           allowed.defaultChatTheme = body.defaultChatTheme;
         }
+        if (
+          (body.lanAccessPolicy === 'ask' || body.lanAccessPolicy === 'allow') &&
+          (!origin || localOrigin)
+        ) {
+          allowed.lanAccessPolicy = body.lanAccessPolicy;
+        }
         const settings = store.updateSettings(allowed);
         return sendJson(res, 200, { settings }, corsHeaders);
       }
@@ -1304,8 +1378,10 @@ export async function createApp(overrides = {}) {
         if (pathname === '/authorize' && req.method === 'GET') {
           const authOrigin = reqUrl.searchParams.get('origin') || '';
           const authCode = reqUrl.searchParams.get('code') || '';
+          const authDevice = reqUrl.searchParams.get('device') || '';
+          const authIp = reqUrl.searchParams.get('ip') || '';
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-          res.end(renderBuiltInAuthorizePage(authOrigin, authCode));
+          res.end(renderBuiltInAuthorizePage(authOrigin, authCode, authDevice, authIp));
           return;
         }
         return sendJson(

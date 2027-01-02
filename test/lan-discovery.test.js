@@ -10,7 +10,10 @@ import {
   getLanIpv4Addresses,
   getMdnsHostname,
   isLanBindHost,
+  isLanOrLoopbackIp,
   isLoopbackHost,
+  normalizeClientIp,
+  parseClientDeviceName,
 } from '../src/services/network.js';
 
 test('network helpers enumerate private LAN IPv4s, build LAN URLs, and resolve loopback probe host', () => {
@@ -46,6 +49,22 @@ test('network helpers enumerate private LAN IPv4s, build LAN URLs, and resolve l
       'http://10.0.0.15:3847',
       'http://MacBook-Pro.local:3847',
     ],
+  );
+
+  // Client device & IP classification helpers
+  assert.equal(normalizeClientIp('::ffff:192.168.86.104'), '192.168.86.104');
+  assert.equal(normalizeClientIp('::1'), '127.0.0.1');
+  assert.equal(isLanOrLoopbackIp('::ffff:192.168.86.104'), true);
+  assert.equal(isLanOrLoopbackIp('10.0.0.8'), true);
+  assert.equal(isLanOrLoopbackIp('172.20.10.2'), true);
+  assert.equal(isLanOrLoopbackIp('8.8.8.8'), false);
+  assert.equal(
+    parseClientDeviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'),
+    'iPhone · Safari',
+  );
+  assert.equal(
+    parseClientDeviceName('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'),
+    'Android Phone · Chrome',
   );
 });
 
@@ -106,7 +125,80 @@ test('GET /api/discover exposes lightweight beacon with Private Network Access C
     const localHealth = await (await fetch(`${addr.apiUrl}/api/health`)).json();
     assert.equal(localHealth.ok, true);
     assert.equal(localHealth.lanBound, false);
+    assert.equal(localHealth.lanAccessPolicy, 'ask');
     assert.ok(Array.isArray(localHealth.lanUrls));
+
+    // 5. Under default 'ask' policy, origin-request records client device + IP on pending request & authorizeUrl
+    const iphoneUa =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    const askReqRes = await fetch(`${addr.apiUrl}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://yongjhih.github.io',
+        'User-Agent': iphoneUa,
+      },
+      body: JSON.stringify({ origin: 'https://yongjhih.github.io' }),
+    });
+    assert.equal(askReqRes.status, 200);
+    const askData = await askReqRes.json();
+    assert.equal(askData.status, 'pending');
+    assert.equal(askData.clientInfo.deviceName, 'iPhone · Safari');
+    assert.equal(askData.clientInfo.ip, '127.0.0.1');
+    assert.ok(String(askData.authorizeUrl).includes('device=iPhone'));
+    assert.ok(String(askData.authorizeUrl).includes('ip=127.0.0.1'));
+
+    const originsBefore = await (await fetch(`${addr.apiUrl}/api/auth/origins`)).json();
+    assert.equal(originsBefore.pending[0].deviceName, 'iPhone · Safari');
+    assert.equal(originsBefore.pending[0].clientIp, '127.0.0.1');
+
+    // 6. Switching lanAccessPolicy to 'allow' auto-approves LAN/loopback origin-request without popup
+    const patchRes = await fetch(`${addr.apiUrl}/api/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lanAccessPolicy: 'allow' }),
+    });
+    assert.equal(patchRes.status, 200);
+    const patched = await patchRes.json();
+    assert.equal(patched.settings.lanAccessPolicy, 'allow');
+
+    const discAllow = await (
+      await fetch(`${addr.apiUrl}/api/discover`, {
+        headers: { Origin: 'https://example.org', 'User-Agent': iphoneUa },
+      })
+    ).json();
+    assert.equal(discAllow.lanAccessPolicy, 'allow');
+    assert.equal(discAllow.clientInfo.deviceName, 'iPhone · Safari');
+    assert.equal(discAllow.clientInfo.isLanClient, true);
+
+    const autoRes = await fetch(`${addr.apiUrl}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://example.org',
+        'User-Agent': iphoneUa,
+      },
+      body: JSON.stringify({ origin: 'https://example.org' }),
+    });
+    assert.equal(autoRes.status, 200);
+    const autoData = await autoRes.json();
+    assert.equal(autoData.status, 'approved');
+    assert.equal(autoData.autoApproved, true);
+
+    // 7. Revoking with forever block STILL overrides lanAccessPolicy='allow'
+    await fetch(`${addr.apiUrl}/api/auth/origin-revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ origin: 'https://example.org', forever: true }),
+    });
+    const blockedRes = await fetch(`${addr.apiUrl}/api/auth/origin-request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://example.org' },
+      body: JSON.stringify({ origin: 'https://example.org' }),
+    });
+    assert.equal(blockedRes.status, 403);
+    const blockedData = await blockedRes.json();
+    assert.equal(blockedData.status, 'blocked_forever');
   } finally {
     await app.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
