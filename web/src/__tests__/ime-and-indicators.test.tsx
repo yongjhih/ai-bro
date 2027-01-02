@@ -4007,4 +4007,79 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(clean).not.toMatch(/[⣾⣽⣻⢿]/);
     expect(clean).toContain('https://github.com/yongjhih/ai-chat/pull/66');
   });
+
+  it('keeps mobile header and composer spacious like FB Messenger even when running with 73 PRs', () => {
+    const sess: SessionDetail = {
+      id: 'agy:mobile-stress-73',
+      adapterId: 'agy',
+      projectId: '/tmp/ai-bro',
+      projectPath: '/tmp/ai-bro',
+      projectName: 'ai-bro',
+      gitBranch: 'main',
+      title: 'ai-bro：如果重來一次，第一天可以這樣說',
+      defaultTitle: 'ai-bro：如果重來一次，第一天可以這樣說',
+      isRenamed: false,
+      lastPreview: 'running...',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'gemini-4-neon-high',
+      permissionMode: 'default',
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'running',
+      attentionAuto: 'running',
+      attentionOverridden: false,
+      attentionReason: 'running',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'background',
+      runtime: { pid: 1234 },
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      hasDraft: false,
+      pendingQueueCount: 0,
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      resources: {
+        attachments: [],
+        prs: Array.from({ length: 73 }, (_, i) => ({
+          repo: 'yongjhih/ai-chat',
+          number: i + 1,
+          url: `https://github.com/yongjhih/ai-chat/pull/${i + 1}`,
+        })),
+        issues: [],
+        repos: [],
+        links: [],
+        totalCount: 87,
+      },
+      messages: [],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        isPhone={true}
+        sidebarOpen={false}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('mobile-back-to-list-btn')).toBeTruthy();
+    expect(screen.getByTestId('mobile-header-status-subtitle').textContent).toContain('ai-bro');
+    expect(screen.getByTestId('inspector-resource-count-badge').textContent).toBe('87');
+    const ta = screen.getByPlaceholderText('輸入訊息…') as HTMLTextAreaElement;
+    expect(ta).toBeTruthy();
+    expect(screen.getByTestId('composer-stop-btn')).toBeTruthy();
+  });
 });

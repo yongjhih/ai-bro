@@ -116,7 +116,7 @@ export function normalizeTerminalOutput(rawText) {
 }
 
 const AGY_LEAKED_SYSTEM_RE =
-  /(?:^|\r?\n)(?:user\r?\n)?The following is a <SYSTEM_MESSAGE> not actually sent by the user\.[^\n]*\r?\n[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)|<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>|$)/g;
+  /(?:^|\r?\n)(?:user\r?\n)?The following is a <SYSTEM_MESSAGE> not actually sent by the user\.[^\n]*\r?\n[\s\S]*?(?:<\/SYSTEM_MESSAGE>(?:\s*model)?|$)|<SYSTEM_MESSAGE>[\s\S]*?(?:<\/SYSTEM_MESSAGE>(?:\s*model)?|$)/g;
 
 /**
  * Splits any leaked `<SYSTEM_MESSAGE>` blocks out of an Antigravity `PLANNER_RESPONSE.content`
@@ -143,7 +143,7 @@ export function splitAgySystemMessages(rawContent) {
     }
     const rawSys = match[0]
       .replace(/^(?:\r?\n)?(?:user\r?\n)?The following is a <SYSTEM_MESSAGE> not actually sent by the user\.[^\n]*\r?\n*/i, '')
-      .replace(/<\/?SYSTEM_MESSAGE>/gi, '')
+      .replace(/<\/?SYSTEM_MESSAGE>(?:\s*model)?/gi, '')
       .trim();
     if (rawSys) {
       systemBlocks.push({

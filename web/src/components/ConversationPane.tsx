@@ -1067,7 +1067,7 @@ export function ConversationPane({
                 )}
                 <UnreadDot unread={session.unread} label={t.filterUnread} />
                 {renaming ? (
-                  <div className="flex items-center gap-1">
+                  <div className="flex min-w-0 flex-1 items-center gap-1">
                     <Input
                       value={renameValue}
                       onChange={(e) => setRenameValue(e.target.value)}
@@ -1078,10 +1078,10 @@ export function ConversationPane({
                         if (e.key === 'Escape') setRenaming(false);
                       }}
                       placeholder={t.renamePlaceholder}
-                      className="h-7 w-56 text-xs"
+                      className="h-7 min-w-0 flex-1 text-xs sm:w-56 sm:flex-none"
                       autoFocus
                     />
-                    <Button size="sm" className="h-7 px-2 text-xs" onClick={handleSaveRename}>
+                    <Button size="sm" className="h-7 shrink-0 px-2 text-xs" onClick={handleSaveRename}>
                       {t.save}
                     </Button>
                   </div>
@@ -1092,11 +1092,33 @@ export function ConversationPane({
                       setRenameValue(session.title);
                       setRenaming(true);
                     }}
-                    className="group flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-muted"
+                    className="group flex min-w-0 flex-1 flex-col justify-center rounded px-1 py-0.5 text-left hover:bg-muted sm:flex-none sm:flex-row sm:items-center sm:gap-1.5"
                     title={t.rename}
                   >
-                    <h1 className="truncate text-sm font-semibold">{session.title}</h1>
-                    <Pencil className="size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100" />
+                    <h1 className="truncate text-sm font-semibold leading-tight">{session.title}</h1>
+                    <Pencil className="hidden size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 sm:inline" />
+                    {/* Compact FB Messenger-style status subtitle on phone (< sm) */}
+                    <span
+                      data-testid="mobile-header-status-subtitle"
+                      className="flex items-center gap-1 truncate text-[10px] leading-tight text-muted-foreground sm:hidden"
+                    >
+                      <span
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          session.attention === 'running'
+                            ? 'animate-pulse bg-[var(--status-running)]'
+                            : session.attention === 'needs_input' || session.attention === 'needs_approval'
+                              ? 'bg-[var(--status-waiting)]'
+                              : session.attention === 'error'
+                                ? 'bg-[var(--status-error)]'
+                                : 'bg-muted-foreground/60',
+                        )}
+                      />
+                      <span className="truncate">
+                        {t.attention[session.attention]}
+                        {session.projectName ? ` · ${session.projectName}` : ''}
+                      </span>
+                    </span>
                   </button>
                 )}
 
@@ -1131,19 +1153,21 @@ export function ConversationPane({
 
         {/* Right Controls */}
         {session && (
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-            {/* Session files, mentioned PRs, issues, repos, and links viewer */}
-            <SessionResourcesPopover
-              resources={effectiveResources}
-              sessionId={session.id}
-              locale={locale}
-              onQuoteToComposer={handleQuoteResourceToComposer}
-            />
+          <div className="flex shrink-0 items-center gap-0.5 sm:gap-1.5">
+            {/* Session files, mentioned PRs, issues, repos, and links popover (desktop/tablet md+; phones use the full-height slide-over Inspector drawer) */}
+            <div className="hidden md:inline-flex">
+              <SessionResourcesPopover
+                resources={effectiveResources}
+                sessionId={session.id}
+                locale={locale}
+                onQuoteToComposer={handleQuoteResourceToComposer}
+              />
+            </div>
 
-            {/* Attention dropdown (manual override supported!) */}
+            {/* Attention dropdown (sm+; phone shows Messenger-style status subtitle under title) */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" className="inline-flex items-center gap-1 rounded-full focus:outline-none">
+                <button type="button" className="hidden items-center gap-1 rounded-full focus:outline-none sm:inline-flex">
                   <AttentionBadge attention={session.attention} locale={locale} />
                 </button>
               </DropdownMenuTrigger>
@@ -1184,7 +1208,7 @@ export function ConversationPane({
                 variant="outline"
                 size="sm"
                 data-testid="hibernate-wake-toggle"
-                className="h-7 gap-1.5 border-[var(--status-hibernated)]/45 bg-[var(--status-hibernated)]/10 px-2.5 text-xs font-medium text-[var(--status-hibernated)] hover:bg-[var(--status-hibernated)]/18"
+                className="hidden h-7 gap-1.5 border-[var(--status-hibernated)]/45 bg-[var(--status-hibernated)]/10 px-2.5 text-xs font-medium text-[var(--status-hibernated)] hover:bg-[var(--status-hibernated)]/18 sm:inline-flex"
                 onClick={() => triggerControl({ type: 'wake' })}
                 title={t.recallSession}
               >
@@ -1319,18 +1343,18 @@ export function ConversationPane({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Jump to live terminal (supports cmux, iTerm2, and Terminal.app across Claude Code & agy) */}
+            {/* Jump to live terminal (sm+; available in More menu on phone) */}
             {session.runtimeKind !== 'ended' && !session.hibernated && (
               <Button
                 variant="outline"
                 size="sm"
                 data-testid="jump-to-terminal-btn"
-                className="h-7 gap-1 px-2 text-xs"
+                className="hidden h-7 gap-1 px-2 text-xs sm:inline-flex"
                 onClick={() => triggerControl({ type: 'jump_to_terminal' })}
                 title={t.jumpTerminal}
               >
                 <Terminal className="size-3.5" />
-                <span className="hidden sm:inline">{t.jumpTerminal}</span>
+                <span className="hidden md:inline">{t.jumpTerminal}</span>
               </Button>
             )}
 
@@ -1361,6 +1385,15 @@ export function ConversationPane({
                     <DropdownMenuItem onClick={() => triggerControl({ type: 'interrupt' })}>
                       <Square className="mr-2 size-3.5" />
                       {t.interrupt}
+                    </DropdownMenuItem>
+                  )}
+                  {session.runtimeKind !== 'ended' && !session.hibernated && (
+                    <DropdownMenuItem
+                      className="sm:hidden"
+                      onClick={() => triggerControl({ type: 'jump_to_terminal' })}
+                    >
+                      <Terminal className="mr-2 size-3.5" />
+                      {t.jumpTerminal}
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem
@@ -1409,17 +1442,25 @@ export function ConversationPane({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Right inspector toggle (Files & Links / Usage / Pinned) */}
+            {/* Right inspector toggle (Files & Links / Usage / Pinned) with subtle count badge on < md */}
             <Button
               variant={inspectorOpen ? 'secondary' : 'ghost'}
               size="icon"
-              className="size-8"
+              className="relative size-8"
               data-testid="inspector-toggle-btn"
               onClick={() => setInspectorOpen((v) => !v)}
               title={`${t.resourcesTab} / ${t.sessionUsage} / ${t.pinnedMessages}`}
               aria-label="Toggle session details"
             >
               <BarChart3 className="size-4" />
+              {(effectiveResources?.totalCount || 0) > 0 && (
+                <span
+                  data-testid="inspector-resource-count-badge"
+                  className="pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold leading-none text-primary-foreground md:hidden"
+                >
+                  {effectiveResources!.totalCount > 99 ? '99+' : effectiveResources!.totalCount}
+                </span>
+              )}
             </Button>
           </div>
         )}
@@ -2142,9 +2183,9 @@ export function ConversationPane({
               </div>
             )}
 
-            {/* Composer — full-width Messenger bar */}
-            <div className="border-t bg-background px-5 py-3">
-              <div className="flex w-full flex-col gap-2">
+            {/* Composer — full-width Messenger bar (safe-bottom flush on phone!) */}
+            <div className="safe-bottom border-t bg-background px-2.5 pt-2 pb-2 sm:px-5 sm:py-3">
+              <div className="flex w-full flex-col gap-1.5 sm:gap-2">
                 {quotedMessage && (
                   <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs">
                     <div className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -2209,8 +2250,8 @@ export function ConversationPane({
                 )}
 
                 {/* Compact inline Model & Permission Mode controls right next to the composer */}
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                  <label className="inline-flex items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] text-muted-foreground sm:flex-wrap sm:gap-2 sm:pb-0">
+                  <label className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
                     <Cpu className="size-3 shrink-0 text-muted-foreground" />
                     <select
                       data-testid="composer-model-select"
@@ -2220,7 +2261,7 @@ export function ConversationPane({
                         const nextModel = e.target.value;
                         if (nextModel) triggerControl({ type: 'switch_model', model: nextModel });
                       }}
-                      className="max-w-[180px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none"
+                      className="max-w-[145px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none sm:max-w-[180px]"
                     >
                       {getModelOptions(session.adapterId, session.model, locale).map((opt) => (
                         <option key={opt.value || '__default'} value={opt.value}>
@@ -2229,7 +2270,7 @@ export function ConversationPane({
                       ))}
                     </select>
                   </label>
-                  <label className="inline-flex items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
+                  <label className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
                     <Shield className="size-3 shrink-0 text-muted-foreground" />
                     <select
                       data-testid="composer-permission-select"
@@ -2238,7 +2279,7 @@ export function ConversationPane({
                       onChange={(e) => {
                         triggerControl({ type: 'switch_mode', mode: e.target.value });
                       }}
-                      className="max-w-[160px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none"
+                      className="max-w-[130px] bg-transparent pr-1 text-[11px] font-medium text-foreground outline-none sm:max-w-[160px]"
                     >
                       {getPermissionModeOptions(session.adapterId, locale).map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -2249,7 +2290,7 @@ export function ConversationPane({
                   </label>
                 </div>
 
-                <div className="flex items-end gap-2">
+                <div className="flex items-end gap-1.5 sm:gap-2">
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -2264,7 +2305,7 @@ export function ConversationPane({
                     type="button"
                     variant="outline"
                     size="icon"
-                    className="size-11 shrink-0"
+                    className="size-10 shrink-0 rounded-full sm:size-11 sm:rounded-md"
                     disabled={uploading}
                     onClick={() => fileInputRef.current?.click()}
                     title={uploading ? t.uploading : t.uploadFile}
@@ -2277,9 +2318,17 @@ export function ConversationPane({
                     value={draft}
                     maxHeightPx={composerMaxHeight}
                     placeholder={
-                      sendShortcut === 'shift_enter'
-                        ? t.composerPlaceholderShiftEnter
-                        : t.composerPlaceholder
+                      isPhone
+                        ? locale === 'zh-TW'
+                          ? '輸入訊息…'
+                          : locale === 'ja'
+                            ? 'メッセージを入力…'
+                            : locale === 'ko'
+                              ? '메시지 입력…'
+                              : 'Message…'
+                        : sendShortcut === 'shift_enter'
+                          ? t.composerPlaceholderShiftEnter
+                          : t.composerPlaceholder
                     }
                     vimMode={vimMode}
                     vimPending={vimPending}
@@ -2458,20 +2507,22 @@ export function ConversationPane({
                       data-testid="composer-stop-btn"
                       disabled={interrupting}
                       onClick={() => triggerControl({ type: 'interrupt' })}
-                      className="h-11 shrink-0 gap-1.5 border-destructive/40 px-3 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      className="size-10 shrink-0 gap-1.5 rounded-full border-destructive/40 p-0 text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-11 sm:w-auto sm:rounded-md sm:px-3"
                       title={t.stopThinking}
+                      aria-label={t.stopThinking}
                     >
                       <Square className="size-3.5 fill-current" />
-                      <span>{interrupting ? t.stoppingThinking : t.stopThinking}</span>
+                      <span className="hidden sm:inline">{interrupting ? t.stoppingThinking : t.stopThinking}</span>
                     </Button>
                   )}
                   <Button
                     onClick={handleSend}
                     disabled={(!draft.trim() && attachments.length === 0) || uploading}
-                    className="chat-accent-btn h-11 shrink-0 gap-1.5 border-0 px-3 sm:px-4"
+                    className="chat-accent-btn size-10 shrink-0 gap-1.5 rounded-full border-0 p-0 sm:h-11 sm:w-auto sm:rounded-md sm:px-4"
+                    aria-label={t.send}
                   >
                     <Send className="size-4" />
-                    <span className="hidden xs:inline sm:inline">{t.send}</span>
+                    <span className="hidden sm:inline">{t.send}</span>
                   </Button>
                 </div>
               </div>
