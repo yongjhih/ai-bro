@@ -45,11 +45,52 @@
         </div>
       </div>
 
-      <div class="media-frame">
-        <video controls autoplay muted loop playsinline poster="./assets/messenger.png?v=20270102d">
-          <source src="./assets/demo.mp4?v=20270102d" type="video/mp4" />
-          <img src="./assets/messenger.png?v=20270102d" alt="ai-chat Messenger UI" />
-        </video>
+      <div class="hero-stage">
+        <div class="device-card">
+          <div class="device-label">
+            <span class="device-dot" aria-hidden="true"></span>
+            <span data-i18n="hero.demo.desktop">電腦版實機錄屏（Desktop）</span>
+          </div>
+          <div class="media-frame">
+            <video
+              controls
+              autoplay
+              muted
+              loop
+              playsinline
+              width="1280"
+              height="800"
+              poster="./assets/messenger.png?v=20270102e"
+            >
+              <source src="./assets/demo.mp4?v=20270102e" type="video/mp4" />
+              <img src="./assets/messenger.png?v=20270102e" width="1440" height="900" alt="ai-chat Desktop Messenger UI" />
+            </video>
+          </div>
+        </div>
+
+        <div class="device-card device-card-phone">
+          <div class="device-label">
+            <span class="device-dot" aria-hidden="true"></span>
+            <span data-i18n="hero.demo.mobile">手機版實機錄屏（Mobile）</span>
+          </div>
+          <div class="phone-frame">
+            <div class="phone-screen">
+              <video
+                controls
+                autoplay
+                muted
+                loop
+                playsinline
+                width="540"
+                height="1168"
+                poster="./assets/mobile-chat.png?v=20270102e"
+              >
+                <source src="./assets/demo-mobile.mp4?v=20270102e" type="video/mp4" />
+                <img src="./assets/mobile-chat.png?v=20270102e" width="620" height="1342" alt="ai-chat Mobile Messenger UI" />
+              </video>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -64,6 +105,7 @@
 
     <section class="section" id="tools">
       <h2 data-i18n-html="tools.h2">跨工具統一收斂：不只 Claude Code，也支援 agy、Codex 與 opencode</h2>
+      <div class="table-scroll">
       <table class="compare-table">
         <thead>
           <tr>
@@ -100,10 +142,12 @@
           </tr>
         </tbody>
       </table>
+      </div>
     </section>
 
     <section class="section" id="install">
       <h2 data-i18n="install.h2">桌面版 vs 伺服器套件：我該裝哪一個？</h2>
+      <div class="table-scroll">
       <table class="compare-table">
         <thead>
           <tr>
@@ -128,17 +172,128 @@
           </tr>
         </tbody>
       </table>
+      </div>
     </section>
 
-    <section class="section">
-      <h2 data-i18n="shots.h2">實機畫面截圖</h2>
-      <div class="two-col">
-        <figure class="media-frame" style="margin:0">
-          <img src="./assets/messenger.png?v=20270102d" alt="ai-chat Messenger workspace with project tree, model & permission pickers, and status bar" />
-        </figure>
-        <figure class="media-frame" style="margin:0">
-          <img src="./assets/usage.png?v=20270102d" alt="ai-chat Usage analytics charts, token composition, and billing overview" />
-        </figure>
+    <section class="section" id="showcase">
+      <h2 data-i18n="shots.h2">電腦與手機實機畫面特色</h2>
+
+      <div class="showcase-group">
+        <div class="showcase-heading">
+          <h3 data-i18n="shots.desktop.h3">電腦版特色（Desktop / Tablet / Foldable）</h3>
+          <span data-i18n="shots.desktop.sub">多工具統一專案樹、獨立狀態／未讀／休眠標記、rejson 遞迴展開、一鍵引用與用量圖表</span>
+        </div>
+        <div class="three-col">
+          <figure class="shot-card">
+            <div class="media-frame">
+              <img
+                src="./assets/messenger.png?v=20270102e"
+                width="1440"
+                height="900"
+                loading="lazy"
+                alt="ai-chat Desktop Messenger workspace with session avatars, orthogonal badges, subagents, AskUserQuestion choices, and Files & Links inspector"
+              />
+            </div>
+            <figcaption>
+              <strong data-i18n="shots.d1.title">通訊軟體主介面 &amp; 右側資源欄</strong>
+              <span data-i18n="shots.d1.desc">獨立呈現「待處理／未讀／已休眠」、子代理自動收折、專屬頭像與選擇題互動，右側一覽提及 PR、連結並支援一鍵引用。</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <div class="media-frame">
+              <img
+                src="./assets/desktop-theme-rejson.png?v=20270102e"
+                width="1440"
+                height="900"
+                loading="lazy"
+                alt="ai-chat per-conversation Messenger chat theme picker, rejson JWT recursive decoding, and one-click PR quote in composer"
+              />
+            </div>
+            <figcaption>
+              <strong data-i18n="shots.d2.title">個別聊天窗佈景 &amp; rejson 自動解碼</strong>
+              <span data-i18n="shots.d2.desc">每個對話可獨立套用 Classic、Ocean、Lavender 等 Messenger 佈景；巢狀 JSON／JWT／Base64 自動以 rejson 樹狀展開。</span>
+            </figcaption>
+          </figure>
+
+          <figure class="shot-card">
+            <div class="media-frame">
+              <img
+                src="./assets/usage.png?v=20270102e"
+                width="1440"
+                height="900"
+                loading="lazy"
+                alt="ai-chat Usage analytics charts, token composition bar, and automatic billing detection"
+              />
+            </div>
+            <figcaption>
+              <strong data-i18n="shots.d3.title">即時用量圖表 &amp; 自動計費辨識</strong>
+              <span data-i18n="shots.d3.desc">自動判斷訂閱／API Key／雲端／企業閘道，呈現每日 Token 與花費趨勢、快取命中比例與模型分佈。</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="showcase-group">
+        <div class="showcase-heading">
+          <h3 data-i18n="shots.mobile.h3">手機版特色（iPhone / Android 響應式 FB Messenger 體驗）</h3>
+          <span data-i18n="shots.mobile.sub">單欄全寬清單 ↔ 對話切換、同埠 HTTP/HTTPS 免煩惱連線、嚴格鎖定無橫向捲動與全高滑出抽屜</span>
+        </div>
+        <div class="mobile-grid">
+          <figure class="mobile-shot-card">
+            <div class="phone-frame">
+              <div class="phone-screen">
+                <img
+                  src="./assets/mobile-list.png?v=20270102e"
+                  width="620"
+                  height="1342"
+                  loading="lazy"
+                  alt="ai-chat Mobile full-width chat list with avatars, filter pills, subagents, and orthogonal status badges"
+                />
+              </div>
+            </div>
+            <figcaption>
+              <strong data-i18n="shots.m1.title">手機全寬對話清單</strong>
+              <span data-i18n="shots.m1.desc">一打開即見 Claude Code、agy、Codex 所有對話與待辦，快速篩選「等我處理／未讀／已休眠」。</span>
+            </figcaption>
+          </figure>
+
+          <figure class="mobile-shot-card">
+            <div class="phone-frame">
+              <div class="phone-screen">
+                <img
+                  src="./assets/mobile-chat.png?v=20270102e"
+                  width="620"
+                  height="1342"
+                  loading="lazy"
+                  alt="ai-chat Mobile FB Messenger conversation view with Ocean theme, wrapped links, AskUserQuestion choices, and circular composer"
+                />
+              </div>
+            </div>
+            <figcaption>
+              <strong data-i18n="shots.m2.title">無橫向溢位對話與單手輸入列</strong>
+              <span data-i18n="shots.m2.desc">精簡頂部標題與狀態副標、長網址／程式碼自動換行鎖定不左右滑動，直接點擊回覆選擇題或切換模型。</span>
+            </figcaption>
+          </figure>
+
+          <figure class="mobile-shot-card">
+            <div class="phone-frame">
+              <div class="phone-screen">
+                <img
+                  src="./assets/mobile-inspector.png?v=20270102e"
+                  width="620"
+                  height="1342"
+                  loading="lazy"
+                  alt="ai-chat Mobile slide-over Files & Links inspector drawer with one-click Quote to composer"
+                />
+              </div>
+            </div>
+            <figcaption>
+              <strong data-i18n="shots.m3.title">滑出式資源抽屜 &amp; 一鍵引用</strong>
+              <span data-i18n="shots.m3.desc">點擊頂部計數角標展開全高抽屜，隨時檢視附件、PR、連結與單對話用量，點擊 Quote 自動回填輸入框。</span>
+            </figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 

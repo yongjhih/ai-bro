@@ -1044,7 +1044,7 @@ export function ConversationPane({
           {session && (
             <>
               <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
-              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:gap-2">
                 {showChatAvatars && sessionPersona && (
                   <button
                     type="button"
@@ -1052,7 +1052,7 @@ export function ConversationPane({
                     onClick={() => setAvatarEditorOpen(true)}
                     title={`${sessionPersona.name} · ${t.avatarClickToEdit}`}
                     aria-label={t.avatarClickToEdit}
-                    className="rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <SessionAvatar
                       sessionId={session.id}
@@ -1092,7 +1092,7 @@ export function ConversationPane({
                       setRenameValue(session.title);
                       setRenaming(true);
                     }}
-                    className="group flex min-w-0 flex-1 flex-col justify-center rounded px-1 py-0.5 text-left hover:bg-muted sm:flex-none sm:flex-row sm:items-center sm:gap-1.5"
+                    className="group flex min-w-0 flex-1 flex-col justify-center rounded px-1 py-0.5 text-left hover:bg-muted sm:max-w-[260px] sm:flex-initial sm:flex-row sm:items-center sm:gap-1.5 xl:max-w-[340px]"
                     title={t.rename}
                   >
                     <h1 className="truncate text-sm font-semibold leading-tight">{session.title}</h1>
@@ -1122,7 +1122,7 @@ export function ConversationPane({
                   </button>
                 )}
 
-                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground md:inline-flex">
+                <span className="hidden min-w-0 shrink items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground xl:inline-flex">
                   {showChatAvatars && sessionPersona && (
                     <>
                       <button
@@ -1130,17 +1130,17 @@ export function ConversationPane({
                         data-testid="chat-header-persona-name"
                         onClick={() => setAvatarEditorOpen(true)}
                         title={t.avatarClickToEdit}
-                        className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+                        className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
                       >
                         {sessionPersona.hasCustomName ? sessionPersona.name : `#${sessionPersona.shortId}`}
                       </button>
-                      <span>·</span>
+                      <span className="shrink-0">·</span>
                     </>
                   )}
-                  <span>{session.projectName}</span>
+                  <span className="truncate">{session.projectName}</span>
                   {session.gitBranch && (
                     <>
-                      <span>·</span>
+                      <span className="shrink-0">·</span>
                       <GitBranch className="size-3 shrink-0" />
                       <span className="max-w-28 truncate font-mono text-[11px]">{session.gitBranch}</span>
                     </>
