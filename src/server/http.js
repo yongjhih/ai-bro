@@ -1206,6 +1206,12 @@ export async function createApp(overrides = {}) {
         ) {
           allowed.lanAccessPolicy = body.lanAccessPolicy;
         }
+        if (body.composerMaxHeight !== undefined) {
+          const parsedMax = Number(body.composerMaxHeight);
+          if (Number.isFinite(parsedMax)) {
+            allowed.composerMaxHeight = Math.min(500, Math.max(100, Math.round(parsedMax)));
+          }
+        }
         const settings = store.updateSettings(allowed);
         return sendJson(res, 200, { settings }, corsHeaders);
       }

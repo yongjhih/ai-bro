@@ -2942,4 +2942,91 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(screen.queryByLabelText('上一頁')).toBeNull();
     expect(screen.queryByLabelText('下一頁')).toBeNull();
   });
+
+  it('auto-grows InlineCodeComposer height up to configured maxHeightPx and lets Settings configure composerMaxHeight', async () => {
+    const ref = { current: null as HTMLTextAreaElement | null };
+    const { rerender, unmount } = render(
+      <InlineCodeComposer
+        textareaRef={ref}
+        value="line 1"
+        placeholder="Type..."
+        maxHeightPx={180}
+        onChange={() => {}}
+        onPaste={() => {}}
+        onKeyDown={() => {}}
+      />,
+    );
+
+    const ta = screen.getByRole('textbox') as HTMLTextAreaElement;
+    const wrap = screen.getByTestId('composer-auto-grow-wrap');
+    expect(wrap.getAttribute('data-max-height')).toBe('180');
+
+    // Simulate multi-line scrollHeight growth below maxHeight (120px < 180px)
+    Object.defineProperty(ta, 'scrollHeight', { configurable: true, get: () => 120 });
+    rerender(
+      <InlineCodeComposer
+        textareaRef={ref}
+        value={'line 1\nline 2\nline 3\nline 4'}
+        placeholder="Type..."
+        maxHeightPx={180}
+        onChange={() => {}}
+        onPaste={() => {}}
+        onKeyDown={() => {}}
+      />,
+    );
+    expect(ta.style.height).toBe('120px');
+    expect(ta.style.overflowY).toBe('hidden');
+
+    // Simulate tall content exceeding maxHeight (360px > 180px) -> caps at 180px and enables scroll
+    Object.defineProperty(ta, 'scrollHeight', { configurable: true, get: () => 360 });
+    rerender(
+      <InlineCodeComposer
+        textareaRef={ref}
+        value={'line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10'}
+        placeholder="Type..."
+        maxHeightPx={180}
+        onChange={() => {}}
+        onPaste={() => {}}
+        onKeyDown={() => {}}
+      />,
+    );
+    expect(ta.style.height).toBe('180px');
+    expect(ta.style.overflowY).toBe('auto');
+    unmount();
+
+    // SettingsDialog lets user pick & save composerMaxHeight (340px)
+    const saved: Array<Record<string, unknown>> = [];
+    render(
+      <SettingsDialog
+        open={true}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+          defaultChatTheme: 'classic',
+          lanAccessPolicy: 'ask',
+          composerMaxHeight: 220,
+        }}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={() => {}}
+        onUpdateSettings={async (patch) => {
+          saved.push(patch);
+        }}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-composer-max-height-340'));
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() => expect(saved[0]).toMatchObject({ composerMaxHeight: 340 }));
+  });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Sun, Wifi } from 'lucide-react';
+import { ArrowUpDown, Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Sun, Wifi } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,11 @@ import {
   resolveChatThemeId,
   type ChatThemeId,
 } from '@/lib/chat-themes';
+import {
+  clampComposerMaxHeight,
+  MAX_COMPOSER_MAX_HEIGHT,
+  MIN_COMPOSER_MAX_HEIGHT,
+} from '@/components/InlineCodeComposer';
 import { getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import {
   ADAPTER_LIST,
@@ -60,6 +65,9 @@ export function SettingsDialog({
   const [lanAccessPolicy, setLanAccessPolicy] = useState<LanAccessPolicy>(
     settings.lanAccessPolicy === 'allow' ? 'allow' : 'ask',
   );
+  const [composerMaxHeight, setComposerMaxHeight] = useState<number>(() =>
+    clampComposerMaxHeight(settings.composerMaxHeight),
+  );
   const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -82,6 +90,7 @@ export function SettingsDialog({
     setSendShortcut(settings.sendShortcut || 'enter');
     setDefaultChatTheme(resolveChatThemeId(null, settings.defaultChatTheme));
     setLanAccessPolicy(settings.lanAccessPolicy === 'allow' ? 'allow' : 'ask');
+    setComposerMaxHeight(clampComposerMaxHeight(settings.composerMaxHeight));
     setSelectedLocale(locale);
     setSavedNotice(false);
   }, [open, settings, locale]);
@@ -107,6 +116,7 @@ export function SettingsDialog({
         defaultPermissionMode: defaultPermission || 'default',
         sendShortcut,
         defaultChatTheme,
+        composerMaxHeight: clampComposerMaxHeight(composerMaxHeight),
         ...(!isRemote ? { lanAccessPolicy } : {}),
       });
       if (selectedLocale !== locale) {
@@ -363,6 +373,53 @@ export function SettingsDialog({
                 );
               })}
             </div>
+          </div>
+
+          {/* Composer Auto-Grow Max Height */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 font-medium text-foreground">
+                <ArrowUpDown className="size-3.5 text-muted-foreground" />
+                {t.settingsComposerMaxHeight}
+              </label>
+              <span className="font-mono text-[11px] font-medium text-primary tabular-nums">
+                {composerMaxHeight}px
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1">
+                {[140, 220, 340, 480].map((px) => (
+                  <button
+                    key={px}
+                    type="button"
+                    data-testid={`settings-composer-max-height-${px}`}
+                    onClick={() => setComposerMaxHeight(px)}
+                    className={cn(
+                      'rounded-md border px-2 py-1 font-mono text-[11px] tabular-nums transition-colors',
+                      composerMaxHeight === px
+                        ? 'border-primary bg-primary/12 font-medium text-foreground'
+                        : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {px}px
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                data-testid="settings-composer-max-height-slider"
+                min={MIN_COMPOSER_MAX_HEIGHT}
+                max={MAX_COMPOSER_MAX_HEIGHT}
+                step={20}
+                value={composerMaxHeight}
+                onChange={(e) => setComposerMaxHeight(clampComposerMaxHeight(Number(e.target.value)))}
+                className="h-1.5 min-w-[120px] flex-1 cursor-pointer accent-primary"
+                aria-label={t.settingsComposerMaxHeight}
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              {t.settingsComposerMaxHeightHint(composerMaxHeight)}
+            </p>
           </div>
 
           {/* Server LAN Remote Access Policy (localhost owner only) */}

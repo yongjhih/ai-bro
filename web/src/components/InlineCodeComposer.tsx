@@ -1,7 +1,27 @@
-import { type ClipboardEvent, type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react';
+import {
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import hljs from 'highlight.js/lib/common';
 import { hasCodeFence, hasCodeMarkdown, renderHighlightedComposerHtml } from '@/lib/code-fence';
 import { cn } from '@/lib/utils';
+
+export const DEFAULT_COMPOSER_MAX_HEIGHT = 220;
+export const MIN_COMPOSER_MAX_HEIGHT = 100;
+export const MAX_COMPOSER_MAX_HEIGHT = 500;
+
+export function clampComposerMaxHeight(value?: number | null): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_COMPOSER_MAX_HEIGHT;
+  return Math.min(MAX_COMPOSER_MAX_HEIGHT, Math.max(MIN_COMPOSER_MAX_HEIGHT, Math.round(n)));
+}
 
 function highlightForComposer(code: string, lang: string): string {
   const normalized = lang.toLowerCase().trim();
@@ -20,8 +40,9 @@ function highlightForComposer(code: string, lang: string): string {
 }
 
 /**
- * Messenger composer input with IN-PLACE ` ``` ` code block syntax highlighting:
- * - No extra preview panel or toolbar button needed.
+ * Messenger composer input with automatic multi-line height growth (up to configurable maxHeightPx)
+ * and IN-PLACE ` ``` ` / `` `inline` `` code syntax highlighting:
+ * - Auto-grows cleanly from 1 line up to `maxHeightPx`, then scrolls internally.
  * - Uses a pixel-aligned synced `highlight.js` backdrop behind the native `<textarea>`.
  * - Automatically yields to native text color during CJK IME composition so candidate
  *   underlines & pre-edit text are 100% visible and never disturbed.
@@ -38,6 +59,7 @@ export function InlineCodeComposer({
   vimMode = 'insert',
   vimPending = '',
   onExitNormalMode,
+  maxHeightPx = DEFAULT_COMPOSER_MAX_HEIGHT,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -50,13 +72,18 @@ export function InlineCodeComposer({
   vimMode?: 'insert' | 'normal';
   vimPending?: string;
   onExitNormalMode?: () => void;
+  maxHeightPx?: number;
 }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const [composing, setComposing] = useState(false);
 
   const hasFence = useMemo(() => hasCodeFence(value), [value]);
   const hasCode = useMemo(() => hasCodeMarkdown(value), [value]);
   const showHighlightOverlay = hasCode && !composing;
+
+  const minHeight = hasFence ? 88 : 44;
+  const resolvedMaxHeight = Math.max(minHeight, clampComposerMaxHeight(maxHeightPx));
 
   const highlightedHtml = useMemo(
     () => (showHighlightOverlay ? renderHighlightedComposerHtml(value, highlightForComposer) : ''),
@@ -69,21 +96,52 @@ export function InlineCodeComposer({
     hasFence ? 'font-mono text-xs' : 'font-sans text-sm',
   );
 
-  const syncScroll = () => {
+  const syncScroll = useCallback(() => {
     if (backdropRef.current && textareaRef.current) {
       backdropRef.current.scrollTop = textareaRef.current.scrollTop;
       backdropRef.current.scrollLeft = textareaRef.current.scrollLeft;
     }
-  };
+  }, [textareaRef]);
+
+  const adjustHeight = useCallback(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    // Reset to 0px first so shrinking on delete measures exact content scrollHeight
+    ta.style.height = '0px';
+    const rawScrollHeight = ta.scrollHeight;
+    const needed = Math.max(minHeight, rawScrollHeight);
+    const nextHeight = Math.min(needed, resolvedMaxHeight);
+    ta.style.height = `${nextHeight}px`;
+    ta.style.overflowY = needed > resolvedMaxHeight ? 'auto' : 'hidden';
+    syncScroll();
+  }, [textareaRef, minHeight, resolvedMaxHeight, syncScroll]);
+
+  useLayoutEffect(() => {
+    adjustHeight();
+  }, [adjustHeight, value, hasFence, resolvedMaxHeight]);
+
+  // Re-measure when container width changes (e.g. sidebar resize or window resize changes line wrapping)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => {
+      adjustHeight();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [adjustHeight]);
 
   return (
     <div
+      ref={containerRef}
+      data-testid="composer-auto-grow-wrap"
+      data-max-height={resolvedMaxHeight}
+      style={{ maxHeight: `${resolvedMaxHeight}px` }}
       className={cn(
         'relative flex-1 overflow-hidden rounded-md border bg-transparent shadow-xs transition-[color,box-shadow] focus-within:ring-[3px] dark:bg-input/30',
         vimMode === 'normal'
           ? 'border-[var(--status-waiting)] focus-within:border-[var(--status-waiting)] focus-within:ring-[var(--status-waiting)]/30'
           : 'border-input focus-within:border-ring focus-within:ring-ring/50',
-        hasFence ? 'min-h-[88px] max-h-56' : 'min-h-[44px] max-h-44',
       )}
     >
       {vimMode === 'normal' && (
@@ -99,7 +157,7 @@ export function InlineCodeComposer({
           {vimPending && <span className="opacity-85">· {vimPending}</span>}
         </button>
       )}
-      {/* Synced in-input syntax-highlighted backdrop (only active when ``` fence exists & not IME composing) */}
+      {/* Synced in-input syntax-highlighted backdrop (only active when code markdown exists & not IME composing) */}
       {showHighlightOverlay && (
         <div
           ref={backdropRef}
@@ -132,11 +190,11 @@ export function InlineCodeComposer({
         }}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
-        rows={hasFence ? 4 : 1}
+        rows={1}
+        style={{ minHeight: `${minHeight}px`, maxHeight: `${resolvedMaxHeight}px` }}
         className={cn(
           sharedTextClass,
-          'relative z-10 block h-full resize-none bg-transparent outline-none placeholder:text-muted-foreground',
-          hasFence ? 'min-h-[88px] max-h-56' : 'min-h-[44px] max-h-44',
+          'relative z-10 block resize-none bg-transparent outline-none placeholder:text-muted-foreground',
           showHighlightOverlay
             ? 'text-transparent caret-foreground selection:bg-primary/25'
             : 'text-foreground',

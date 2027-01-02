@@ -692,6 +692,7 @@ export function NewConversationPane({
           <InlineCodeComposer
             textareaRef={textareaRef}
             value={draft}
+            maxHeightPx={settings?.composerMaxHeight}
             placeholder={
               settings?.sendShortcut === 'shift_enter'
                 ? t.composerPlaceholderShiftEnter

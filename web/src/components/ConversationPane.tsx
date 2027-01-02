@@ -123,6 +123,7 @@ interface ConversationPaneProps {
   locale: Locale;
   sendShortcut?: SendShortcut;
   defaultChatTheme?: string;
+  composerMaxHeight?: number;
   sidebarOpen: boolean;
   highlightMessageId: string | null;
   onToggleSidebar: () => void;
@@ -212,6 +213,7 @@ export function ConversationPane({
   locale,
   sendShortcut = 'enter',
   defaultChatTheme = 'classic',
+  composerMaxHeight,
   sidebarOpen,
   highlightMessageId,
   onToggleSidebar,
@@ -2127,6 +2129,7 @@ export function ConversationPane({
                   <InlineCodeComposer
                     textareaRef={textareaRef}
                     value={draft}
+                    maxHeightPx={composerMaxHeight}
                     placeholder={
                       sendShortcut === 'shift_enter'
                         ? t.composerPlaceholderShiftEnter
