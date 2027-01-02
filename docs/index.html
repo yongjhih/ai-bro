@@ -141,8 +141,8 @@
           <p data-i18n-html="safety.1.p">打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。</p>
         </div>
         <div class="panel">
-          <h3 data-i18n-html="safety.2.h3">嚴格唯讀、Passkey 授權與可撤銷閉鎖保護</h3>
-          <p data-i18n-html="safety.2.p">對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。</p>
+          <h3 data-i18n-html="safety.2.h3">嚴格唯讀、Passkey 授權與手機區網自動掃描</h3>
+          <p data-i18n-html="safety.2.p">對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線支援同 Wi-Fi 區網自動掃描（搭配 <code>ai-chat serve --lan</code> 與 Private Network Access），自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。</p>
         </div>
         <div class="panel">
           <h3 data-i18n-html="safety.3.h3">獨立三軸標記、一鍵休眠與單對話增量搜尋</h3>
@@ -163,6 +163,9 @@
       <h2 data-i18n-html="quickstart.h2">快速啟動與啟動模式</h2>
       <pre><code># 預設模式：啟動本機服務並自動開啟本機 WebApp（port 3847）
 node bin/ai-chat.js serve --daemon
+
+# 開放區網模式（綁定 0.0.0.0，讓同 Wi-Fi 手機可透過 /app 自動掃描或直接開啟區網網址）
+node bin/ai-chat.js serve --lan --daemon
 
 # 獨立指定 WebApp 埠號（API 跑 3847、WebApp 跑 3848 並自動代理 API/SSE）
 node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848

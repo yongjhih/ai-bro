@@ -27,6 +27,12 @@ import { buildNewSessionCommand, launchInTerminal } from '../services/terminal-l
 import { startHeadlessNewSession } from '../services/cli-spawn.js';
 import { resolveUploadedFile, saveUploadedFile } from '../services/uploads.js';
 import { fetchLinkPreview } from '../services/link-preview.js';
+import {
+  buildLanUrls,
+  getHealthProbeHost,
+  getMdnsHostname,
+  isLoopbackHost,
+} from '../services/network.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -210,6 +216,7 @@ export async function createApp(overrides = {}) {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || `${config.host}:${config.port}`}`);
     const pathname = reqUrl.pathname;
     const isAuthHandshakeRoute =
+      pathname === '/api/discover' ||
       pathname === '/api/auth/origin-request' ||
       pathname === '/api/auth/origin-status' ||
       pathname.startsWith('/api/auth/passkey/');
@@ -219,6 +226,7 @@ export async function createApp(overrides = {}) {
           'Access-Control-Allow-Origin': origin,
           'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Private-Network': 'true',
           Vary: 'Origin',
         }
       : {};
@@ -558,6 +566,46 @@ export async function createApp(overrides = {}) {
         const jql = reqUrl.searchParams.get('jql') || undefined;
         return sendJson(res, 200, await listJiraIssues({ jql }), corsHeaders);
       }
+      // --- Public lightweight discovery beacon for localhost / LAN auto-scan ---
+      if (pathname === '/api/discover' && req.method === 'GET') {
+        const apiAddr = server.address();
+        const apiPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
+        const webAddr = webServer?.address?.();
+        const resolvedWebPort = !config.serveWeb
+          ? null
+          : webServer
+            ? typeof webAddr === 'object' && webAddr
+              ? webAddr.port
+              : config.webPort
+            : apiPort;
+        const lanBound = !isLoopbackHost(config.host);
+        const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
+        const displayHost = getHealthProbeHost(config.host);
+        return sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            service: 'ai-chat',
+            name: 'ai-chat',
+            version: config.version,
+            hostname: getMdnsHostname() || os.hostname(),
+            host: config.host,
+            port: apiPort,
+            lanBound,
+            lanUrls,
+            mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
+            apiUrl: lanUrls[0] || `http://${displayHost}:${apiPort}`,
+            webUrl:
+              resolvedWebPort !== null
+                ? (lanBound ? buildLanUrls({ host: config.host, port: resolvedWebPort })[0] : null) ||
+                  `http://${displayHost}:${resolvedWebPort}`
+                : null,
+          },
+          corsHeaders,
+        );
+      }
+
       // --- API routes ---
       if (pathname === '/api/health' && req.method === 'GET') {
         const defaultAdapter = registry.get('claude-code');
@@ -571,6 +619,9 @@ export async function createApp(overrides = {}) {
               ? webAddr.port
               : config.webPort
             : apiPort;
+        const lanBound = !isLoopbackHost(config.host);
+        const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
+        const displayHost = getHealthProbeHost(config.host);
         return sendJson(
           res,
           200,
@@ -578,10 +629,15 @@ export async function createApp(overrides = {}) {
             ok: true,
             name: 'ai-chat',
             version: config.version,
+            hostname: getMdnsHostname() || os.hostname(),
+            host: config.host,
+            port: apiPort,
+            lanBound,
+            lanUrls,
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
             serveWeb: config.serveWeb,
-            apiUrl: `http://${config.host}:${apiPort}`,
-            webUrl: resolvedWebPort !== null ? `http://${config.host}:${resolvedWebPort}` : null,
+            apiUrl: `http://${displayHost}:${apiPort}`,
+            webUrl: resolvedWebPort !== null ? `http://${displayHost}:${resolvedWebPort}` : null,
             pid: process.pid,
             uptimeSec: Math.round(process.uptime()),
             adapters: registry.list().map((a) => ({ id: a.id, name: a.displayName })),
@@ -1357,12 +1413,17 @@ export async function createApp(overrides = {}) {
         boundWebPort = typeof wAddr === 'object' && wAddr ? wAddr.port : config.webPort;
       }
 
+      const displayHost = getHealthProbeHost(config.host);
+      const lanBound = !isLoopbackHost(config.host);
+      const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
       return {
         host: config.host,
         port: apiPort,
         webPort: boundWebPort,
-        apiUrl: `http://${config.host}:${apiPort}`,
-        webUrl: boundWebPort !== null ? `http://${config.host}:${boundWebPort}` : null,
+        lanBound,
+        lanUrls,
+        apiUrl: `http://${displayHost}:${apiPort}`,
+        webUrl: boundWebPort !== null ? `http://${displayHost}:${boundWebPort}` : null,
       };
     },
     async close() {

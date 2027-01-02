@@ -17,6 +17,11 @@ import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { NewConversationPane } from '@/components/NewConversationPane';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { RemoteConnectGate } from '@/components/RemoteConnectGate';
+import {
+  isDirectLocalOrLanHostname,
+  normalizeServerUrl,
+  scanLanServers,
+} from '@/lib/lan-discovery';
 import { api } from '@/lib/api';
 import { parseMessageAttachments } from '@/lib/attachments';
 import {
@@ -2539,5 +2544,106 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(screen.getByTestId('settings-chat-theme-lavender'));
     fireEvent.click(screen.getByTestId('settings-save-btn'));
     await waitFor(() => expect(savedSettings[0]).toMatchObject({ defaultChatTheme: 'lavender' }));
+  });
+
+  it('auto-scans LAN ai-chat servers when localhost is offline and lets phones connect in one tap', async () => {
+    expect(normalizeServerUrl('192.168.1.42')).toBe('http://192.168.1.42:3847');
+    expect(normalizeServerUrl('MacBook.local:3900')).toBe('http://macbook.local:3900');
+    expect(normalizeServerUrl('https://mac.tail123.ts.net/')).toBe('https://mac.tail123.ts.net');
+    expect(isDirectLocalOrLanHostname('192.168.1.42')).toBe(true);
+    expect(isDirectLocalOrLanHostname('MacBook.local')).toBe(true);
+    expect(isDirectLocalOrLanHostname('yongjhih.github.io')).toBe(false);
+
+    // 1. Unit test scanLanServers directly on a bounded subnet slice
+    const scanRes = await scanLanServers({
+      subnetPrefix: '192.168.1.',
+      port: 3847,
+      octets: [40, 41, 42],
+      pageProtocol: 'http:',
+      timeoutMs: 300,
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === 'http://192.168.1.42:3847/api/discover') {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              service: 'ai-chat',
+              version: '0.1.0',
+              hostname: 'MacBook-Pro.local',
+              port: 3847,
+              lanBound: true,
+              lanUrls: ['http://192.168.1.42:3847'],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        throw new Error('ECONNREFUSED');
+      }) as typeof fetch,
+    });
+    expect(scanRes.found).toHaveLength(1);
+    expect(scanRes.found[0]).toMatchObject({
+      url: 'http://192.168.1.42:3847',
+      hostname: 'MacBook-Pro.local',
+      kind: 'lan',
+    });
+
+    // 2. Integration test: RemoteConnectGate auto-scans LAN when 127.0.0.1 is offline (phone scenario)
+    window.localStorage.removeItem('ai-chat:server-url');
+    const origFetch = globalThis.fetch;
+    const requestedOrigins: string[] = [];
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === 'http://192.168.1.42:3847/api/discover') {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            service: 'ai-chat',
+            version: '0.1.0',
+            hostname: 'Studio-Mac.local',
+            port: 3847,
+            lanBound: true,
+            lanUrls: ['http://192.168.1.42:3847'],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url === 'http://192.168.1.42:3847/api/auth/origin-request') {
+        requestedOrigins.push(url);
+        return new Response(
+          JSON.stringify({
+            status: 'pending',
+            code: '246810',
+            authorizeUrl: 'http://192.168.1.42:3847/authorize?code=246810',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error('offline');
+    }) as typeof fetch;
+
+    try {
+      render(<RemoteConnectGate locale="zh-TW" onConnected={() => {}} />);
+
+      // Wait for auto-scan to discover Studio-Mac.local on 192.168.1.42 and display it
+      await waitFor(
+        () => {
+          expect(screen.getByTestId('lan-server-http://192.168.1.42:3847')).toBeTruthy();
+          expect(screen.getByText('Studio-Mac.local')).toBeTruthy();
+        },
+        { timeout: 5000 },
+      );
+
+      // Single discovered LAN server auto-initiates connection & displays verification code!
+      await waitFor(
+        () => {
+          expect(requestedOrigins).toContain('http://192.168.1.42:3847/api/auth/origin-request');
+          expect(screen.getByText('246810')).toBeTruthy();
+        },
+        { timeout: 3000 },
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+      window.localStorage.removeItem('ai-chat:server-url');
+    }
   });
 });

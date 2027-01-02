@@ -484,6 +484,13 @@ export interface HealthInfo {
   ok: boolean;
   name: string;
   version: string;
+  hostname?: string;
+  host?: string;
+  port?: number;
+  lanBound?: boolean;
+  lanUrls?: string[];
+  apiUrl?: string;
+  webUrl?: string | null;
   pid: number;
   uptimeSec: number;
   runningSessions: number;

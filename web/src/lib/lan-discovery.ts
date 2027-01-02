@@ -1,0 +1,411 @@
+export interface DiscoveredServer {
+  url: string;
+  hostname: string;
+  version: string;
+  port: number;
+  kind: 'localhost' | 'lan';
+  latencyMs: number;
+  lanUrls: string[];
+  mode?: string;
+}
+
+export interface LanScanProgress {
+  scanned: number;
+  total: number;
+  found: DiscoveredServer[];
+  mixedContentBlocked: boolean;
+  detectedSubnet: string | null;
+  active: boolean;
+}
+
+export const RECENT_SERVERS_STORAGE_KEY = 'ai-chat:recent-servers';
+export const DEFAULT_SERVER_PORT = 3847;
+export const COMMON_SUBNET_PREFIXES = ['192.168.1.', '192.168.0.', '192.168.86.', '10.0.0.', '172.20.10.'];
+
+export function isLoopbackHostname(hostname: string): boolean {
+  const h = String(hostname || '').trim().toLowerCase();
+  return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]';
+}
+
+export function isPrivateLanHostname(hostname: string): boolean {
+  const h = String(hostname || '').trim().toLowerCase();
+  if (!h) return false;
+  if (/\.local$/i.test(h)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
+  const m172 = h.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (m172) {
+    const second = Number(m172[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+export function isDirectLocalOrLanHostname(hostname: string): boolean {
+  return isLoopbackHostname(hostname) || isPrivateLanHostname(hostname);
+}
+
+/**
+ * Normalizes a user-supplied server host/URL such as `192.168.1.42`, `macbook.local:3847`,
+ * or `https://mac.tail123.ts.net/` into a clean origin string with no trailing slash.
+ */
+export function normalizeServerUrl(input: string, defaultPort = DEFAULT_SERVER_PORT): string | null {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+  let candidate = raw;
+  if (!/^https?:\/\//i.test(candidate)) {
+    candidate = `http://${candidate}`;
+  }
+  try {
+    const u = new URL(candidate);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!u.hostname) return null;
+    const explicitPort = raw.includes('://')
+      ? Boolean(u.port)
+      : /:\d+$/.test(raw.replace(/\/+$/, ''));
+    if (!explicitPort && !u.port && u.protocol === 'http:') {
+      u.port = String(defaultPort);
+    }
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return null;
+  }
+}
+
+export function extractSubnetPrefix(ipOrUrl: string): string | null {
+  const m = String(ipOrUrl || '').match(/\b((?:192\.168|10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3})\.\d{1,3}\b/);
+  return m ? `${m[1]}.` : null;
+}
+
+export function normalizeSubnetPrefix(input: string): string | null {
+  const clean = String(input || '').trim().replace(/\*+$/g, '').replace(/\.+$/g, '');
+  const parts = clean.split('.').map((p) => Number(p));
+  if (parts.length < 3 || parts.length > 4) return null;
+  const first3 = parts.slice(0, 3);
+  if (first3.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return `${first3[0]}.${first3[1]}.${first3[2]}.`;
+}
+
+export function loadRecentServers(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(RECENT_SERVERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((item) => normalizeServerUrl(String(item || '')))
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecentServer(url: string): string[] {
+  const normalized = normalizeServerUrl(url);
+  if (!normalized || typeof window === 'undefined') return loadRecentServers();
+  const next = [normalized, ...loadRecentServers().filter((u) => u !== normalized)].slice(0, 8);
+  try {
+    window.localStorage.setItem(RECENT_SERVERS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+export function readServerUrlFromQuery(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const param = params.get('server') || params.get('host');
+    if (!param) return null;
+    return normalizeServerUrl(param);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Best-effort local LAN IPv4 subnet detection via WebRTC ICE candidates.
+ * Returns null gracefully when WebRTC is unavailable or mDNS-obfuscated.
+ */
+export async function detectLocalSubnetViaWebRtc(timeoutMs = 600): Promise<string | null> {
+  if (typeof window === 'undefined' || typeof window.RTCPeerConnection !== 'function') {
+    return null;
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let pc: RTCPeerConnection | null = null;
+    const finish = (val: string | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      try {
+        pc?.close();
+      } catch {
+        // ignore
+      }
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(null), timeoutMs);
+    try {
+      pc = new window.RTCPeerConnection({ iceServers: [] });
+      pc.createDataChannel('ai-chat-lan-probe');
+      pc.onicecandidate = (ev) => {
+        const cand = ev.candidate?.candidate || '';
+        const prefix = extractSubnetPrefix(cand);
+        if (prefix) finish(prefix);
+      };
+      pc.createOffer()
+        .then((offer) => pc?.setLocalDescription(offer))
+        .catch(() => finish(null));
+    } catch {
+      finish(null);
+    }
+  });
+}
+
+function buildOrderedOctets(): number[] {
+  const octets: number[] = [];
+  // Prioritize common DHCP assignment ranges first so discovery feels instant
+  for (let i = 2; i <= 64; i += 1) octets.push(i);
+  for (let i = 100; i <= 160; i += 1) octets.push(i);
+  for (let i = 65; i <= 99; i += 1) octets.push(i);
+  for (let i = 161; i <= 254; i += 1) octets.push(i);
+  octets.push(1);
+  return octets;
+}
+
+export function buildLanCandidateUrls({
+  subnetPrefix,
+  port = DEFAULT_SERVER_PORT,
+  protocols = ['http'],
+  octets,
+}: {
+  subnetPrefix: string;
+  port?: number;
+  protocols?: Array<'http' | 'https'>;
+  octets?: number[];
+}): string[] {
+  const prefix = normalizeSubnetPrefix(subnetPrefix);
+  if (!prefix) return [];
+  const list = octets && octets.length > 0 ? octets : buildOrderedOctets();
+  const urls: string[] = [];
+  for (const proto of protocols) {
+    for (const last of list) {
+      urls.push(`${proto}://${prefix}${last}:${port}`);
+    }
+  }
+  return urls;
+}
+
+export async function probeAiChatServer(
+  rawUrl: string,
+  options: {
+    timeoutMs?: number;
+    signal?: AbortSignal;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<DiscoveredServer | null> {
+  const url = normalizeServerUrl(rawUrl);
+  if (!url) return null;
+  const fetchFn = options.fetchImpl || globalThis.fetch;
+  if (typeof fetchFn !== 'function') return null;
+
+  const timeoutMs = options.timeoutMs ?? 800;
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) return null;
+    options.signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
+
+  try {
+    const res = await fetchFn(`${url}/api/discover`, {
+      method: 'GET',
+      mode: 'cors',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, unknown>;
+    if (!data || data.ok !== true || (data.service !== 'ai-chat' && data.name !== 'ai-chat')) {
+      return null;
+    }
+    const parsed = new URL(url);
+    const port = Number(data.port || parsed.port || DEFAULT_SERVER_PORT);
+    const lanUrls = Array.isArray(data.lanUrls)
+      ? data.lanUrls.map((u) => String(u)).filter(Boolean)
+      : [];
+    return {
+      url,
+      hostname: String(data.hostname || parsed.hostname),
+      version: String(data.version || '0.1.0'),
+      port,
+      kind: isLoopbackHostname(parsed.hostname) ? 'localhost' : 'lan',
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      lanUrls,
+      mode: typeof data.mode === 'string' ? data.mode : undefined,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (options.signal) {
+      options.signal.removeEventListener('abort', onParentAbort);
+    }
+  }
+}
+
+export interface ScanLanOptions {
+  currentUrl?: string;
+  recentUrls?: string[];
+  subnetPrefix?: string | null;
+  port?: number;
+  includeSubnetScan?: boolean;
+  octets?: number[];
+  concurrency?: number;
+  timeoutMs?: number;
+  pageProtocol?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+  detectSubnetImpl?: () => Promise<string | null>;
+  onProgress?: (progress: LanScanProgress) => void;
+}
+
+/**
+ * Scans localhost, remembered servers, and the active LAN /24 subnet in bounded parallel batches.
+ * Automatically detects HTTPS Mixed-Content restrictions so mobile Safari/Chrome users receive
+ * clear direct-LAN guidance instead of stalling on 254 blocked HTTP probes.
+ */
+export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanScanProgress> {
+  const port = options.port ?? DEFAULT_SERVER_PORT;
+  const pageProtocol =
+    options.pageProtocol ??
+    (typeof window !== 'undefined' ? window.location.protocol : 'http:');
+  const isHttpsPage = pageProtocol === 'https:';
+  const concurrency = Math.max(1, options.concurrency ?? 24);
+  const timeoutMs = options.timeoutMs ?? 750;
+
+  let detectedSubnet = options.subnetPrefix ? normalizeSubnetPrefix(options.subnetPrefix) : null;
+  if (!detectedSubnet && options.currentUrl) {
+    detectedSubnet = extractSubnetPrefix(options.currentUrl);
+  }
+  if (!detectedSubnet && options.includeSubnetScan !== false) {
+    const detectFn = options.detectSubnetImpl || detectLocalSubnetViaWebRtc;
+    detectedSubnet = await detectFn();
+  }
+
+  // Priority targets: current URL, recent URLs, localhost
+  const priorityUrls: string[] = [];
+  const seen = new Set<string>();
+  const addTarget = (raw?: string | null) => {
+    const norm = raw ? normalizeServerUrl(raw, port) : null;
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      priorityUrls.push(norm);
+    }
+  };
+
+  addTarget(options.currentUrl);
+  for (const r of options.recentUrls || []) addTarget(r);
+  addTarget(`http://127.0.0.1:${port}`);
+  addTarget(`http://localhost:${port}`);
+
+  // Build subnet targets
+  let mixedContentBlocked = false;
+  const subnetTargets: string[] = [];
+  const scanSubnet = detectedSubnet || (options.includeSubnetScan ? '192.168.1.' : null);
+
+  if (options.includeSubnetScan !== false && scanSubnet) {
+    // On HTTPS pages (e.g. GitHub Pages /app), probe both http (succeeds when Private Network
+    // Access / local HTTP is permitted) and https (succeeds for LAN TLS / Tailscale). If no LAN
+    // server responds on an HTTPS page, flag mixedContentBlocked so mobile users get a one-tap
+    // direct LAN HTTP launcher.
+    const protocols: Array<'http' | 'https'> = isHttpsPage ? ['http', 'https'] : ['http'];
+    for (const u of buildLanCandidateUrls({
+      subnetPrefix: scanSubnet,
+      port,
+      protocols,
+      octets: options.octets,
+    })) {
+      if (!seen.has(u)) {
+        seen.add(u);
+        subnetTargets.push(u);
+      }
+    }
+    if (isHttpsPage) {
+      mixedContentBlocked = true;
+    }
+  }
+
+  const allTargets = [...priorityUrls, ...subnetTargets];
+  const found: DiscoveredServer[] = [];
+  const foundUrls = new Set<string>();
+  const foundLoopbackPorts = new Set<number>();
+  let scanned = 0;
+
+  const emit = (active: boolean) => {
+    options.onProgress?.({
+      scanned,
+      total: allTargets.length,
+      found: [...found],
+      mixedContentBlocked,
+      detectedSubnet: scanSubnet,
+      active,
+    });
+  };
+
+  emit(true);
+
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < allTargets.length) {
+      if (options.signal?.aborted) return;
+      const idx = cursor;
+      cursor += 1;
+      const target = allTargets[idx];
+      const server = await probeAiChatServer(target, {
+        timeoutMs,
+        signal: options.signal,
+        fetchImpl: options.fetchImpl,
+      });
+      scanned += 1;
+      if (server && !foundUrls.has(server.url)) {
+        // Collapse duplicate loopback aliases (127.0.0.1 vs localhost on the same port)
+        if (server.kind === 'localhost' && foundLoopbackPorts.has(server.port)) {
+          foundUrls.add(server.url);
+          continue;
+        }
+        foundUrls.add(server.url);
+        if (server.kind === 'localhost') {
+          foundLoopbackPorts.add(server.port);
+        }
+        found.push(server);
+        if (server.kind === 'lan') {
+          mixedContentBlocked = false;
+        }
+        emit(true);
+      } else if (scanned % 12 === 0 || scanned === allTargets.length) {
+        emit(true);
+      }
+    }
+  };
+
+  const workerCount = Math.min(concurrency, Math.max(1, allTargets.length));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  const finalProgress: LanScanProgress = {
+    scanned,
+    total: allTargets.length,
+    found: [...found],
+    mixedContentBlocked,
+    detectedSubnet: scanSubnet,
+    active: false,
+  };
+  options.onProgress?.(finalProgress);
+  return finalProgress;
+}
