@@ -3251,7 +3251,7 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       );
       expect(qrBox.querySelector('svg path')?.getAttribute('d')).toBeTruthy();
       expect(screen.getByTestId('tls-status-badge').textContent).toContain('HTTP + HTTPS');
-      expect(screen.getByTestId('tls-ca-download-link').getAttribute('href')).toBe('/api/tls/ca.pem');
+      expect(screen.getByTestId('tls-ca-download-link').getAttribute('href')).toBe('/api/tls/ca.pem?download=1');
 
       // Toggling to Direct LAN mode uses warning-free HTTP LAN URL on dual-protocol port
       fireEvent.click(screen.getByTestId('qr-mode-direct'));
@@ -3259,16 +3259,16 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         'http://192.168.86.157:3847',
       );
 
-      // Toggling to Phone CA Cert QR uses warning-free HTTP CA cert download URL
+      // Toggling to Phone CA Cert QR uses warning-free HTTP Apple .mobileconfig profile URL
       fireEvent.click(screen.getByTestId('qr-mode-ca'));
       expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
-        'http://192.168.86.157:3847/api/tls/ca.pem',
+        'http://192.168.86.157:3847/api/tls/ca.mobileconfig',
       );
 
       // Clicking the second LAN URL switches the QR target to mac.lan
       fireEvent.click(screen.getByText('https://mac.lan:3847'));
       expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
-        'http://mac.lan:3847/api/tls/ca.pem',
+        'http://mac.lan:3847/api/tls/ca.mobileconfig',
       );
       unmount();
 

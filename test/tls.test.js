@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { resolveConfig } from '../src/config.js';
-import { buildTlsSans, ensureTlsCredentials, getTlsTrustCommand } from '../src/services/tls.js';
+import { buildAppleMobileConfig, buildTlsSans, ensureTlsCredentials, getTlsTrustCommand } from '../src/services/tls.js';
 import { createApp } from '../src/server/http.js';
 import { fetchServerHealth } from '../src/cli/daemon.js';
 
@@ -151,11 +151,21 @@ test('createApp({ tls: true }) multiplexes plain HTTP and TLS HTTPS on the SAME 
     assert.equal(httpHealth.dualProtocol, true);
     assert.equal(httpHealth.tls.enabled, true);
 
-    // 2. Plain HTTP downloads Root CA cert with zero cert warning
+    // 2. Plain HTTP serves inline CA cert AND Apple .mobileconfig profile with zero cert warning
     const httpCaRes = await fetch(`${addr.apiUrl}/api/tls/ca.pem`);
     assert.equal(httpCaRes.status, 200);
     assert.match(String(httpCaRes.headers.get('content-type') || ''), /x-x509-ca-cert/);
-    assert.ok((await httpCaRes.text()).includes('-----BEGIN CERTIFICATE-----'));
+    assert.match(String(httpCaRes.headers.get('content-disposition') || ''), /^inline;/);
+    const caPemText = await httpCaRes.text();
+    assert.ok(caPemText.includes('-----BEGIN CERTIFICATE-----'));
+
+    const mobileConfigRes = await fetch(`${addr.apiUrl}/api/tls/ca.mobileconfig`);
+    assert.equal(mobileConfigRes.status, 200);
+    assert.match(String(mobileConfigRes.headers.get('content-type') || ''), /x-apple-aspen-config/);
+    const mcBody = await mobileConfigRes.text();
+    assert.ok(mcBody.includes('<string>com.apple.security.root</string>'));
+    assert.ok(mcBody.includes('ai-chat Local Root CA'));
+    assert.equal(buildAppleMobileConfig(caPemText, 'mac.lan').includes('com.apple.security.root'), true);
 
     // 3. HTTPS works simultaneously on the EXACT SAME port!
     const httpsHealthRes = await httpsGet(`${addr.httpsApiUrl}/api/health`);

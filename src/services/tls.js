@@ -177,6 +177,83 @@ export function getTlsTrustCommand(caCertPath, platform = process.platform) {
   return `sudo cp "${caCertPath}" /usr/local/share/ca-certificates/ai-chat-ca.crt && sudo update-ca-certificates`;
 }
 
+function deterministicUuid(seed) {
+  const hex = crypto.createHash('sha256').update(seed).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`.toUpperCase();
+}
+
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Wraps a PEM Root CA certificate into an Apple iOS/macOS .mobileconfig profile so iPhone Safari
+ * immediately opens the native 1-tap "Install Configuration Profile" prompt instead of saving
+ * an un-installable .pem file into the Files app.
+ */
+export function buildAppleMobileConfig(caCertPem, displayHost = 'local') {
+  const pemText = Buffer.isBuffer(caCertPem) ? caCertPem.toString('utf8') : String(caCertPem || '');
+  const match = pemText.match(/-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/);
+  if (!match) {
+    throw new Error('Invalid CA certificate PEM: missing CERTIFICATE block.');
+  }
+  const base64Der = match[1].replace(/\s+/g, '');
+  const safeHost = sanitizeCnHost(displayHost);
+  const certUuid = deterministicUuid(`ai-chat-ca-cert:${base64Der}`);
+  const profileUuid = deterministicUuid(`ai-chat-ca-profile:${base64Der}`);
+  const wrappedData = base64Der.replace(/.{1,64}/g, '$&\n        ').trim();
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadCertificateFileName</key>
+      <string>ai-chat-ca.crt</string>
+      <key>PayloadContent</key>
+      <data>
+        ${wrappedData}
+      </data>
+      <key>PayloadDescription</key>
+      <string>Adds the local ai-chat Root CA for HTTPS LAN Passkey access.</string>
+      <key>PayloadDisplayName</key>
+      <string>ai-chat Local Root CA (${escapeXml(safeHost)})</string>
+      <key>PayloadIdentifier</key>
+      <string>com.ai-chat.local-ca.cert.${certUuid}</string>
+      <key>PayloadType</key>
+      <string>com.apple.security.root</string>
+      <key>PayloadUUID</key>
+      <string>${certUuid}</string>
+      <key>PayloadVersion</key>
+      <integer>1</integer>
+    </dict>
+  </array>
+  <key>PayloadDescription</key>
+  <string>Installs the local ai-chat Root CA so Safari on iPhone/iPad can connect to your LAN ai-chat server over HTTPS with Passkey. After installing, enable Full Trust in Settings &gt; General &gt; About &gt; Certificate Trust Settings.</string>
+  <key>PayloadDisplayName</key>
+  <string>ai-chat Local HTTPS (${escapeXml(safeHost)})</string>
+  <key>PayloadIdentifier</key>
+  <string>com.ai-chat.local-ca.profile.${profileUuid}</string>
+  <key>PayloadOrganization</key>
+  <string>ai-chat</string>
+  <key>PayloadRemovalDisallowed</key>
+  <false/>
+  <key>PayloadType</key>
+  <string>Configuration</string>
+  <key>PayloadUUID</key>
+  <string>${profileUuid}</string>
+  <key>PayloadVersion</key>
+  <integer>1</integer>
+</dict>
+</plist>
+`;
+}
+
 /**
  * Ensures TLS key & certificate material is ready for `ai-chat serve --tls`.
  * Priority:

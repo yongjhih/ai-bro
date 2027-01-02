@@ -1175,17 +1175,38 @@ export function RemoteConnectGate({
                         </span>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <Smartphone className="size-3.5 shrink-0 text-primary" />
-                        <span>
-                          {locale === 'zh-TW'
-                            ? '目前瀏覽器（如 iOS Safari / WebKit）不支援網頁主動請求區網 HTTP 權限；建議在手機直接開電腦的 http://<IP>:3847，或安裝一次 Local Root CA 後掃描 HTTPS。'
-                            : locale === 'ja'
-                              ? 'このブラウザ（iOS Safari / WebKit 等）は Web Local Network Access 未対応です。http://<PCのIP>:3847 を直接開くか、Local Root CA を一度信頼してください。'
-                              : locale === 'ko'
-                                ? '현재 브라우저(iOS Safari/WebKit 등)는 Web Local Network Access를 지원하지 않습니다. http://<PC IP>:3847로 직접 접속하거나 Local Root CA를 한 번 신뢰해 주세요.'
-                                : 'This browser (e.g. iOS Safari / WebKit) does not support Web Local Network Access yet — open http://<PC IP>:3847 directly or trust the Local Root CA once for HTTPS scanning.'}
-                        </span>
+                      <div className="space-y-2 text-muted-foreground">
+                        <div className="flex items-start gap-1.5">
+                          <Smartphone className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                          <span>
+                            {locale === 'zh-TW'
+                              ? 'iOS Safari／iPhone Chrome 不支援網頁主動請求區網 HTTP 權限。若要用 /app 掃描 HTTPS，請確認：① 已掃描電腦「授權管理」的 iPhone 描述檔（.mobileconfig）並在「設定 → 一般 → 關於本機 → 憑證信任設定」開啟信任；②「設定 → 隱私權與安全性 → 區域網路」已允許 Safari／Chrome（並關閉 Private Relay／VPN）；點下方網段可加快 5 倍掃描，或直接開啟 http:// 區網免裝憑證。'
+                              : locale === 'ja'
+                                ? 'iOS Safari / iPhone Chrome は Web Local Network Access 未対応です。/app で HTTPS スキャンするには ① PC「承認済みクライアント」の .mobileconfig をインストールし「設定 → 一般 → 情報 → 証明書信頼設定」で有効化、②「設定 → プライバシー → ローカルネットワーク」で許可、または下の http://<PC IP>:3847 を直接開いてください。'
+                                : locale === 'ko'
+                                  ? 'iOS Safari / iPhone Chrome은 Web Local Network Access를 지원하지 않습니다. /app HTTPS 스캔을 위해 ① PC에서 .mobileconfig 프로파일을 설치하고 「설정 → 일반 → 정보 → 인증서 신뢰 설정」에서 활성화, ② 「설정 → 개인정보 보호 → 로컬 네트워크」 허용을 확인하거나 아래 http://<PC IP>:3847로 직접 접속하세요.'
+                                  : 'iOS Safari / iPhone Chrome does not support Web Local Network Access. To scan HTTPS from /app: (1) install the .mobileconfig profile from Authorized Clients and enable it in Settings → General → About → Certificate Trust Settings, (2) allow Safari/Chrome in Settings → Privacy → Local Network, and tap your subnet below for 5x faster scan—or open http://<PC IP>:3847 directly.'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 pl-5" data-testid="ios-quick-subnet-chips">
+                          {COMMON_SUBNET_PREFIXES.map((prefix) => (
+                            <button
+                              key={prefix}
+                              type="button"
+                              onClick={() => {
+                                setScanSubnet(prefix);
+                                startLanScan({ subnetOverride: prefix });
+                              }}
+                              className={
+                                scanSubnet === prefix
+                                  ? 'rounded-full border border-primary bg-primary/12 px-2 py-0.5 font-mono text-[10px] font-medium text-primary'
+                                  : 'rounded-full border bg-background px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:border-foreground/30 hover:text-foreground'
+                              }
+                            >
+                              {prefix}*
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1558,10 +1579,16 @@ export function RemoteConnectGate({
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           <a
-                            href={`${base.replace(/^https:\/\//i, 'http://')}/api/tls/ca.pem`}
+                            href={`${base.replace(/^https:\/\//i, 'http://')}/api/tls/ca.mobileconfig`}
                             className="inline-flex h-7 items-center gap-1 rounded-md border bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:opacity-90"
                           >
-                            {locale === 'zh-TW' ? '1. 下載 CA 憑證 (.pem)' : '1. Download CA Cert (.pem)'}
+                            {locale === 'zh-TW' ? '1. 安裝 iPhone 描述檔 (.mobileconfig)' : '1. Install iOS CA Profile (.mobileconfig)'}
+                          </a>
+                          <a
+                            href={`${base.replace(/^https:\/\//i, 'http://')}/api/tls/ca.pem`}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2.5 text-[11px] font-medium text-foreground hover:bg-accent"
+                          >
+                            {locale === 'zh-TW' ? '下載 CA (.pem)' : 'CA Cert (.pem)'}
                           </a>
                           <a
                             href={base.replace(/^https:\/\//i, 'http://')}
