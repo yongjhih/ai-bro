@@ -52,6 +52,7 @@ export function InlineCodeComposer({
   value,
   placeholder,
   onChange,
+  onCursorChange,
   onPaste,
   onKeyDown,
   onCompositionStart,
@@ -65,6 +66,7 @@ export function InlineCodeComposer({
   value: string;
   placeholder: string;
   onChange: (val: string) => void;
+  onCursorChange?: (pos: number) => void;
   onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => void;
   onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
   onCompositionStart?: () => void;
@@ -176,8 +178,12 @@ export function InlineCodeComposer({
         value={value}
         onChange={(e) => {
           onChange(e.target.value);
+          onCursorChange?.(e.target.selectionStart ?? e.target.value.length);
           syncScroll();
         }}
+        onClick={(e) => onCursorChange?.(e.currentTarget.selectionStart ?? value.length)}
+        onKeyUp={(e) => onCursorChange?.(e.currentTarget.selectionStart ?? value.length)}
+        onSelect={(e) => onCursorChange?.(e.currentTarget.selectionStart ?? value.length)}
         onScroll={syncScroll}
         onPaste={onPaste}
         onCompositionStart={() => {

@@ -405,6 +405,13 @@ export interface SearchResult {
   timestamp: string | null;
 }
 
+export interface DiscoveredSkill {
+  name: string;
+  description: string;
+  scope: 'project' | 'user' | 'builtin' | 'plugin';
+  source: string;
+}
+
 export interface AuthorizedOriginGrant {
   origin: string;
   approvedAt: string;

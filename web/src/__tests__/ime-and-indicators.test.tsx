@@ -4166,4 +4166,125 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(fileBtn.className).toContain('max-w-full');
     expect(fileBtn.className).toContain('break-all');
   });
+
+  it('opens /model and builtin skill slash command popup, switches model/theme interactively, and respects IME & Escape', async () => {
+    const controlCalls: Array<Record<string, unknown>> = [];
+    const patchCalls: Array<Record<string, unknown>> = [];
+    const skillsSpy = vi.spyOn(api, 'skills').mockResolvedValue({
+      skills: [
+        {
+          name: 'tdd',
+          description: 'Test-driven red-green-refactor workflow',
+          scope: 'plugin',
+          source: 'agy',
+        },
+      ],
+    });
+
+    const sess: SessionDetail = {
+      id: 'slash-sess-1',
+      adapterId: 'claude-code',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'payments',
+      gitBranch: 'main',
+      title: 'Slash Popup Session',
+      defaultTitle: 'Slash Popup Session',
+      isRenamed: false,
+      lastPreview: 'Ready',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-5',
+      permissionMode: 'default',
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      hasDraft: false,
+      pendingQueueCount: 0,
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    try {
+      render(
+        <ConversationPane
+          session={sess}
+          loading={false}
+          locale="zh-TW"
+          sidebarOpen={true}
+          highlightMessageId={null}
+          onToggleSidebar={() => {}}
+          onPatchSession={async (_id, p) => {
+            patchCalls.push(p);
+          }}
+          onSendMessage={async () => {}}
+          onControlSession={async (_id, a) => {
+            controlCalls.push(a);
+          }}
+        />,
+      );
+
+      // 1. Click `/` trigger button -> opens slash command popup with /model and discovered /tdd skill
+      fireEvent.click(screen.getByTestId('slash-command-trigger-btn'));
+      await waitFor(() => {
+        expect(screen.getByTestId('slash-command-popover')).toBeTruthy();
+        expect(screen.getByTestId('slash-cmd-model')).toBeTruthy();
+        expect(screen.getByTestId('slash-cmd-tdd')).toBeTruthy();
+      });
+
+      const ta = screen.getByRole('textbox') as HTMLTextAreaElement;
+
+      // 2. IME composition Enter/Escape MUST NOT trigger or close slash popover
+      fireEvent.compositionStart(ta);
+      fireEvent.keyDown(ta, { key: 'Enter', isComposing: true, keyCode: 229 });
+      fireEvent.keyDown(ta, { key: 'Escape', isComposing: true, keyCode: 229 });
+      expect(screen.getByTestId('slash-command-popover')).toBeTruthy();
+      fireEvent.compositionEnd(ta);
+
+      // 3. Pressing Escape outside IME closes popover WITHOUT entering Vim Normal mode!
+      await new Promise((r) => setTimeout(r, 140));
+      fireEvent.keyDown(ta, { key: 'Escape' });
+      expect(screen.queryByTestId('slash-command-popover')).toBeNull();
+      expect(screen.queryByTestId('vim-mode-pill')).toBeNull();
+
+      // 4. Typing `/mod` + Enter transitions into interactive `/model` sub-picker
+      fireEvent.change(ta, { target: { value: '/mod', selectionStart: 4 } });
+      expect(screen.getByTestId('slash-command-popover').getAttribute('data-slash-mode')).toBe('commands');
+      fireEvent.keyDown(ta, { key: 'Enter' });
+      expect(screen.getByTestId('slash-command-popover').getAttribute('data-slash-mode')).toBe('subpicker:model');
+
+      // 5. Clicking Claude Opus 4.5 calls switch_model and clears composer
+      fireEvent.click(screen.getByTestId('slash-suboption-claude-opus-4-5'));
+      expect(controlCalls).toContainEqual({ type: 'switch_model', model: 'claude-opus-4-5' });
+      expect(ta.value).toBe('');
+
+      // 6. Typing `/theme ` opens interactive theme sub-picker and patches session chatTheme
+      fireEvent.change(ta, { target: { value: '/theme ', selectionStart: 7 } });
+      expect(screen.getByTestId('slash-command-popover').getAttribute('data-slash-mode')).toBe('subpicker:theme');
+      fireEvent.click(screen.getByTestId('slash-suboption-ocean'));
+      expect(patchCalls).toContainEqual({ chatTheme: 'ocean' });
+
+      // 7. Selecting a discovered skill `/tdd` inserts `/tdd ` cleanly into composer
+      fireEvent.change(ta, { target: { value: '/td', selectionStart: 3 } });
+      fireEvent.click(screen.getByTestId('slash-cmd-tdd'));
+      expect(ta.value).toBe('/tdd ');
+    } finally {
+      skillsSpy.mockRestore();
+    }
+  });
 });

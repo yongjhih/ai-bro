@@ -59,11 +59,19 @@ import { SessionResourcesPanel, SessionResourcesPopover } from './SessionResourc
 import { SessionSearchPanel } from './SessionSearchPanel';
 import { LiveActivityFeed } from './LiveActivityFeed';
 import { InlineCodeComposer } from './InlineCodeComposer';
+import { SlashCommandPopover, type SlashSubPickerOption } from './SlashCommandPopover';
 import { TokenMixBar } from './UsageCharts';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { isImeEvent, useImeGuard } from '@/lib/ime';
 import { getModelOptions, getPermissionModeOptions } from '@/lib/model-options';
+import {
+  buildSlashCommands,
+  filterSlashCommands,
+  parseSlashTrigger,
+  replaceSlashTrigger,
+  type SlashCommandItem,
+} from '@/lib/slash-commands';
 import {
   handleFenceEnter,
   insertCodeIndent,
@@ -90,6 +98,7 @@ import { tryParseRejson } from '@/lib/rejson';
 import { normalizeTerminalOutput } from '@/lib/terminal-output';
 import type {
   AttentionState,
+  DiscoveredSkill,
   MessageBlock,
   SessionDetail,
   SessionMessage,
@@ -262,8 +271,13 @@ export function ConversationPane({
   const [unseenNewCount, setUnseenNewCount] = useState(0);
   const [vimMode, setVimMode] = useState<VimMode>('insert');
   const [vimPending, setVimPending] = useState<VimPendingOp>('');
+  const [composerCursor, setComposerCursor] = useState(0);
+  const [discoveredSkills, setDiscoveredSkills] = useState<DiscoveredSkill[]>([]);
+  const [slashDismissedDraft, setSlashDismissedDraft] = useState<string | null>(null);
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
   const isNearBottomRef = useRef(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<'resources' | 'usage' | 'pinned'>('resources');
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem('ai-chat:inspector-width'));
     return Number.isFinite(saved) && saved >= 260 && saved <= 520 ? saved : 320;
@@ -339,6 +353,25 @@ export function ConversationPane({
   useEffect(() => {
     markReadPendingRef.current = false;
   }, [session?.id, session?.unread]);
+
+  // Discover local & project skills read-only for the `/` slash command popup
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    api
+      .skills?.(session.projectPath)
+      ?.then((res) => {
+        if (!cancelled && Array.isArray(res?.skills)) {
+          setDiscoveredSkills(res.skills);
+        }
+      })
+      .catch(() => {
+        // graceful degradation when offline or mocked
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.projectPath]);
 
   // Webapp open conversations become read on explicit user interaction:
   // clicking inside the pane, typing/editing in the composer, or sending a new message!
@@ -590,6 +623,9 @@ export function ConversationPane({
     const localDraft = window.localStorage.getItem(localKey);
     const resolved = session.draft || localDraft || '';
     setDraft(resolved);
+    setComposerCursor(resolved.length);
+    setSlashDismissedDraft(resolved ? resolved : null);
+    setSlashActiveIndex(0);
     setQuoteId(session.draftQuoteId || null);
     setRenaming(false);
     setRenameValue(session.title);
@@ -1019,6 +1055,196 @@ export function ConversationPane({
     () => (session ? getSessionPersona(session.id, session.avatar, session.title, session.isRenamed) : null),
     [session?.id, session?.avatar, session?.title, session?.isRenamed],
   );
+
+  // Slash Command & Built-in Skill Popup state
+  const slashTrigger = useMemo(() => {
+    if (!session || vimMode !== 'insert') return null;
+    return parseSlashTrigger(draft, composerCursor);
+  }, [session, vimMode, draft, composerCursor]);
+
+  const slashOpen = Boolean(slashTrigger && slashDismissedDraft !== draft);
+
+  const allSlashCommands = useMemo(() => {
+    if (!session) return [];
+    const modelOpts = getModelOptions(session.adapterId, session.model, locale);
+    const modeOpts = getPermissionModeOptions(session.adapterId, locale);
+    const currentModelLabel =
+      modelOpts.find((o) => o.value && o.value === session.model)?.label ||
+      (session.model && session.model !== 'antigravity' ? session.model : undefined);
+    const currentModeLabel = modeOpts.find(
+      (o) => o.value === (session.permissionMode || 'default'),
+    )?.label;
+    const currentThemeLabel = getChatThemeLabel(activeChatTheme, locale);
+
+    return buildSlashCommands({
+      adapterId: session.adapterId,
+      locale,
+      currentModelLabel,
+      currentModeLabel,
+      currentThemeLabel,
+      isRunning: session.attention === 'running',
+      isHibernated: Boolean(session.hibernated),
+      canJumpTerminal: session.runtimeKind !== 'ended',
+      discoveredSkills,
+    });
+  }, [
+    session?.adapterId,
+    session?.model,
+    session?.permissionMode,
+    session?.attention,
+    session?.hibernated,
+    session?.runtimeKind,
+    locale,
+    activeChatTheme,
+    discoveredSkills,
+  ]);
+
+  const filteredSlashCommands = useMemo(() => {
+    if (!slashTrigger || slashTrigger.mode !== 'commands') return [];
+    return filterSlashCommands(allSlashCommands, slashTrigger.query);
+  }, [allSlashCommands, slashTrigger]);
+
+  const slashSubOptions = useMemo<SlashSubPickerOption[]>(() => {
+    if (!session || !slashTrigger || slashTrigger.mode !== 'subpicker') return [];
+    const q = slashTrigger.query.trim().toLowerCase();
+    if (slashTrigger.subPicker === 'model') {
+      return getModelOptions(session.adapterId, session.model, locale)
+        .filter((o) => Boolean(o.value))
+        .filter((o) => !q || o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
+        .map((o) => ({
+          value: o.value,
+          label: o.label,
+          active: o.value === session.model,
+        }));
+    }
+    if (slashTrigger.subPicker === 'mode') {
+      const currentMode = session.permissionMode || 'default';
+      return getPermissionModeOptions(session.adapterId, locale)
+        .filter((o) => !q || o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q))
+        .map((o) => ({
+          value: o.value,
+          label: o.label,
+          active: o.value === currentMode,
+        }));
+    }
+    return CHAT_THEMES.filter((th) => {
+      if (!q) return true;
+      const lbl = getChatThemeLabel(th.id, locale).toLowerCase();
+      return th.id.toLowerCase().includes(q) || lbl.includes(q);
+    }).map((th) => ({
+      value: th.id,
+      label: getChatThemeLabel(th.id, locale),
+      active: th.id === activeChatTheme,
+      swatch: th.swatch,
+    }));
+  }, [session?.adapterId, session?.model, session?.permissionMode, slashTrigger, locale, activeChatTheme]);
+
+  const slashActiveListLen =
+    slashTrigger?.mode === 'subpicker' ? slashSubOptions.length : filteredSlashCommands.length;
+
+  useEffect(() => {
+    setSlashActiveIndex(0);
+  }, [slashTrigger?.mode, slashTrigger?.mode === 'subpicker' ? slashTrigger.subPicker : '', slashTrigger?.query]);
+
+  const clampedSlashIndex =
+    slashActiveListLen > 0 ? Math.min(slashActiveIndex, slashActiveListLen - 1) : 0;
+
+  const handleSelectSlashCommand = (item: SlashCommandItem) => {
+    if (!session || !slashTrigger) return;
+    setSlashDismissedDraft(null);
+
+    if (item.kind === 'subpicker') {
+      const res = replaceSlashTrigger(draft, slashTrigger, `/${item.name} `);
+      setComposerCursor(res.nextCursor);
+      applyDraftWithCursor(res.nextText, res.nextCursor);
+      setSlashActiveIndex(0);
+      return;
+    }
+
+    if (item.kind === 'action') {
+      const res = replaceSlashTrigger(draft, slashTrigger, '');
+      setComposerCursor(res.nextCursor);
+      applyDraftWithCursor(res.nextText, res.nextCursor);
+
+      if (item.actionId === 'search') {
+        setSearchOpen(true);
+        setSearchListExpanded(true);
+        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+      } else if (item.actionId === 'usage') {
+        setInspectorTab('usage');
+        setInspectorOpen(true);
+      } else if (item.actionId === 'rename') {
+        setRenameValue(session.title);
+        setRenaming(true);
+      } else if (item.actionId === 'hibernate') {
+        triggerControl({ type: 'hibernate' });
+      } else if (item.actionId === 'wake') {
+        triggerControl({ type: 'wake' });
+      } else if (item.actionId === 'stop') {
+        triggerControl({ type: 'interrupt' });
+      } else if (item.actionId === 'terminal') {
+        triggerControl({ type: 'jump_to_terminal' });
+      }
+      return;
+    }
+
+    // Built-in agent command or discovered local skill -> insert `/<name> ` ready to send or add args
+    const res = replaceSlashTrigger(draft, slashTrigger, `/${item.name} `);
+    setComposerCursor(res.nextCursor);
+    applyDraftWithCursor(res.nextText, res.nextCursor);
+  };
+
+  const handleSelectSlashSubOption = (opt: SlashSubPickerOption) => {
+    if (!session || !slashTrigger || slashTrigger.mode !== 'subpicker') return;
+    const res = replaceSlashTrigger(draft, slashTrigger, '');
+    setComposerCursor(res.nextCursor);
+    setSlashDismissedDraft(null);
+    applyDraftWithCursor(res.nextText, res.nextCursor);
+
+    if (slashTrigger.subPicker === 'model' && opt.value) {
+      triggerControl({ type: 'switch_model', model: opt.value });
+    } else if (slashTrigger.subPicker === 'mode' && opt.value) {
+      triggerControl({ type: 'switch_mode', mode: opt.value });
+    } else if (slashTrigger.subPicker === 'theme' && opt.value) {
+      onPatchSession(session.id, { chatTheme: opt.value }).catch(() => {});
+    }
+  };
+
+  const handleBackToSlashCommands = () => {
+    if (!slashTrigger) return;
+    const res = replaceSlashTrigger(draft, slashTrigger, '/');
+    setComposerCursor(res.nextCursor);
+    setSlashDismissedDraft(null);
+    applyDraftWithCursor(res.nextText, res.nextCursor);
+  };
+
+  const handleToggleSlashTriggerButton = () => {
+    if (!session) return;
+    if (slashOpen) {
+      setSlashDismissedDraft(draft);
+      textareaRef.current?.focus();
+      return;
+    }
+    setVimMode('insert');
+    setSlashDismissedDraft(null);
+    // If draft already has a valid slash trigger (e.g. previously dismissed with Esc), just re-open it!
+    const existingTrigger = parseSlashTrigger(draft, draft.length);
+    if (existingTrigger) {
+      setComposerCursor(draft.length);
+      textareaRef.current?.focus();
+      return;
+    }
+    const ta = textareaRef.current;
+    const start = ta && document.activeElement === ta ? ta.selectionStart ?? draft.length : draft.length;
+    const before = draft.slice(0, start);
+    const after = draft.slice(start);
+    const needsSpace = before.length > 0 && !/\s$/.test(before);
+    const inserted = needsSpace ? ' /' : '/';
+    const nextText = `${before}${inserted}${after}`;
+    const nextPos = before.length + inserted.length;
+    setComposerCursor(nextPos);
+    applyDraftWithCursor(nextText, nextPos);
+  };
 
   return (
     <div
@@ -2188,7 +2414,23 @@ export function ConversationPane({
             )}
 
             {/* Composer — full-width Messenger bar (safe-bottom flush on phone!) */}
-            <div className="safe-bottom border-t bg-background px-2.5 pt-2 pb-2 sm:px-5 sm:py-3">
+            <div className="safe-bottom relative border-t bg-background px-2.5 pt-2 pb-2 sm:px-5 sm:py-3">
+              {slashOpen && slashTrigger && (
+                <SlashCommandPopover
+                  mode={slashTrigger.mode}
+                  subPicker={slashTrigger.mode === 'subpicker' ? slashTrigger.subPicker : null}
+                  query={slashTrigger.query}
+                  commands={filteredSlashCommands}
+                  subOptions={slashSubOptions}
+                  activeIndex={clampedSlashIndex}
+                  locale={locale}
+                  onHoverIndex={setSlashActiveIndex}
+                  onSelectCommand={handleSelectSlashCommand}
+                  onSelectSubOption={handleSelectSlashSubOption}
+                  onBackToCommands={handleBackToSlashCommands}
+                  onClose={() => setSlashDismissedDraft(draft)}
+                />
+              )}
               <div className="flex w-full flex-col gap-1.5 sm:gap-2">
                 {quotedMessage && (
                   <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs">
@@ -2292,6 +2534,37 @@ export function ConversationPane({
                       ))}
                     </select>
                   </label>
+                  <button
+                    type="button"
+                    data-testid="slash-command-trigger-btn"
+                    onClick={handleToggleSlashTriggerButton}
+                    title={
+                      locale === 'zh-TW'
+                        ? '開啟 /model 等斜線指令與技能選單'
+                        : locale === 'ja'
+                          ? '/model などのスラッシュコマンドとスキルを開く'
+                          : locale === 'ko'
+                            ? '/model 등 슬래시 명령어 및 스킬 열기'
+                            : 'Open /model & slash commands / skills'
+                    }
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors',
+                      slashOpen
+                        ? 'border-primary/50 bg-primary/12 text-primary'
+                        : 'border-border/75 bg-muted/35 text-foreground/85 hover:border-foreground/25 hover:text-foreground',
+                    )}
+                  >
+                    <span>/</span>
+                    <span className="font-sans">
+                      {locale === 'zh-TW'
+                        ? '指令'
+                        : locale === 'ja'
+                          ? 'コマンド'
+                          : locale === 'ko'
+                            ? '명령'
+                            : 'Commands'}
+                    </span>
+                  </button>
                 </div>
 
                 <div className="flex items-end gap-1.5 sm:gap-2">
@@ -2343,8 +2616,14 @@ export function ConversationPane({
                     }}
                     onChange={(next) => {
                       readlineHistoryRef.current = { index: -1, savedDraft: '' };
+                      if (slashDismissedDraft !== null && next !== slashDismissedDraft) {
+                        setSlashDismissedDraft(null);
+                      }
+                      const nextCaret = textareaRef.current?.selectionStart ?? next.length;
+                      setComposerCursor(nextCaret);
                       handleDraftChange(next);
                     }}
+                    onCursorChange={(pos) => setComposerCursor(pos)}
                     onPaste={(e) => {
                       const files = extractDroppedFiles(e.clipboardData);
                       if (files.length > 0) {
@@ -2357,6 +2636,49 @@ export function ConversationPane({
                     onKeyDown={(e) => {
                       // Strictly ignore keys during and immediately after CJK IME composition
                       if (isComposingEvent(e)) return;
+
+                      // Slash Command & Built-in Skill Popup keyboard navigation (IME-safe!)
+                      if (slashOpen && slashTrigger && vimMode === 'insert') {
+                        if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSlashDismissedDraft(draft);
+                          return;
+                        }
+                        if (slashActiveListLen > 0) {
+                          if (e.key === 'ArrowDown' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setSlashActiveIndex((idx) => (idx + 1) % slashActiveListLen);
+                            return;
+                          }
+                          if (e.key === 'ArrowUp' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setSlashActiveIndex(
+                              (idx) => (idx - 1 + slashActiveListLen) % slashActiveListLen,
+                            );
+                            return;
+                          }
+                          if (
+                            (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) &&
+                            !e.metaKey &&
+                            !e.ctrlKey &&
+                            !e.altKey
+                          ) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (slashTrigger.mode === 'subpicker') {
+                              const picked = slashSubOptions[clampedSlashIndex];
+                              if (picked) handleSelectSlashSubOption(picked);
+                            } else {
+                              const picked = filteredSlashCommands[clampedSlashIndex];
+                              if (picked) handleSelectSlashCommand(picked);
+                            }
+                            return;
+                          }
+                        }
+                      }
 
                       const el = e.currentTarget;
                       const currentText = el.value;
@@ -2536,7 +2858,11 @@ export function ConversationPane({
           {/* Right Session Inspector: Resizable side pane on lg+, Slide-over drawer on Phone / Foldable / Tablet portrait */}
           {inspectorOpen && (() => {
             const inspectorTabs = (
-              <Tabs defaultValue="resources" className="flex h-full flex-col">
+              <Tabs
+                value={inspectorTab}
+                onValueChange={(v) => setInspectorTab(v as 'resources' | 'usage' | 'pinned')}
+                className="flex h-full flex-col"
+              >
                 <div className="flex items-center gap-2 border-b px-3 py-2">
                   <TabsList className="grid flex-1 grid-cols-3">
                     <TabsTrigger value="resources" className="text-xs">
