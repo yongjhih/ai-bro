@@ -59,7 +59,14 @@ import { SessionResourcesPanel, SessionResourcesPopover } from './SessionResourc
 import { SessionSearchPanel } from './SessionSearchPanel';
 import { LiveActivityFeed } from './LiveActivityFeed';
 import { InlineCodeComposer } from './InlineCodeComposer';
+import { ShellRunCard } from './ShellRunCard';
 import { SlashCommandPopover, type SlashSubPickerOption } from './SlashCommandPopover';
+import {
+  extractRecentShellCommands,
+  formatShellQuoteForAi,
+  interleaveShellRuns,
+  parseBangCommand,
+} from '@/lib/bang-command';
 import { TokenMixBar } from './UsageCharts';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
@@ -105,6 +112,7 @@ import type {
   SessionSearchResultItem,
   SessionSearchRole,
   SendShortcut,
+  ShellRun,
   UploadedAttachment,
 } from '@/lib/types';
 
@@ -163,6 +171,9 @@ interface ConversationPaneProps {
   ) => Promise<void>;
   onDeleteQueueItem?: (sessionId: string, queueId: string) => Promise<void>;
   onClearFailedQueue?: (sessionId: string) => Promise<void>;
+  onRunShellCommand?: (sessionId: string, command: string) => Promise<void>;
+  onCancelShellRun?: (sessionId: string, runId: string) => Promise<void>;
+  onDeleteShellRun?: (sessionId: string, runId: string) => Promise<void>;
   loadingOlder?: boolean;
   onLoadOlderMessages?: (sessionId: string) => Promise<void>;
   onEnsureMessageLoaded?: (sessionId: string, messageIndex: number) => Promise<void>;
@@ -244,6 +255,9 @@ export function ConversationPane({
   onPatchQueueItem,
   onDeleteQueueItem,
   onClearFailedQueue,
+  onRunShellCommand,
+  onCancelShellRun,
+  onDeleteShellRun,
   loadingOlder = false,
   onLoadOlderMessages,
   onEnsureMessageLoaded,
@@ -398,6 +412,16 @@ export function ConversationPane({
   const visibleStream = useMemo(
     () => groupedStream.slice(visibleStartIdx),
     [groupedStream, visibleStartIdx],
+  );
+  const timelineItems = useMemo(
+    () =>
+      interleaveShellRuns(
+        visibleStream,
+        session?.shellRuns,
+        (entry) => (entry.kind === 'message' ? entry.message.timestamp : null),
+        visibleStartIdx === 0 && !session?.pagination?.hasMoreBefore,
+      ),
+    [visibleStream, session?.shellRuns, visibleStartIdx, session?.pagination?.hasMoreBefore],
   );
   const hiddenLocalCount = visibleStartIdx;
   const hiddenServerCount = session?.pagination?.hasMoreBefore ? session.pagination.startIndex : 0;
@@ -925,8 +949,74 @@ export function ConversationPane({
     };
   }, [session?.id]);
 
+  const bangCommand = useMemo(() => parseBangCommand(draft), [draft]);
+  const isShellMode = bangCommand.isShellMode;
+  const recentShellCommands = useMemo(
+    () => extractRecentShellCommands(session?.shellRuns, 4),
+    [session?.shellRuns],
+  );
+
+  const executeShellCommand = async (rawCommand: string, { clearComposer = false } = {}) => {
+    if (!session) return;
+    const cmd = rawCommand.trim();
+    if (!cmd) {
+      textareaRef.current?.focus();
+      return;
+    }
+    markSessionReadIfUnread();
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    const prevDraft = draft;
+    if (clearComposer) {
+      setDraft('');
+      setVimMode('insert');
+      setVimPending('');
+      vimUndoRef.current = [];
+      readlineHistoryRef.current = { index: -1, savedDraft: '' };
+    }
+    setActionNotice(null);
+    isNearBottomRef.current = true;
+    window.requestAnimationFrame(() => {
+      if (typeof endRef.current?.scrollIntoView === 'function') {
+        endRef.current.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+    try {
+      if (onRunShellCommand) {
+        await onRunShellCommand(session.id, cmd);
+      } else {
+        await api.runShellCommand(session.id, { command: cmd, clearDraft: clearComposer });
+      }
+      if (clearComposer) {
+        window.localStorage.removeItem(`ai-chat:draft:${session.id}`);
+      }
+    } catch (err) {
+      if (clearComposer) {
+        setDraft(prevDraft);
+      }
+      setActionNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleQuoteShellRun = (run: ShellRun) => {
+    const snippet = formatShellQuoteForAi(run);
+    const cleanedDraft = draft.startsWith('!') ? draft.slice(1).trimStart() : draft;
+    const nextDraft = cleanedDraft.trim()
+      ? `${cleanedDraft.replace(/\s+$/, '')}\n\n${snippet}`
+      : snippet;
+    setVimMode('insert');
+    applyDraftWithCursor(nextDraft, nextDraft.length);
+  };
+
   const handleSend = async () => {
     if (!session) return;
+    // `!command` executes locally in the project directory instead of sending to the AI agent
+    if (isShellMode) {
+      await executeShellCommand(bangCommand.command, { clearComposer: true });
+      return;
+    }
     const textPart = draft.trim();
     const attachmentLines = attachments.map((a) => `[Attachment: ${a.localPath}]`);
     const combinedText = [textPart, ...attachmentLines].filter(Boolean).join('\n');
@@ -1056,11 +1146,11 @@ export function ConversationPane({
     [session?.id, session?.avatar, session?.title, session?.isRenamed],
   );
 
-  // Slash Command & Built-in Skill Popup state
+  // Slash Command & Built-in Skill Popup state (disabled while in `!` shell command mode)
   const slashTrigger = useMemo(() => {
-    if (!session || vimMode !== 'insert') return null;
+    if (!session || vimMode !== 'insert' || isShellMode) return null;
     return parseSlashTrigger(draft, composerCursor);
-  }, [session, vimMode, draft, composerCursor]);
+  }, [session, vimMode, isShellMode, draft, composerCursor]);
 
   const slashOpen = Boolean(slashTrigger && slashDismissedDraft !== draft);
 
@@ -1244,6 +1334,21 @@ export function ConversationPane({
     const nextPos = before.length + inserted.length;
     setComposerCursor(nextPos);
     applyDraftWithCursor(nextText, nextPos);
+  };
+
+  const handleToggleBangTriggerButton = () => {
+    if (!session) return;
+    setVimMode('insert');
+    setSlashDismissedDraft(null);
+    if (isShellMode) {
+      const stripped = draft.slice(1).replace(/^\s/, '');
+      setComposerCursor(stripped.length);
+      applyDraftWithCursor(stripped, stripped.length);
+      return;
+    }
+    const nextText = draft.trim().length > 0 ? `!${draft}` : '!';
+    setComposerCursor(nextText.length);
+    applyDraftWithCursor(nextText, nextText.length);
   };
 
   return (
@@ -1824,7 +1929,40 @@ export function ConversationPane({
                   </div>
                 )}
 
-                {visibleStream.map((entry, entryIdx) => {
+                {timelineItems.map((timelineItem) => {
+                  if (timelineItem.kind === 'shell') {
+                    const run = timelineItem.run;
+                    return (
+                      <ShellRunCard
+                        key={`shell-${run.id}`}
+                        run={run}
+                        locale={locale}
+                        onCancel={(runId) => {
+                          (onCancelShellRun
+                            ? onCancelShellRun(session.id, runId)
+                            : api.cancelShellRun(session.id, runId)
+                          ).catch((err) =>
+                            setActionNotice(err instanceof Error ? err.message : String(err)),
+                          );
+                        }}
+                        onRerun={(command) => {
+                          executeShellCommand(command, { clearComposer: false });
+                        }}
+                        onQuoteToAi={handleQuoteShellRun}
+                        onDelete={(runId) => {
+                          (onDeleteShellRun
+                            ? onDeleteShellRun(session.id, runId)
+                            : api.deleteShellRun(session.id, runId)
+                          ).catch((err) =>
+                            setActionNotice(err instanceof Error ? err.message : String(err)),
+                          );
+                        }}
+                      />
+                    );
+                  }
+
+                  const entry = timelineItem.item;
+                  const entryIdx = timelineItem.streamIdx;
                   // Consecutive thinking / tool-only messages collapse into ONE subtle disclosure row (no timestamp clutter)
                   if (entry.kind === 'trace_group') {
                     const toolCount = entry.blocks.filter(
@@ -2432,6 +2570,56 @@ export function ConversationPane({
                 />
               )}
               <div className="flex w-full flex-col gap-1.5 sm:gap-2">
+                {isShellMode && (
+                  <div
+                    data-testid="shell-mode-banner"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--status-waiting)]/40 bg-[var(--status-waiting)]/8 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded bg-[var(--status-waiting)]/18 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--status-waiting)]">
+                        <Terminal className="size-3" />
+                        <span>{t.shellModeLabel}</span>
+                      </span>
+                      <span
+                        className="max-w-[220px] truncate font-mono text-[11px] text-foreground/85 sm:max-w-[340px]"
+                        title={session.projectPath}
+                      >
+                        {session.projectPath}
+                      </span>
+                      <span className="hidden text-[11px] text-muted-foreground sm:inline">
+                        · {t.shellModeHint}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="shell-mode-exit-btn"
+                      onClick={handleToggleBangTriggerButton}
+                      aria-label={t.cancel}
+                      className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-background/60 hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                    {!bangCommand.command && recentShellCommands.length > 0 && (
+                      <div className="flex w-full flex-wrap items-center gap-1 pt-0.5">
+                        {recentShellCommands.map((cmd) => (
+                          <button
+                            key={cmd}
+                            type="button"
+                            onClick={() => {
+                              const next = `!${cmd}`;
+                              setComposerCursor(next.length);
+                              applyDraftWithCursor(next, next.length);
+                            }}
+                            className="max-w-full truncate rounded border border-border/70 bg-background/80 px-1.5 py-0.5 font-mono text-[10px] text-foreground/85 transition-colors hover:border-[var(--status-waiting)]/60 hover:text-foreground"
+                          >
+                            $ {cmd}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {quotedMessage && (
                   <div className="flex items-center justify-between gap-2 rounded-md border bg-muted/50 px-2.5 py-1.5 text-xs">
                     <div className="min-w-0 flex-1 truncate text-muted-foreground">
@@ -2565,6 +2753,21 @@ export function ConversationPane({
                             : 'Commands'}
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    data-testid="bang-command-trigger-btn"
+                    onClick={handleToggleBangTriggerButton}
+                    title={t.shellModeHint}
+                    className={cn(
+                      'inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors',
+                      isShellMode
+                        ? 'border-[var(--status-waiting)]/60 bg-[var(--status-waiting)]/14 text-[var(--status-waiting)]'
+                        : 'border-border/75 bg-muted/35 text-foreground/85 hover:border-foreground/25 hover:text-foreground',
+                    )}
+                  >
+                    <span>!</span>
+                    <span className="font-sans">{t.shellButtonLabel}</span>
+                  </button>
                 </div>
 
                 <div className="flex items-end gap-1.5 sm:gap-2">
@@ -2593,19 +2796,22 @@ export function ConversationPane({
                   <InlineCodeComposer
                     textareaRef={textareaRef}
                     value={draft}
+                    shellMode={isShellMode}
                     maxHeightPx={composerMaxHeight}
                     placeholder={
-                      isPhone
-                        ? locale === 'zh-TW'
-                          ? '輸入訊息…'
-                          : locale === 'ja'
-                            ? 'メッセージを入力…'
-                            : locale === 'ko'
-                              ? '메시지 입력…'
-                              : 'Message…'
-                        : sendShortcut === 'shift_enter'
-                          ? t.composerPlaceholderShiftEnter
-                          : t.composerPlaceholder
+                      isShellMode
+                        ? t.shellPlaceholder
+                        : isPhone
+                          ? locale === 'zh-TW'
+                            ? '輸入訊息…'
+                            : locale === 'ja'
+                              ? 'メッセージを入力…'
+                              : locale === 'ko'
+                                ? '메시지 입력…'
+                                : 'Message…'
+                          : sendShortcut === 'shift_enter'
+                            ? t.composerPlaceholderShiftEnter
+                            : t.composerPlaceholder
                     }
                     vimMode={vimMode}
                     vimPending={vimPending}
@@ -2753,10 +2959,15 @@ export function ConversationPane({
                         }
                       }
 
-                      // Escape in Insert mode -> enter Vim Normal mode (IME composition already guarded above!)
+                      // Escape in Insert mode: exit empty `!` shell prompt first, otherwise enter Vim Normal mode (IME-safe)
                       if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
                         e.preventDefault();
                         e.stopPropagation();
+                        if (isShellMode && !bangCommand.command) {
+                          setComposerCursor(0);
+                          applyDraftWithCursor('', 0);
+                          return;
+                        }
                         setVimMode('normal');
                         setVimPending('');
                         const lineStart = currentText.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
@@ -2841,15 +3052,29 @@ export function ConversationPane({
                       <span className="hidden sm:inline">{interrupting ? t.stoppingThinking : t.stopThinking}</span>
                     </Button>
                   )}
-                  <Button
-                    onClick={handleSend}
-                    disabled={(!draft.trim() && attachments.length === 0) || uploading}
-                    className="chat-accent-btn size-10 shrink-0 gap-1.5 rounded-full border-0 p-0 sm:h-11 sm:w-auto sm:rounded-md sm:px-4"
-                    aria-label={t.send}
-                  >
-                    <Send className="size-4" />
-                    <span className="hidden sm:inline">{t.send}</span>
-                  </Button>
+                  {isShellMode ? (
+                    <Button
+                      type="button"
+                      data-testid="composer-run-shell-btn"
+                      onClick={handleSend}
+                      disabled={!bangCommand.command}
+                      className="size-10 shrink-0 gap-1.5 rounded-full border-0 bg-[var(--status-waiting)] p-0 font-semibold text-white hover:bg-[var(--status-waiting)]/90 dark:text-zinc-950 sm:h-11 sm:w-auto sm:rounded-md sm:px-4"
+                      aria-label={t.shellRunBtn}
+                    >
+                      <Terminal className="size-4" />
+                      <span className="hidden sm:inline">{t.shellRunBtn}</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      onClick={handleSend}
+                      disabled={(!draft.trim() && attachments.length === 0) || uploading}
+                      className="chat-accent-btn size-10 shrink-0 gap-1.5 rounded-full border-0 p-0 sm:h-11 sm:w-auto sm:rounded-md sm:px-4"
+                      aria-label={t.send}
+                    >
+                      <Send className="size-4" />
+                      <span className="hidden sm:inline">{t.send}</span>
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>

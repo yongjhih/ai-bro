@@ -11,6 +11,7 @@ import type {
   SessionSearchResponse,
   SessionSearchRole,
   SessionSummary,
+  ShellRun,
   TimelineEvent,
   UploadedAttachment,
   WorkspaceTodo,
@@ -243,6 +244,24 @@ export const api = {
       `/api/sessions/${encodeURIComponent(sessionId)}/queue?delivery=failed`,
       { method: 'DELETE' },
     ),
+  runShellCommand: (
+    sessionId: string,
+    payload: { command: string; cwd?: string; timeoutMs?: number; clearDraft?: boolean },
+  ) =>
+    request<{ ok: boolean; run: ShellRun }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/shell`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  cancelShellRun: (sessionId: string, runId: string) =>
+    request<{ ok: boolean; cancelled: boolean; run: ShellRun | null }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/shell/${encodeURIComponent(runId)}/cancel`,
+      { method: 'POST' },
+    ),
+  deleteShellRun: (sessionId: string, runId: string) =>
+    request<{ ok: boolean }>(
+      `/api/sessions/${encodeURIComponent(sessionId)}/shell/${encodeURIComponent(runId)}`,
+      { method: 'DELETE' },
+    ),
   search: (q: string, sessionId?: string | null) => {
     const params = new URLSearchParams({ q });
     if (sessionId) params.set('sessionId', sessionId);
@@ -359,6 +378,7 @@ export const api = {
       'session.updated',
       'session.meta',
       'queue.updated',
+      'shell.updated',
       'todo.updated',
       'hibernation.updated',
       'settings.updated',

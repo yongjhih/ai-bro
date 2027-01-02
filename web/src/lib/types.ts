@@ -8,6 +8,24 @@ export type AttentionState =
 
 export type DeliveryState = 'sending' | 'queued' | 'delivered' | 'read_by_ai' | 'failed';
 
+export type ShellRunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'timed_out';
+
+export interface ShellRun {
+  id: string;
+  sessionId: string;
+  command: string;
+  cwd: string;
+  status: ShellRunStatus;
+  output: string;
+  truncated?: boolean;
+  exitCode: number | null;
+  signal?: string | null;
+  error?: string | null;
+  durationMs: number;
+  createdAt: string;
+  finishedAt?: string | null;
+}
+
 export interface UsageSummary {
   inputTokens: number;
   outputTokens: number;
@@ -326,6 +344,7 @@ export interface SessionDetail extends SessionSummary {
   draftAttachments?: UploadedAttachment[];
   pinnedMessageIds: string[];
   queue: QueueItem[];
+  shellRuns?: ShellRun[];
   messages: SessionMessage[];
   timeline: TimelineEvent[];
 }
