@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Bot,
+  ChevronLeft,
   Clock,
   Moon,
   PanelLeft,
@@ -34,34 +35,38 @@ function ViewHeader({
   title,
   onToggleSidebar,
   toggleLabel,
+  isPhone = false,
 }: {
   title: string;
   onToggleSidebar: () => void;
   toggleLabel: string;
+  isPhone?: boolean;
 }) {
   return (
-    <header className="flex h-13 shrink-0 items-center gap-2 border-b px-3">
+    <header className="safe-top flex min-h-13 shrink-0 items-center gap-2 border-b px-3 py-1">
       <Button
         variant="ghost"
         size="icon"
-        className="size-8"
+        className="ai-chat-touch-target size-8 shrink-0"
         onClick={onToggleSidebar}
         aria-label={toggleLabel}
       >
-        <PanelLeft className="size-4" />
+        {isPhone ? <ChevronLeft className="size-5" /> : <PanelLeft className="size-4" />}
       </Button>
-      <h1 className="text-sm font-semibold">{title}</h1>
+      <h1 className="truncate text-sm font-semibold">{title}</h1>
     </header>
   );
 }
 
 export function SearchView({
   locale,
+  isPhone = false,
   activeSessionId,
   onToggleSidebar,
   onJumpToSession,
 }: {
   locale: Locale;
+  isPhone?: boolean;
   activeSessionId: string | null;
   onToggleSidebar: () => void;
   onJumpToSession: (sessionId: string, messageId?: string) => void;
@@ -89,7 +94,7 @@ export function SearchView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
-      <ViewHeader title={t.navSearch} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} />
+      <ViewHeader title={t.navSearch} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto p-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1">
@@ -157,10 +162,12 @@ export function SearchView({
 
 export function TimelineView({
   locale,
+  isPhone = false,
   onToggleSidebar,
   onJumpToSession,
 }: {
   locale: Locale;
+  isPhone?: boolean;
   onToggleSidebar: () => void;
   onJumpToSession: (sessionId: string) => void;
 }) {
@@ -173,7 +180,7 @@ export function TimelineView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
-      <ViewHeader title={t.globalTimeline} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} />
+      <ViewHeader title={t.globalTimeline} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-2 overflow-y-auto p-4">
         {events.map((ev) => (
           <button
@@ -205,9 +212,11 @@ export function TimelineView({
 
 export function UsageView({
   locale,
+  isPhone = false,
   onToggleSidebar,
 }: {
   locale: Locale;
+  isPhone?: boolean;
   onToggleSidebar: () => void;
 }) {
   const t = getMessages(locale);
@@ -228,7 +237,7 @@ export function UsageView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
-      <ViewHeader title={t.globalUsage} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} />
+      <ViewHeader title={t.globalUsage} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
       <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 overflow-y-auto p-4 tabular-nums">
         {data && (
           <>
@@ -337,12 +346,14 @@ export function UsageView({
  */
 export function AiChatView({
   locale,
+  isPhone = false,
   tree,
   onToggleSidebar,
   onJumpToSession,
   onAddTodo,
 }: {
   locale: Locale;
+  isPhone?: boolean;
   tree: WorkspaceTree | null;
   onToggleSidebar: () => void;
   onJumpToSession: (sessionId: string) => void;
@@ -430,7 +441,7 @@ export function AiChatView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
-      <ViewHeader title={t.aiChatTitle} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} />
+      <ViewHeader title={t.aiChatTitle} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-hidden p-4">
         <Alert>
           <ShieldCheck className="size-4" />
@@ -514,11 +525,13 @@ export function AiChatView({
  */
 export function HibernationView({
   locale,
+  isPhone = false,
   onToggleSidebar,
   onJumpToSession,
   onControlSession,
 }: {
   locale: Locale;
+  isPhone?: boolean;
   onToggleSidebar: () => void;
   onJumpToSession: (sessionId: string) => void;
   onControlSession: (id: string, action: Record<string, unknown>) => Promise<void>;
@@ -586,18 +599,18 @@ export function HibernationView({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
-      <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <div className="flex items-center gap-2">
+      <header className="safe-top flex min-h-13 shrink-0 items-center justify-between gap-2 border-b px-3 py-1">
+        <div className="flex min-w-0 items-center gap-2">
           <Button
             variant="ghost"
             size="icon"
-            className="size-8"
+            className="ai-chat-touch-target size-8 shrink-0"
             onClick={onToggleSidebar}
             aria-label={t.toggleSidebar}
           >
-            <PanelLeft className="size-4" />
+            {isPhone ? <ChevronLeft className="size-5" /> : <PanelLeft className="size-4" />}
           </Button>
-          <h1 className="text-sm font-semibold">{t.navHibernation}</h1>
+          <h1 className="truncate text-sm font-semibold">{t.navHibernation}</h1>
         </div>
         <Button
           size="sm"

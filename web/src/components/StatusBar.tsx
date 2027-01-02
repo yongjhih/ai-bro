@@ -46,7 +46,7 @@ export function StatusBar({
   return (
     <footer
       data-testid="app-status-bar"
-      className="flex h-7 shrink-0 items-center justify-between gap-2 border-t bg-muted/35 px-3 text-[11px] text-muted-foreground select-none"
+      className="safe-bottom safe-x flex min-h-7 shrink-0 items-center justify-between gap-2 border-t bg-muted/35 px-3 py-1 text-[11px] text-muted-foreground select-none"
     >
       {/* Left: Connection + live session pulse */}
       <div className="flex min-w-0 items-center gap-3 overflow-hidden">

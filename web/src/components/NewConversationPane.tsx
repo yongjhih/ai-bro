@@ -1,5 +1,6 @@
 import { type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronLeft,
   Cpu,
   FolderGit2,
   Loader2,
@@ -71,6 +72,7 @@ export function NewConversationPane({
   settings,
   projects,
   locale,
+  isPhone = false,
   sidebarOpen,
   onToggleSidebar,
   onSessionStarted,
@@ -79,6 +81,7 @@ export function NewConversationPane({
   settings?: AppSettings | null;
   projects: ProjectNode[];
   locale: Locale;
+  isPhone?: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onBack?: () => void;
@@ -445,12 +448,16 @@ export function NewConversationPane({
           <Button
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0"
+            className="ai-chat-touch-target size-8 shrink-0"
             onClick={onToggleSidebar}
             title={t.toggleSidebar}
             aria-label={t.toggleSidebar}
           >
-            <PanelLeft className={cn('size-4', !sidebarOpen && 'text-primary')} />
+            {isPhone ? (
+              <ChevronLeft className="size-5" />
+            ) : (
+              <PanelLeft className={cn('size-4', !sidebarOpen && 'text-primary')} />
+            )}
           </Button>
           <Separator orientation="vertical" className="mx-1 h-5" />
           <Sparkles className="size-4 shrink-0 text-primary" />

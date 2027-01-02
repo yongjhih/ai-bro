@@ -4,6 +4,7 @@ import {
   BarChart3,
   Check,
   ChevronDown,
+  ChevronLeft,
   Clock,
   Cpu,
   FileText,
@@ -124,6 +125,7 @@ interface ConversationPaneProps {
   session: SessionDetail | null;
   loading: boolean;
   locale: Locale;
+  isPhone?: boolean;
   sendShortcut?: SendShortcut;
   defaultChatTheme?: string;
   composerMaxHeight?: number;
@@ -215,6 +217,7 @@ export function ConversationPane({
   session,
   loading,
   locale,
+  isPhone = false,
   sendShortcut = 'enter',
   defaultChatTheme = 'classic',
   composerMaxHeight,
@@ -1020,23 +1023,24 @@ export function ConversationPane({
       className="flex min-w-0 flex-1 flex-col bg-background"
     >
       {/* Messenger Top Bar */}
-      <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b px-3">
-        <div className="flex min-w-0 items-center gap-1.5">
+      <header className="safe-top flex min-h-13 shrink-0 items-center justify-between gap-1 border-b px-2 py-1 sm:gap-2 sm:px-3">
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-1.5">
           <Button
             variant="ghost"
             size="icon"
-            className="size-8 shrink-0"
+            data-testid={isPhone ? 'mobile-back-to-list-btn' : 'desktop-sidebar-toggle-btn'}
+            className="ai-chat-touch-target size-8 shrink-0"
             onClick={onToggleSidebar}
             title={t.toggleSidebar}
             aria-label={t.toggleSidebar}
           >
-            <PanelLeft className="size-4" />
+            {isPhone ? <ChevronLeft className="size-5" /> : <PanelLeft className="size-4" />}
           </Button>
 
           {session && (
             <>
-              <Separator orientation="vertical" className="mx-1 h-5" />
-              <div className="flex min-w-0 items-center gap-2">
+              <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
                 {showChatAvatars && sessionPersona && (
                   <button
                     type="button"
@@ -1123,7 +1127,7 @@ export function ConversationPane({
 
         {/* Right Controls */}
         {session && (
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {/* Session files, mentioned PRs, issues, repos, and links viewer */}
             <SessionResourcesPopover
               resources={effectiveResources}
@@ -1225,22 +1229,22 @@ export function ConversationPane({
               <Search className="size-4" />
             </Button>
 
-            {/* Unread toggle */}
+            {/* Unread toggle (visible in header on lg+, also in overflow menu on phone/foldable/tablet) */}
             <Button
               variant="ghost"
               size="icon"
-              className="size-8"
+              className="hidden size-8 lg:inline-flex"
               onClick={() => onPatchSession(session.id, { unread: !session.unread })}
               title={session.unread ? t.markRead : t.markUnread}
             >
               {session.unread ? <MailOpen className="size-4" /> : <Mail className="size-4" />}
             </Button>
 
-            {/* Pin toggle */}
+            {/* Pin toggle (visible in header on lg+, also in overflow menu on phone/foldable/tablet) */}
             <Button
               variant={session.pinned ? 'secondary' : 'ghost'}
               size="icon"
-              className="size-8"
+              className="hidden size-8 lg:inline-flex"
               onClick={() => onPatchSession(session.id, { pinned: !session.pinned })}
               title={session.pinned ? t.unpin : t.pin}
             >
@@ -1355,6 +1359,24 @@ export function ConversationPane({
                       {t.interrupt}
                     </DropdownMenuItem>
                   )}
+                  <DropdownMenuItem
+                    className="lg:hidden"
+                    onClick={() => onPatchSession(session.id, { unread: !session.unread })}
+                  >
+                    {session.unread ? (
+                      <MailOpen className="mr-2 size-3.5" />
+                    ) : (
+                      <Mail className="mr-2 size-3.5" />
+                    )}
+                    {session.unread ? t.markRead : t.markUnread}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    className="lg:hidden"
+                    onClick={() => onPatchSession(session.id, { pinned: !session.pinned })}
+                  >
+                    <Pin className="mr-2 size-3.5" />
+                    {session.pinned ? t.unpin : t.pin}
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() =>
                       onPatchSession(session.id, {
@@ -2442,35 +2464,22 @@ export function ConversationPane({
                   <Button
                     onClick={handleSend}
                     disabled={(!draft.trim() && attachments.length === 0) || uploading}
-                    className="chat-accent-btn h-11 shrink-0 gap-1.5 border-0 px-4"
+                    className="chat-accent-btn h-11 shrink-0 gap-1.5 border-0 px-3 sm:px-4"
                   >
                     <Send className="size-4" />
-                    <span>{t.send}</span>
+                    <span className="hidden xs:inline sm:inline">{t.send}</span>
                   </Button>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Right Session Inspector (Resizable Timeline / Usage / Pinned Messages) */}
-          {inspectorOpen && (
-            <>
-              <ResizeHandle
-                side="right"
-                width={inspectorWidth}
-                min={260}
-                max={520}
-                defaultWidth={320}
-                onWidthChange={setInspectorWidth}
-                label="Resize inspector pane"
-              />
-              <aside
-                style={{ width: `${inspectorWidth}px` }}
-                className="hidden shrink-0 border-l bg-muted/20 lg:flex lg:flex-col"
-              >
+          {/* Right Session Inspector: Resizable side pane on lg+, Slide-over drawer on Phone / Foldable / Tablet portrait */}
+          {inspectorOpen && (() => {
+            const inspectorTabs = (
               <Tabs defaultValue="resources" className="flex h-full flex-col">
-                <div className="border-b px-3 py-2">
-                  <TabsList className="grid w-full grid-cols-3">
+                <div className="flex items-center gap-2 border-b px-3 py-2">
+                  <TabsList className="grid flex-1 grid-cols-3">
                     <TabsTrigger value="resources" className="text-xs">
                       {t.resourcesTab}
                     </TabsTrigger>
@@ -2481,6 +2490,17 @@ export function ConversationPane({
                       {t.filterPinned}
                     </TabsTrigger>
                   </TabsList>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    data-testid="inspector-close-btn"
+                    onClick={() => setInspectorOpen(false)}
+                    className="size-8 shrink-0 lg:hidden"
+                    aria-label="Close details"
+                  >
+                    <X className="size-4" />
+                  </Button>
                 </div>
 
                 <TabsContent value="resources" className="mt-0 flex-1 overflow-y-auto p-3">
@@ -2489,7 +2509,10 @@ export function ConversationPane({
                     sessionId={session.id}
                     locale={locale}
                     active={inspectorOpen}
-                    onQuoteToComposer={handleQuoteResourceToComposer}
+                    onQuoteToComposer={(snippet) => {
+                      handleQuoteResourceToComposer(snippet);
+                      if (isPhone) setInspectorOpen(false);
+                    }}
                   />
                 </TabsContent>
 
@@ -2579,7 +2602,10 @@ export function ConversationPane({
                             <button
                               type="button"
                               data-testid={`quote-pinned-btn-${pm.id}`}
-                              onClick={() => handleQuote(pm)}
+                              onClick={() => {
+                                handleQuote(pm);
+                                if (isPhone) setInspectorOpen(false);
+                              }}
                               className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
                               title={t.quoteToInputTitle}
                             >
@@ -2593,9 +2619,39 @@ export function ConversationPane({
                   </div>
                 </TabsContent>
               </Tabs>
-              </aside>
-            </>
-          )}
+            );
+
+            return (
+              <>
+                <ResizeHandle
+                  side="right"
+                  width={inspectorWidth}
+                  min={260}
+                  max={520}
+                  defaultWidth={320}
+                  onWidthChange={setInspectorWidth}
+                  label="Resize inspector pane"
+                  className="hidden lg:flex"
+                />
+                {/* Backdrop scrim on Phone / Foldable / Tablet Portrait (< 1024px) */}
+                <button
+                  type="button"
+                  data-testid="mobile-inspector-backdrop"
+                  aria-label="Dismiss inspector backdrop"
+                  onClick={() => setInspectorOpen(false)}
+                  className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[1px] lg:hidden"
+                />
+                {/* Single mounted inspector: slide-over drawer on < lg, resizable side pane on lg+ */}
+                <aside
+                  data-testid="session-inspector-pane"
+                  style={{ '--inspector-w': `${inspectorWidth}px` } as React.CSSProperties}
+                  className="safe-top safe-bottom fixed inset-y-0 right-0 z-40 flex h-full w-[min(92vw,380px)] shrink-0 flex-col border-l bg-background shadow-2xl lg:static lg:z-auto lg:w-[var(--inspector-w)] lg:bg-muted/20 lg:shadow-none"
+                >
+                  {inspectorTabs}
+                </aside>
+              </>
+            );
+          })()}
         </div>
       )}
       {session && (
