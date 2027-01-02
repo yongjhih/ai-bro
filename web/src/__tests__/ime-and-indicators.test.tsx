@@ -2897,4 +2897,49 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(screen.getByTestId('settings-save-btn'));
     await waitFor(() => expect(saved[0]).toMatchObject({ lanAccessPolicy: 'allow' }));
   });
+
+  it('omits redundant browser back/forward navigation arrows from ConversationPane and NewConversationPane headers', () => {
+    const { unmount } = render(
+      <ConversationPane
+        session={null}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    expect(screen.queryByLabelText('上一頁')).toBeNull();
+    expect(screen.queryByLabelText('下一頁')).toBeNull();
+    unmount();
+
+    render(
+      <NewConversationPane
+        preset={null}
+        projects={[]}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+          defaultChatTheme: 'classic',
+          lanAccessPolicy: 'ask',
+        }}
+        locale="zh-TW"
+        sidebarOpen={true}
+        onToggleSidebar={() => {}}
+        onSessionStarted={() => {}}
+      />,
+    );
+    expect(screen.queryByLabelText('上一頁')).toBeNull();
+    expect(screen.queryByLabelText('下一頁')).toBeNull();
+  });
 });

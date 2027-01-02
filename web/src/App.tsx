@@ -651,8 +651,6 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             sidebarOpen={sidebarOpen}
             highlightMessageId={highlightMessageId}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onBack={() => window.history.back()}
-            onForward={() => window.history.forward()}
             onPatchSession={handlePatchSession}
             onSendMessage={handleSendMessage}
             onControlSession={handleControlSession}
@@ -673,8 +671,6 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             locale={locale}
             sidebarOpen={sidebarOpen}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onBack={() => window.history.back()}
-            onForward={() => window.history.forward()}
             onSessionStarted={(sessionId) => {
               refreshTree();
               refreshSettings();

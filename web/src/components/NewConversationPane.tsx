@@ -1,7 +1,5 @@
 import { type DragEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
   Cpu,
   FolderGit2,
   Loader2,
@@ -75,8 +73,6 @@ export function NewConversationPane({
   locale,
   sidebarOpen,
   onToggleSidebar,
-  onBack,
-  onForward,
   onSessionStarted,
 }: {
   preset: NewSessionPreset | null;
@@ -85,8 +81,8 @@ export function NewConversationPane({
   locale: Locale;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  onBack: () => void;
-  onForward: () => void;
+  onBack?: () => void;
+  onForward?: () => void;
   onSessionStarted: (sessionId: string | null) => void;
 }) {
   const t = getMessages(locale);
@@ -456,14 +452,6 @@ export function NewConversationPane({
           >
             <PanelLeft className={cn('size-4', !sidebarOpen && 'text-primary')} />
           </Button>
-          <div className="flex items-center gap-0.5">
-            <Button variant="ghost" size="icon" className="size-7" onClick={onBack} title={t.back} aria-label={t.back}>
-              <ArrowLeft className="size-3.5" />
-            </Button>
-            <Button variant="ghost" size="icon" className="size-7" onClick={onForward} title={t.forward} aria-label={t.forward}>
-              <ArrowRight className="size-3.5" />
-            </Button>
-          </div>
           <Separator orientation="vertical" className="mx-1 h-5" />
           <Sparkles className="size-4 shrink-0 text-primary" />
           <h1 className="truncate text-sm font-semibold">{t.newSession}</h1>

@@ -1,8 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
-  ArrowLeft,
-  ArrowRight,
   BarChart3,
   Check,
   ChevronDown,
@@ -128,8 +126,8 @@ interface ConversationPaneProps {
   sidebarOpen: boolean;
   highlightMessageId: string | null;
   onToggleSidebar: () => void;
-  onBack: () => void;
-  onForward: () => void;
+  onBack?: () => void;
+  onForward?: () => void;
   onPatchSession: (id: string, patch: Record<string, unknown>) => Promise<void>;
   onSendMessage: (
     id: string,
@@ -217,8 +215,6 @@ export function ConversationPane({
   sidebarOpen,
   highlightMessageId,
   onToggleSidebar,
-  onBack,
-  onForward,
   onPatchSession,
   onSendMessage,
   onControlSession,
@@ -1012,28 +1008,6 @@ export function ConversationPane({
           >
             <PanelLeft className="size-4" />
           </Button>
-          <div className="flex items-center gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={onBack}
-              title={t.back}
-              aria-label={t.back}
-            >
-              <ArrowLeft className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-7"
-              onClick={onForward}
-              title={t.forward}
-              aria-label={t.forward}
-            >
-              <ArrowRight className="size-3.5" />
-            </Button>
-          </div>
 
           {session && (
             <>
