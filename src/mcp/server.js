@@ -162,9 +162,120 @@ export function getMcpToolDefinitions() {
   ];
 }
 
+export function getMcpResourceDefinitions() {
+  return [
+    {
+      uri: 'aichat://sessions',
+      name: 'All Sessions',
+      description: 'Read-only list of all indexed AI coding sessions across all adapters.',
+      mimeType: 'application/json',
+    },
+    {
+      uri: 'aichat://sessions/waiting',
+      name: 'Waiting Sessions',
+      description: 'Sessions currently waiting for user reply or approval.',
+      mimeType: 'application/json',
+    },
+    {
+      uri: 'aichat://usage',
+      name: 'Global Usage Analytics',
+      description: 'Token usage, estimated USD cost, and auto-detected billing mode.',
+      mimeType: 'application/json',
+    },
+    {
+      uri: 'aichat://adapters',
+      name: 'Registered Adapters',
+      description: 'Built-in, declarative JSON, ACP, and ESM plugin AI coding adapters.',
+      mimeType: 'application/json',
+    },
+    {
+      uri: 'aichat://todos',
+      name: 'Workspace To-dos',
+      description: 'To-do items tracked alongside projects and sessions.',
+      mimeType: 'application/json',
+    },
+  ];
+}
+
+export function getMcpResourceTemplates() {
+  return [
+    {
+      uriTemplate: 'aichat://sessions/{id}',
+      name: 'Session Detail',
+      description: 'Full metadata, pending prompt, queue, and recent messages for a session.',
+      mimeType: 'application/json',
+    },
+    {
+      uriTemplate: 'aichat://sessions/{id}/messages',
+      name: 'Session Messages',
+      description: 'Normalized conversation transcript for a session (read-only).',
+      mimeType: 'application/json',
+    },
+  ];
+}
+
+export function getMcpPromptDefinitions() {
+  return [
+    {
+      name: 'triage_waiting_sessions',
+      description: 'Summarize every AI coding session currently waiting on the user for input or approval.',
+      arguments: [],
+    },
+    {
+      name: 'session_handoff',
+      description: 'Build a concise read-only context handoff summary from a specific session.',
+      arguments: [
+        { name: 'sessionId', description: 'Target session ID or prefix', required: true },
+      ],
+    },
+  ];
+}
+
+async function readMcpResource(uri, { index, store, registry }) {
+  const sUri = String(uri || '').trim();
+  if (sUri === 'aichat://sessions') {
+    return { uri: sUri, data: index.listSessions() };
+  }
+  if (sUri === 'aichat://sessions/waiting') {
+    return { uri: sUri, data: index.listSessions({ waiting: true }) };
+  }
+  if (sUri === 'aichat://usage') {
+    return { uri: sUri, data: await getUsageAnalytics({ index, registry, sessionId: null }) };
+  }
+  if (sUri === 'aichat://adapters') {
+    const adapters = registry.listManifests
+      ? registry.listManifests()
+      : registry.list().map((a) => ({ id: a.id, displayName: a.displayName }));
+    return { uri: sUri, data: { adapters } };
+  }
+  if (sUri === 'aichat://todos') {
+    return { uri: sUri, data: store.listTodos() };
+  }
+
+  const msgsMatch = sUri.match(/^aichat:\/\/sessions\/([^/]+)\/messages$/);
+  if (msgsMatch) {
+    const targetId = decodeURIComponent(msgsMatch[1]);
+    const match = index.listSessions().find((s) => s.id === targetId || s.id.startsWith(targetId));
+    if (!match) throw new Error(`Session not found: ${targetId}`);
+    const detail = await index.getSessionDetail(match.id);
+    return { uri: sUri, data: { sessionId: match.id, messages: detail?.messages || [] } };
+  }
+
+  const sessionMatch = sUri.match(/^aichat:\/\/sessions\/([^/]+)$/);
+  if (sessionMatch) {
+    const targetId = decodeURIComponent(sessionMatch[1]);
+    const match = index.listSessions().find((s) => s.id === targetId || s.id.startsWith(targetId));
+    if (!match) throw new Error(`Session not found: ${targetId}`);
+    const detail = await index.getSessionDetail(match.id);
+    return { uri: sUri, data: detail };
+  }
+
+  throw new Error(`Unknown MCP resource URI: ${sUri}`);
+}
+
 export async function handleMcpJsonRpc(
   request,
-  { index, store, registry, extensionManager = null, onOpenView = null },
+  { index, store, registry, extensionManager = null, subscriptions = null, onOpenView = null },
 ) {
   const id = request.id ?? null;
   const method = request.method;
@@ -176,7 +287,11 @@ export async function handleMcpJsonRpc(
       id,
       result: {
         protocolVersion: '2025-03-26',
-        capabilities: { tools: {} },
+        capabilities: {
+          tools: {},
+          resources: { subscribe: true, listChanged: false },
+          prompts: { listChanged: false },
+        },
         serverInfo: { name: 'ai-chat', version: '0.1.0' },
       },
     };
@@ -184,6 +299,132 @@ export async function handleMcpJsonRpc(
 
   if (method === 'notifications/initialized') {
     return null;
+  }
+
+  if (method === 'resources/list') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: { resources: getMcpResourceDefinitions() },
+    };
+  }
+
+  if (method === 'resources/templates/list') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: { resourceTemplates: getMcpResourceTemplates() },
+    };
+  }
+
+  if (method === 'resources/read') {
+    try {
+      const { uri, data } = await readMcpResource(params.uri, { index, store, registry });
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [
+            {
+              uri,
+              mimeType: 'application/json',
+              text: JSON.stringify(data, null, 2),
+            },
+          ],
+        },
+      };
+    } catch (err) {
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32002, message: err.message || 'Resource not found' },
+      };
+    }
+  }
+
+  if (method === 'resources/subscribe') {
+    const uri = String(params.uri || '').trim();
+    if (!uri) {
+      return { jsonrpc: '2.0', id, error: { code: -32602, message: 'uri is required' } };
+    }
+    subscriptions?.add(uri);
+    return { jsonrpc: '2.0', id, result: {} };
+  }
+
+  if (method === 'resources/unsubscribe') {
+    const uri = String(params.uri || '').trim();
+    subscriptions?.delete(uri);
+    return { jsonrpc: '2.0', id, result: {} };
+  }
+
+  if (method === 'prompts/list') {
+    return {
+      jsonrpc: '2.0',
+      id,
+      result: { prompts: getMcpPromptDefinitions() },
+    };
+  }
+
+  if (method === 'prompts/get') {
+    const name = String(params.name || '');
+    const args = params.arguments || {};
+    if (name === 'triage_waiting_sessions') {
+      const waiting = index.listSessions({ waiting: true });
+      const summaryLines =
+        waiting.length === 0
+          ? 'No AI coding sessions are currently waiting on you.'
+          : waiting
+              .map(
+                (s) =>
+                  `- [${s.attention}] ${s.projectName} · ${s.title} (${s.id}): ${s.lastPreview || ''}`,
+              )
+              .join('\n');
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          description: 'Read-only triage summary of waiting sessions',
+          messages: [
+            {
+              role: 'user',
+              content: {
+                type: 'text',
+                text: `Please help prioritize these waiting AI coding sessions (read-only; do not reply on my behalf):\n\n${summaryLines}`,
+              },
+            },
+          ],
+        },
+      };
+    }
+    if (name === 'session_handoff') {
+      const targetId = String(args.sessionId || '');
+      const match = index.listSessions().find((s) => s.id === targetId || s.id.startsWith(targetId));
+      if (!match) {
+        return { jsonrpc: '2.0', id, error: { code: -32602, message: `Session not found: ${targetId}` } };
+      }
+      const detail = await index.getSessionDetail(match.id);
+      const recent = (detail?.messages || [])
+        .slice(-10)
+        .map((m) => `[${m.role}] ${String(m.text || '').slice(0, 300)}`)
+        .join('\n\n');
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          description: `Handoff context for ${match.title}`,
+          messages: [
+            {
+              role: 'user',
+              content: {
+                type: 'text',
+                text: `Summarize the current status and next steps for session "${match.title}" (${match.projectPath}):\n\n${recent}`,
+              },
+            },
+          ],
+        },
+      };
+    }
+    return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown prompt: ${name}` } };
   }
 
   if (method === 'tools/list') {
@@ -291,13 +532,46 @@ export async function handleMcpJsonRpc(
  * Starts a newline-delimited JSON-RPC stdio MCP loop (`ai-chat mcp`).
  */
 export function startMcpStdioServer(ctx, input = process.stdin, output = process.stdout) {
+  const subscriptions = new Set();
+  const notifyUpdated = (uri) => {
+    if (!subscriptions.has(uri)) return;
+    try {
+      output.write(
+        `${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/resources/updated', params: { uri } })}\n`,
+      );
+    } catch {
+      // ignore closed pipe
+    }
+  };
+  const onIndexUpdated = () => {
+    notifyUpdated('aichat://sessions');
+    notifyUpdated('aichat://sessions/waiting');
+    notifyUpdated('aichat://usage');
+  };
+  const onSessionUpdated = (p) => {
+    if (p?.sessionId) {
+      notifyUpdated(`aichat://sessions/${encodeURIComponent(p.sessionId)}`);
+      notifyUpdated(`aichat://sessions/${encodeURIComponent(p.sessionId)}/messages`);
+    }
+  };
+  const onTodoUpdated = () => notifyUpdated('aichat://todos');
+
+  ctx.index?.on?.('index.updated', onIndexUpdated);
+  ctx.index?.on?.('session.updated', onSessionUpdated);
+  ctx.store?.on?.('todo.updated', onTodoUpdated);
+
   const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  rl.on('close', () => {
+    ctx.index?.off?.('index.updated', onIndexUpdated);
+    ctx.index?.off?.('session.updated', onSessionUpdated);
+    ctx.store?.off?.('todo.updated', onTodoUpdated);
+  });
   rl.on('line', async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
     try {
       const req = JSON.parse(trimmed);
-      const res = await handleMcpJsonRpc(req, ctx);
+      const res = await handleMcpJsonRpc(req, { ...ctx, subscriptions });
       if (res) {
         output.write(`${JSON.stringify(res)}\n`);
       }

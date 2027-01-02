@@ -148,6 +148,9 @@ export async function startDetachedDaemon(config, binPath) {
   if (config.tlsKey) {
     daemonArgs.push('--tls-key', config.tlsKey);
   }
+  if (config.openaiCompat) {
+    daemonArgs.push('--openai-compat');
+  }
 
   const child = spawn(process.execPath, daemonArgs, {
     detached: true,
