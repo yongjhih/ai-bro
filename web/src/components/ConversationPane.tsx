@@ -961,7 +961,13 @@ export function ConversationPane({
     if (!session) return;
     const trimmed = renameValue.trim();
     setRenaming(false);
-    if (!trimmed || trimmed === session.title) return;
+    if (!trimmed) {
+      if (session.isRenamed) {
+        await onPatchSession(session.id, { title: null });
+      }
+      return;
+    }
+    if (trimmed === session.title) return;
     await onPatchSession(session.id, { title: trimmed });
   };
 
