@@ -61,6 +61,7 @@ export class AdapterRegistry {
       return {
         id: adapter.id,
         displayName: adapter.displayName,
+        protocol: base.protocol || 'cli',
         cliBinary,
         cliInstalled: isBinaryInstalled(cliBinary),
         source: base.source || meta.source || 'builtin',

@@ -3,14 +3,16 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BaseAdapter } from './interface.js';
 import { GenericCliAdapter } from './generic-cli.js';
+import { AcpAdapter } from './acp.js';
 import { resolveCliBinary, resolveSafeCwd } from '../services/cli-spawn.js';
 
 /**
- * Synchronously loads declarative JSON CLI adapters from `~/.ai-chat/adapters/*.json`.
- * Each JSON file describes a CLI agent (e.g. `grok.json`, `aider.json`, `gemini.json`)
- * and is instantiated as a zero-boilerplate `GenericCliAdapter`.
+ * Synchronously loads declarative JSON CLI & ACP adapters from `~/.ai-chat/adapters/*.json`.
+ * Each JSON file describes either:
+ * - A CLI agent (`GenericCliAdapter`, default), OR
+ * - An ACP stdio JSON-RPC agent (`"protocol": "acp"` -> `AcpAdapter`).
  */
-export function loadJsonAdaptersSync(registry, adaptersDir) {
+export function loadJsonAdaptersSync(registry, adaptersDir, config = null) {
   if (!adaptersDir || !fs.existsSync(adaptersDir)) return;
   let entries;
   try {
@@ -29,10 +31,10 @@ export function loadJsonAdaptersSync(registry, adaptersDir) {
       const specs = Array.isArray(spec) ? spec : [spec];
       for (const item of specs) {
         if (!item || typeof item !== 'object') continue;
-        const adapter = new GenericCliAdapter({
-          ...item,
-          source: 'json',
-        });
+        const adapter =
+          item.protocol === 'acp'
+            ? new AcpAdapter({ ...item, dataDir: config?.dataDir || '', source: 'json' })
+            : new GenericCliAdapter({ ...item, source: 'json' });
         registry.register(adapter);
       }
     } catch (err) {
@@ -66,6 +68,7 @@ export async function loadJsAdapterPlugins(registry, config) {
     config,
     BaseAdapter,
     GenericCliAdapter,
+    AcpAdapter,
     resolveCliBinary,
     resolveSafeCwd,
   };
@@ -75,6 +78,14 @@ export async function loadJsAdapterPlugins(registry, config) {
     const fullPath = path.join(pluginsDir, entry.name);
     try {
       const mod = await import(`${pathToFileURL(fullPath).href}?t=${Date.now()}`);
+      // Extension-only modules exporting `createExtension` (without adapter exports) are handled by ExtensionManager
+      if (
+        typeof mod.createExtension === 'function' &&
+        typeof mod.createAdapter !== 'function' &&
+        mod.default === undefined
+      ) {
+        continue;
+      }
       const factory =
         typeof mod.createAdapter === 'function'
           ? mod.createAdapter
@@ -88,7 +99,11 @@ export async function loadJsAdapterPlugins(registry, config) {
           if (!item.source || item.source === 'json') item.source = 'plugin';
           registry.register(item);
         } else if (item && typeof item === 'object' && item.id) {
-          registry.register(new GenericCliAdapter({ ...item, source: 'plugin' }));
+          const adapter =
+            item.protocol === 'acp'
+              ? new AcpAdapter({ ...item, dataDir: config?.dataDir || '', source: 'plugin' })
+              : new GenericCliAdapter({ ...item, source: 'plugin' });
+          registry.register(adapter);
         }
       }
     } catch (err) {

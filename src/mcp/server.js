@@ -162,7 +162,10 @@ export function getMcpToolDefinitions() {
   ];
 }
 
-export async function handleMcpJsonRpc(request, { index, store, registry, onOpenView = null }) {
+export async function handleMcpJsonRpc(
+  request,
+  { index, store, registry, extensionManager = null, onOpenView = null },
+) {
   const id = request.id ?? null;
   const method = request.method;
   const params = request.params || {};
@@ -184,10 +187,11 @@ export async function handleMcpJsonRpc(request, { index, store, registry, onOpen
   }
 
   if (method === 'tools/list') {
+    const extTools = extensionManager ? extensionManager.getMcpToolDefinitions() : [];
     return {
       jsonrpc: '2.0',
       id,
-      result: { tools: getMcpToolDefinitions() },
+      result: { tools: [...getMcpToolDefinitions(), ...extTools] },
     };
   }
 
@@ -240,6 +244,15 @@ export async function handleMcpJsonRpc(request, { index, store, registry, onOpen
         };
         if (onOpenView) await onOpenView(target);
         data = { opened: true, ...target };
+      } else if (extensionManager) {
+        const extRes = await extensionManager.callMcpTool(name, args);
+        if (extRes.found) {
+          data = extRes.result;
+        } else {
+          throw new Error(
+            `Tool "${name}" is not available. AI agents cannot submit replies or approve permission prompts on the user's behalf.`,
+          );
+        }
       } else {
         // Explicit safety guard in case an agent attempts a forbidden tool name
         throw new Error(

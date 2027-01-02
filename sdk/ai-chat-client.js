@@ -130,6 +130,24 @@ export class AiChatClient {
     return this.request('/api/v1/adapters');
   }
 
+  extensions() {
+    return this.request('/api/v1/extensions');
+  }
+
+  extRequest(extId, subPath = '/', init = {}) {
+    const norm = subPath.startsWith('/') ? subPath : `/${subPath}`;
+    return this.request(`/api/v1/ext/${encodeURIComponent(extId)}${norm === '/' ? '' : norm}`, init);
+  }
+
+  extensions() {
+    return this.request('/api/v1/extensions');
+  }
+
+  extensionRequest(extId, subPath = '/', init = {}) {
+    const cleanSub = `/${String(subPath || '').replace(/^\/+/, '')}`;
+    return this.request(`/api/v1/ext/${encodeURIComponent(extId)}${cleanSub === '/' ? '' : cleanSub}`, init);
+  }
+
   skills(projectPath) {
     return this.request(`/api/v1/skills${buildQuery({ projectPath })}`);
   }

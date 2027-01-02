@@ -26,9 +26,9 @@ export function createDefaultRegistry(config, overrides = {}) {
     registry.register(createGrokAdapter({ grokDir: overrides.grokDir }));
   }
 
-  // Load user-provided declarative JSON adapters (`~/.ai-chat/adapters/*.json`)
+  // Load user-provided declarative JSON CLI & ACP adapters (`~/.ai-chat/adapters/*.json`)
   if (overrides.loadExternalAdapters !== false) {
-    loadJsonAdaptersSync(registry, overrides.adaptersDir || config?.adaptersDir);
+    loadJsonAdaptersSync(registry, overrides.adaptersDir || config?.adaptersDir, config);
   }
 
   // Allow programmatic extra adapter instances (useful for embedding & tests)

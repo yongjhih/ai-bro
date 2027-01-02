@@ -39,6 +39,7 @@ import {
 import { buildAppleMobileConfig, ensureTlsCredentials } from '../services/tls.js';
 import { discoverLocalSkills } from '../services/skills.js';
 import { ShellRunnerService } from '../services/shell-runner.js';
+import { ExtensionManager } from '../plugins/extensions.js';
 import { API_VERSION, buildOpenApiSpec } from './openapi.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
@@ -358,6 +359,52 @@ export async function createApp(overrides = {}) {
   store.on('todo.updated', (p) => broadcast('todo.updated', p));
   store.on('hibernation.updated', (p) => broadcast('hibernation.updated', p));
   store.on('settings.updated', (p) => broadcast('settings.updated', p));
+
+  const extensionManager =
+    overrides.extensionManager ||
+    new ExtensionManager({ config, store, index, registry, broadcast });
+  if (Array.isArray(overrides.extensions)) {
+    for (const ext of overrides.extensions) {
+      extensionManager.registerExtension(ext, 'programmatic');
+    }
+  }
+  if (overrides.loadExternalAdapters !== false) {
+    await extensionManager.loadFromDirectories([
+      overrides.extensionsDir || config.extensionsDir,
+      overrides.pluginsDir || config.pluginsDir,
+    ]);
+  }
+
+  // Track attention state transitions so extensions receive `session.attention_changed`
+  const prevAttentionBySession = new Map();
+  const emitAttentionDiffs = () => {
+    for (const s of index.listSessions()) {
+      const prev = prevAttentionBySession.get(s.id);
+      if (prev !== undefined && prev !== s.attention) {
+        extensionManager
+          .emitHook('session.attention_changed', {
+            sessionId: s.id,
+            previousAttention: prev,
+            attention: s.attention,
+            session: s,
+          })
+          .catch(() => {});
+      }
+      prevAttentionBySession.set(s.id, s.attention);
+    }
+  };
+  index.on('index.updated', (p) => {
+    emitAttentionDiffs();
+    extensionManager.emitHook('index.updated', p).catch(() => {});
+  });
+  store.on('queue.updated', (p) => {
+    extensionManager.emitHook('queue.updated', p).catch(() => {});
+  });
+  shellRunner.on('run.finished', (run) => {
+    extensionManager
+      .emitHook('shell.finished', { sessionId: run?.sessionId || null, run })
+      .catch(() => {});
+  });
 
   const handleRequest = async (req, res) => {
     const reqProtocol = req.socket?.encrypted ? 'https' : 'http';
@@ -722,6 +769,7 @@ export async function createApp(overrides = {}) {
           index,
           store,
           registry,
+          extensionManager,
           onOpenView: (target) => broadcast('ui.navigate', target),
         });
         if (!rpcRes) {
@@ -951,6 +999,7 @@ export async function createApp(overrides = {}) {
           version: config.version,
           serverUrl: `${reqProtocol}://${hostHeader}`,
           adapters: registry.listManifests ? registry.listManifests() : [],
+          extensions: extensionManager.listManifests(),
         });
         return sendJson(res, 200, spec, corsHeaders);
       }
@@ -984,8 +1033,11 @@ export async function createApp(overrides = {}) {
               queuePause: true,
               hibernation: true,
               pluggableAdapters: true,
+              extensions: true,
+              acp: true,
             },
             adapters: registry.listManifests ? registry.listManifests() : [],
+            extensions: extensionManager.listManifests(),
             system: capabilities,
           },
           corsHeaders,
@@ -1149,6 +1201,49 @@ export async function createApp(overrides = {}) {
 
         // Direct-in-Messenger headless new conversation (no terminal window required!)
         if (mode === 'headless' && prompt) {
+          if (typeof selectedAdapter?.startNewSession === 'function') {
+            const started = await selectedAdapter.startNewSession({
+              projectPath,
+              prompt,
+              model: model || null,
+              permissionMode: permissionMode || null,
+            });
+            if (started?.ok) {
+              await index.scan({ progressive: false }).catch(() => {});
+              return sendJson(
+                res,
+                200,
+                {
+                  ok: true,
+                  mode: 'headless',
+                  sessionId: started.sessionId || null,
+                  adapterId,
+                  projectPath,
+                  projectName: path.basename(projectPath),
+                  launchedIn: 'acp',
+                  command,
+                  error: null,
+                },
+                corsHeaders,
+              );
+            }
+            return sendJson(
+              res,
+              500,
+              {
+                ok: false,
+                mode: 'headless',
+                sessionId: null,
+                adapterId,
+                projectPath,
+                projectName: path.basename(projectPath),
+                launchedIn: null,
+                command,
+                error: started?.error || `Failed to start ${adapterId} session`,
+              },
+              corsHeaders,
+            );
+          }
           const started = await headlessStarter({
             adapter: selectedAdapter,
             adapterId,
@@ -1247,6 +1342,41 @@ export async function createApp(overrides = {}) {
           },
           corsHeaders,
         );
+      }
+
+      if (pathname === '/api/extensions' && req.method === 'GET') {
+        return sendJson(
+          res,
+          200,
+          {
+            extensions: extensionManager.listManifests(),
+            pluginDirs: {
+              extensions: config.extensionsDir,
+              plugins: config.pluginsDir,
+            },
+            errors: extensionManager.errors,
+          },
+          corsHeaders,
+        );
+      }
+
+      const extRouteMatch = pathname.match(/^\/api\/ext\/([^/]+)(\/.*)?$/);
+      if (extRouteMatch) {
+        const extId = decodeURIComponent(extRouteMatch[1]);
+        const subPath = extRouteMatch[2] || '/';
+        const query = Object.fromEntries(reqUrl.searchParams.entries());
+        const extRes = await extensionManager.handleHttpRoute({
+          extId,
+          subPath,
+          method: req.method,
+          req,
+          query,
+          readJsonBody,
+        });
+        if (!extRes) {
+          return sendJson(res, 404, { error: `Extension route not found: ${extId}${subPath}` }, corsHeaders);
+        }
+        return sendJson(res, extRes.statusCode || 200, extRes.body, corsHeaders);
       }
 
       if (pathname === '/api/adapters' && req.method === 'GET') {
@@ -1914,6 +2044,7 @@ export async function createApp(overrides = {}) {
     index,
     deliveryQueue,
     shellRunner,
+    extensionManager,
     server,
     webServer,
     async listen() {
@@ -1944,6 +2075,13 @@ export async function createApp(overrides = {}) {
       const lanBound = !isLoopbackHost(config.host);
       const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: lanProtocol });
       const httpLanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: 'http' });
+      extensionManager
+        .emitHook('server.ready', {
+          host: config.host,
+          port: apiPort,
+          apiUrl: `http://${displayHost}:${apiPort}`,
+        })
+        .catch(() => {});
       return {
         host: config.host,
         port: apiPort,
@@ -1967,6 +2105,7 @@ export async function createApp(overrides = {}) {
       };
     },
     async close() {
+      await extensionManager.close();
       shellRunner.stop();
       deliveryQueue.stop();
       index.stop();
