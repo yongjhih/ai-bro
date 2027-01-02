@@ -28,7 +28,7 @@
         '送前送後畫面驗證、持久化排隊、休眠無頭 <code>claude --resume -p</code>、一鍵跳分頁、休眠與喚醒回原分頁',
       'tools.agy.live': '自動歸類專案、即時偵測執行中終端與記憶體佔用、子代理收折與單對話增量搜尋',
       'tools.agy.reply':
-        '無頭 <code>agy --conversation -p</code> 掛上送訊（失敗自動恢復終端 <code>-i</code>）、免彈窗開新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取附件與連結',
+        '無頭 <code>agy --conversation -p</code> 掛上送訊（失敗自動恢復終端 <code>-i</code>）、免彈窗開新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取附件／連結並一鍵引用至輸入框',
       'tools.codex.live': '專案與 Git 分支、對話歷史、Token 統計、搜尋與用量圖表',
       'tools.codex.reply': '透過 <code>codex exec resume</code> 無頭延續對話',
       'tools.opencode.live': '有安裝自動偵測，未安裝零干擾優雅降級',
@@ -106,7 +106,7 @@
         'Pre/post screen verification, persistent queue, headless <code>claude --resume -p</code>, jump-to-tab, hibernate &amp; wake',
       'tools.agy.live': 'Auto project grouping, live terminal &amp; RAM detection, collapsible subagents, incremental search',
       'tools.agy.reply':
-        'Headless <code>agy --conversation -p</code> delivery (auto terminal <code>-i</code> fallback), modal-free new chats, one-click idle hibernate &amp; wake, auto-extracted files &amp; links',
+        'Headless <code>agy --conversation -p</code> delivery (auto terminal <code>-i</code> fallback), modal-free new chats, one-click idle hibernate &amp; wake, auto-extracted files &amp; links with one-click quote to composer',
       'tools.codex.live': 'Projects &amp; Git branches, conversation history, token stats, search &amp; usage charts',
       'tools.codex.reply': 'Headless continuation via <code>codex exec resume</code>',
       'tools.opencode.live': 'Auto-detected when installed; zero-noise graceful degradation when absent',
@@ -184,7 +184,7 @@
         '送信前後の画面検証、永続キュー、ヘッドレス <code>claude --resume -p</code>、タブジャンプ、スリープ＆元タブ復帰',
       'tools.agy.live': 'プロジェクト自動分類、実行中ターミナル＆メモリ監視、サブエージェント折りたたみ、増分検索',
       'tools.agy.reply':
-        'ヘッドレス <code>agy --conversation -p</code> 送信（失敗時は自動でターミナル <code>-i</code> 復帰）、モーダルなし新規会話、ワンクリック休止＆復帰、添付／リンク自動抽出',
+        'ヘッドレス <code>agy --conversation -p</code> 送信（失敗時は自動でターミナル <code>-i</code> 復帰）、モーダルなし新規会話、ワンクリック休止＆復帰、添付／リンク自動抽出＆ワンクリック入力欄引用',
       'tools.codex.live': 'プロジェクトとGitブランチ、履歴、トークン統計、検索＆使用量チャート',
       'tools.codex.reply': '<code>codex exec resume</code> によるヘッドレス継続',
       'tools.opencode.live': '導入済みなら自動検出、未導入時はエラーなく優雅にフォールバック',
@@ -262,7 +262,7 @@
         '전송 전후 화면 검증, 영속 대기열, 헤드리스 <code>claude --resume -p</code>, 탭 이동, 절전 및 원래 탭 복귀',
       'tools.agy.live': '프로젝트 자동 분류, 실행 중 터미널·메모리 감지, 서브에이전트 접기, 대화 내 증분 검색',
       'tools.agy.reply':
-        '헤드리스 <code>agy --conversation -p</code> 전송(실패 시 터미널 <code>-i</code> 자동 복원), 모달 없는 새 대화, 원클릭 절전/복귀, 첨부·링크 자동 추출',
+        '헤드리스 <code>agy --conversation -p</code> 전송(실패 시 터미널 <code>-i</code> 자동 복원), 모달 없는 새 대화, 원클릭 절전/복귀, 첨부·링크 자동 추출 및 입력창 원클릭 인용',
       'tools.codex.live': '프로젝트·Git 브랜치, 대화 기록, 토큰 통계, 검색 및 사용량 차트',
       'tools.codex.reply': '<code>codex exec resume</code>으로 헤드리스 이어가기',
       'tools.opencode.live': '설치 시 자동 감지, 미설치 시 오류 없이 깔끔하게 비활성화',

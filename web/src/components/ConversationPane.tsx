@@ -718,6 +718,34 @@ export function ConversationPane({
   const handleQuote = (msg: SessionMessage) => {
     setQuoteId(msg.id);
     if (session) persistDraft(session.id, draft, msg.id);
+    setVimMode('insert');
+    window.requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+    });
+  };
+
+  const handleQuoteResourceToComposer = (rawSnippet: string) => {
+    const snippet = rawSnippet.trim();
+    if (!snippet) return;
+    const ta = textareaRef.current;
+    const hasFocus = Boolean(ta && document.activeElement === ta);
+    const start = hasFocus && ta ? ta.selectionStart ?? draft.length : draft.length;
+    const end = hasFocus && ta ? ta.selectionEnd ?? draft.length : draft.length;
+    const before = draft.slice(0, start);
+    const after = draft.slice(end);
+    const prefix = before.length > 0 && !/[\s\n]$/.test(before) ? ' ' : '';
+    const suffix = after.length > 0 && !/^[\s\n]/.test(after) ? ' ' : ' ';
+    const inserted = `${prefix}${snippet}${suffix}`;
+    const nextDraft = `${before}${inserted}${after}`;
+    const nextCaret = before.length + inserted.length;
+    setVimMode('insert');
+    handleDraftChange(nextDraft);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(nextCaret, nextCaret);
+    });
   };
 
   const persistDraftAttachments = (sessionId: string, nextAttachments: UploadedAttachment[]) => {
@@ -1069,6 +1097,7 @@ export function ConversationPane({
               resources={effectiveResources}
               sessionId={session.id}
               locale={locale}
+              onQuoteToComposer={handleQuoteResourceToComposer}
             />
 
             {/* Attention dropdown (manual override supported!) */}
@@ -1322,13 +1351,14 @@ export function ConversationPane({
               </DropdownMenuContent>
             </DropdownMenu>
 
-            {/* Right inspector toggle (Usage / Pinned) */}
+            {/* Right inspector toggle (Files & Links / Usage / Pinned) */}
             <Button
               variant={inspectorOpen ? 'secondary' : 'ghost'}
               size="icon"
               className="size-8"
+              data-testid="inspector-toggle-btn"
               onClick={() => setInspectorOpen((v) => !v)}
-              title={`${t.sessionUsage} / ${t.pinnedMessages}`}
+              title={`${t.resourcesTab} / ${t.sessionUsage} / ${t.pinnedMessages}`}
               aria-label="Toggle session details"
             >
               <BarChart3 className="size-4" />
@@ -2362,6 +2392,7 @@ export function ConversationPane({
                     sessionId={session.id}
                     locale={locale}
                     active={inspectorOpen}
+                    onQuoteToComposer={handleQuoteResourceToComposer}
                   />
                 </TabsContent>
 
@@ -2445,8 +2476,20 @@ export function ConversationPane({
                       <p className="text-xs text-muted-foreground">{t.pinnedMessages}: 0</p>
                     ) : (
                       pinnedMessages.map((pm) => (
-                        <div key={pm.id} className="rounded-md border bg-card p-2.5 text-xs">
+                        <div key={pm.id} className="flex flex-col gap-1.5 rounded-md border bg-card p-2.5 text-xs">
                           <div className="line-clamp-3">{pm.text}</div>
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              data-testid={`quote-pinned-btn-${pm.id}`}
+                              onClick={() => handleQuote(pm)}
+                              className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                              title={t.quoteToInputTitle}
+                            >
+                              <Quote className="size-3" />
+                              <span>{t.quoteToInput}</span>
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}

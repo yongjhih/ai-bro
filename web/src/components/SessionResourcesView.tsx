@@ -13,6 +13,7 @@ import {
   Link2,
   Loader2,
   Paperclip,
+  Quote,
   Ticket,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -103,11 +104,13 @@ function AttachmentPreviewDialog({
   attachment,
   sessionId,
   locale,
+  onQuoteToComposer,
   onClose,
 }: {
   attachment: SessionAttachmentRef | null;
   sessionId?: string;
   locale: Locale;
+  onQuoteToComposer?: (snippet: string) => void;
   onClose: () => void;
 }) {
   const t = getMessages(locale);
@@ -180,6 +183,22 @@ function AttachmentPreviewDialog({
             <span className="min-w-0 flex-1 truncate">{attachment?.path}</span>
             <span className="flex shrink-0 items-center gap-1.5">
               {data?.size ? <span>{formatFileSize(data.size)}</span> : null}
+              {onQuoteToComposer && attachment && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  data-testid="preview-dialog-quote-btn"
+                  className="h-6 gap-1 px-2 text-[11px]"
+                  onClick={() => {
+                    onQuoteToComposer(`\`${attachment.path}\``);
+                    onClose();
+                  }}
+                >
+                  <Quote className="size-3" />
+                  <span>{t.quoteToInput}</span>
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -274,14 +293,17 @@ export function SessionResourcesPanel({
   sessionId,
   locale,
   active = true,
+  onQuoteToComposer,
 }: {
   resources?: SessionResources | null;
   sessionId?: string;
   locale: Locale;
   active?: boolean;
+  onQuoteToComposer?: (snippet: string) => void;
 }) {
   const t = getMessages(locale);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [quotedKey, setQuotedKey] = useState<string | null>(null);
   const [previewTarget, setPreviewTarget] = useState<SessionAttachmentRef | null>(null);
   const prs = resources?.prs || [];
   const attachments = resources?.attachments || [];
@@ -298,6 +320,13 @@ export function SessionResourcesPanel({
     window.setTimeout(() => setCopiedPath((cur) => (cur === value ? null : cur)), 1600);
   };
 
+  const handleQuote = (key: string, snippet: string) => {
+    if (!onQuoteToComposer) return;
+    onQuoteToComposer(snippet);
+    setQuotedKey(key);
+    window.setTimeout(() => setQuotedKey((cur) => (cur === key ? null : cur)), 1400);
+  };
+
   if (totalCount === 0) {
     return (
       <div className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
@@ -312,6 +341,7 @@ export function SessionResourcesPanel({
         attachment={previewTarget}
         sessionId={sessionId}
         locale={locale}
+        onQuoteToComposer={onQuoteToComposer}
         onClose={() => setPreviewTarget(null)}
       />
 
@@ -374,6 +404,22 @@ export function SessionResourcesPanel({
                         </div>
                       </button>
                       <div className="flex shrink-0 items-center gap-1">
+                        {onQuoteToComposer && (
+                          <button
+                            type="button"
+                            data-testid={`quote-attachment-btn-${att.name}`}
+                            onClick={() => handleQuote(`att:${att.path}`, `\`${att.path}\``)}
+                            className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                            title={t.quoteToInputTitle}
+                          >
+                            {quotedKey === `att:${att.path}` ? (
+                              <Check className="size-3 text-[var(--status-running)]" />
+                            ) : (
+                              <Quote className="size-3" />
+                            )}
+                            <span>{quotedKey === `att:${att.path}` ? t.quotedToInput : t.quoteToInput}</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           data-testid={`preview-attachment-btn-${att.name}`}
@@ -420,47 +466,71 @@ export function SessionResourcesPanel({
                 const key = `${item.repo}#${item.number}`;
                 const state = prEntries[key];
                 const pr = state?.pr;
+                const prUrl = pr?.url || item.url;
+                const quoteSnippet = prUrl ? `${key} (${prUrl})` : key;
+                const isQuoted = quotedKey === `pr:${key}`;
                 return (
-                  <a
+                  <div
                     key={key}
-                    href={pr?.url || item.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex flex-col gap-1 px-2.5 py-2 transition-colors hover:bg-accent/50"
+                    className="flex items-start gap-1.5 px-2.5 py-2 transition-colors hover:bg-accent/50"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-[11px] text-muted-foreground">
-                        {item.repo}#{item.number}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {pr ? (
-                          <PrStatePill state={pr.state} locale={locale} />
-                        ) : state?.loading ? (
-                          <span className="text-[10px] text-muted-foreground">…</span>
-                        ) : null}
-                        <ExternalLink className="size-3 text-muted-foreground" />
+                    <a
+                      href={prUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-w-0 flex-1 flex-col gap-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-[11px] text-muted-foreground">
+                          {key}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {pr ? (
+                            <PrStatePill state={pr.state} locale={locale} />
+                          ) : state?.loading ? (
+                            <span className="text-[10px] text-muted-foreground">…</span>
+                          ) : null}
+                          <ExternalLink className="size-3 text-muted-foreground" />
+                        </div>
                       </div>
-                    </div>
-                    {pr && (
-                      <>
-                        <div className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
-                          {pr.title}
-                        </div>
-                        <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums text-muted-foreground">
-                          <span className="inline-flex min-w-0 items-center gap-1 truncate font-mono">
-                            <GitBranch className="size-3 shrink-0" />
-                            <span className="truncate">
-                              {pr.headRefName} → {pr.baseRefName}
+                      {pr && (
+                        <>
+                          <div className="line-clamp-2 text-xs font-medium leading-snug text-foreground">
+                            {pr.title}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[10px] tabular-nums text-muted-foreground">
+                            <span className="inline-flex min-w-0 items-center gap-1 truncate font-mono">
+                              <GitBranch className="size-3 shrink-0" />
+                              <span className="truncate">
+                                {pr.headRefName} → {pr.baseRefName}
+                              </span>
                             </span>
-                          </span>
-                          <span className="shrink-0 font-mono">
-                            <span className="text-[var(--status-running)]">+{pr.additions}</span>{' '}
-                            <span className="text-[var(--status-error)]">-{pr.deletions}</span>
-                          </span>
-                        </div>
-                      </>
+                            <span className="shrink-0 font-mono">
+                              <span className="text-[var(--status-running)]">+{pr.additions}</span>{' '}
+                              <span className="text-[var(--status-error)]">-{pr.deletions}</span>
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </a>
+                    {onQuoteToComposer && (
+                      <button
+                        type="button"
+                        data-testid={`quote-pr-btn-${key}`}
+                        onClick={() => handleQuote(`pr:${key}`, quoteSnippet)}
+                        className="mt-0.5 inline-flex shrink-0 items-center gap-0.5 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                        title={t.quoteToInputTitle}
+                        aria-label={`${t.quoteToInputTitle} ${key}`}
+                      >
+                        {isQuoted ? (
+                          <Check className="size-3 text-[var(--status-running)]" />
+                        ) : (
+                          <Quote className="size-3" />
+                        )}
+                        <span>{isQuoted ? t.quotedToInput : t.quoteToInput}</span>
+                      </button>
                     )}
-                  </a>
+                  </div>
                 );
               })}
             </div>
@@ -479,8 +549,11 @@ export function SessionResourcesPanel({
             </div>
             <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
               {issues.map((issue) => {
+                const issueKey = `${issue.kind}:${issue.key}`;
+                const quoteSnippet = issue.url ? `${issue.key} (${issue.url})` : issue.key;
+                const isQuoted = quotedKey === `issue:${issueKey}`;
                 const inner = (
-                  <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-1.5">
                       {issue.kind === 'jira' ? (
                         <Ticket className="size-3.5 shrink-0 text-primary" />
@@ -501,25 +574,47 @@ export function SessionResourcesPanel({
                     )}
                   </div>
                 );
-                return issue.url ? (
-                  <a
-                    key={`${issue.kind}:${issue.key}`}
-                    href={issue.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="block transition-colors hover:bg-accent/50"
+                return (
+                  <div
+                    key={issueKey}
+                    className="flex items-center gap-1.5 px-2.5 py-2 transition-colors hover:bg-accent/50"
                   >
-                    {inner}
-                  </a>
-                ) : (
-                  <button
-                    key={`${issue.kind}:${issue.key}`}
-                    type="button"
-                    onClick={() => handleCopy(issue.key)}
-                    className="w-full text-left transition-colors hover:bg-accent/50"
-                  >
-                    {inner}
-                  </button>
+                    {issue.url ? (
+                      <a
+                        href={issue.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-w-0 flex-1 items-center"
+                      >
+                        {inner}
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(issue.key)}
+                        className="flex min-w-0 flex-1 items-center text-left"
+                      >
+                        {inner}
+                      </button>
+                    )}
+                    {onQuoteToComposer && (
+                      <button
+                        type="button"
+                        data-testid={`quote-issue-btn-${issue.key}`}
+                        onClick={() => handleQuote(`issue:${issueKey}`, quoteSnippet)}
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                        title={t.quoteToInputTitle}
+                        aria-label={`${t.quoteToInputTitle} ${issue.key}`}
+                      >
+                        {isQuoted ? (
+                          <Check className="size-3 text-[var(--status-running)]" />
+                        ) : (
+                          <Quote className="size-3" />
+                        )}
+                        <span>{isQuoted ? t.quotedToInput : t.quoteToInput}</span>
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -537,23 +632,48 @@ export function SessionResourcesPanel({
               <span className="font-mono tabular-nums">{repos.length}</span>
             </div>
             <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
-              {repos.map((r) => (
-                <a
-                  key={`${r.provider}:${r.repo}`}
-                  href={r.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-2.5 py-2 transition-colors hover:bg-accent/50"
-                >
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate font-mono text-[11px] font-medium text-foreground">
-                      {r.repo}
-                    </span>
+              {repos.map((r) => {
+                const repoKey = `${r.provider}:${r.repo}`;
+                const isQuoted = quotedKey === `repo:${repoKey}`;
+                return (
+                  <div
+                    key={repoKey}
+                    className="flex items-center gap-1.5 px-2.5 py-2 transition-colors hover:bg-accent/50"
+                  >
+                    <a
+                      href={r.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2"
+                    >
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate font-mono text-[11px] font-medium text-foreground">
+                          {r.repo}
+                        </span>
+                      </div>
+                      <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
+                    </a>
+                    {onQuoteToComposer && (
+                      <button
+                        type="button"
+                        data-testid={`quote-repo-btn-${r.repo}`}
+                        onClick={() => handleQuote(`repo:${repoKey}`, `${r.repo} (${r.url})`)}
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                        title={t.quoteToInputTitle}
+                        aria-label={`${t.quoteToInputTitle} ${r.repo}`}
+                      >
+                        {isQuoted ? (
+                          <Check className="size-3 text-[var(--status-running)]" />
+                        ) : (
+                          <Quote className="size-3" />
+                        )}
+                        <span>{isQuoted ? t.quotedToInput : t.quoteToInput}</span>
+                      </button>
+                    )}
                   </div>
-                  <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
-                </a>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -569,22 +689,46 @@ export function SessionResourcesPanel({
               <span className="font-mono tabular-nums">{links.length}</span>
             </div>
             <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
-              {links.map((lk) => (
-                <a
-                  key={lk.url}
-                  href={lk.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-2.5 py-2 transition-colors hover:bg-accent/50"
-                  title={lk.url}
-                >
-                  <div className="min-w-0">
-                    <div className="truncate font-medium text-foreground">{lk.host}</div>
-                    <div className="truncate font-mono text-[10px] text-muted-foreground">{lk.url}</div>
+              {links.map((lk, idx) => {
+                const isQuoted = quotedKey === `link:${lk.url}`;
+                return (
+                  <div
+                    key={lk.url}
+                    className="flex items-center gap-1.5 px-2.5 py-2 transition-colors hover:bg-accent/50"
+                  >
+                    <a
+                      href={lk.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2"
+                      title={lk.url}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-foreground">{lk.host}</div>
+                        <div className="truncate font-mono text-[10px] text-muted-foreground">{lk.url}</div>
+                      </div>
+                      <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
+                    </a>
+                    {onQuoteToComposer && (
+                      <button
+                        type="button"
+                        data-testid={`quote-link-btn-${idx}`}
+                        onClick={() => handleQuote(`link:${lk.url}`, lk.url)}
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-primary/30 bg-primary/8 px-1.5 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
+                        title={t.quoteToInputTitle}
+                        aria-label={`${t.quoteToInputTitle} ${lk.host}`}
+                      >
+                        {isQuoted ? (
+                          <Check className="size-3 text-[var(--status-running)]" />
+                        ) : (
+                          <Quote className="size-3" />
+                        )}
+                        <span>{isQuoted ? t.quotedToInput : t.quoteToInput}</span>
+                      </button>
+                    )}
                   </div>
-                  <ExternalLink className="size-3 shrink-0 text-muted-foreground" />
-                </a>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}
@@ -600,10 +744,12 @@ export function SessionResourcesPopover({
   resources,
   sessionId,
   locale,
+  onQuoteToComposer,
 }: {
   resources?: SessionResources | null;
   sessionId?: string;
   locale: Locale;
+  onQuoteToComposer?: (snippet: string) => void;
 }) {
   const t = getMessages(locale);
   const [open, setOpen] = useState(false);
@@ -681,6 +827,14 @@ export function SessionResourcesPopover({
               sessionId={sessionId}
               locale={locale}
               active={open}
+              onQuoteToComposer={
+                onQuoteToComposer
+                  ? (snippet) => {
+                      onQuoteToComposer(snippet);
+                      setOpen(false);
+                    }
+                  : undefined
+              }
             />
           </div>
         </div>
