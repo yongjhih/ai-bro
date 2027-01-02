@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -158,12 +159,75 @@ function openLocalBrowser(url) {
   }
 }
 
+/**
+ * Multiplexes plain HTTP and TLS HTTPS on the exact same TCP port by peeking the first byte
+ * (0x16 = TLS ClientHello Handshake). This keeps existing http://localhost tabs warning-free
+ * while simultaneously serving https://<LAN_IP> for GitHub Pages /app + Passkey.
+ */
+function createDualProtocolServer(tlsCredentials, requestHandler) {
+  const httpServer = http.createServer(requestHandler);
+  const httpsServer = https.createServer(
+    { key: tlsCredentials.key, cert: tlsCredentials.cert },
+    requestHandler,
+  );
+  const activeSockets = new Set();
+  const netServer = net.createServer((socket) => {
+    activeSockets.add(socket);
+    socket.once('close', () => activeSockets.delete(socket));
+    let routed = false;
+    const onError = () => {
+      if (!socket.destroyed) socket.destroy();
+    };
+    socket.on('error', onError);
+    socket.once('readable', () => {
+      if (routed) return;
+      const chunk = socket.read(1);
+      if (chunk === null) return;
+      routed = true;
+      socket.off('error', onError);
+      socket.unshift(chunk);
+      if (chunk[0] === 0x16) {
+        httpsServer.emit('connection', socket);
+      } else {
+        httpServer.emit('connection', socket);
+      }
+    });
+  });
+  netServer._httpServer = httpServer;
+  netServer._httpsServer = httpsServer;
+  netServer._activeSockets = activeSockets;
+  return netServer;
+}
+
+function closeServerCleanly(srv) {
+  if (!srv) return Promise.resolve();
+  try {
+    srv._httpServer?.closeAllConnections?.();
+    srv._httpsServer?.closeAllConnections?.();
+    srv.closeAllConnections?.();
+    if (srv._activeSockets) {
+      for (const s of srv._activeSockets) {
+        try {
+          s.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      srv._activeSockets.clear();
+    }
+  } catch {
+    // ignore
+  }
+  return new Promise((resolve) => srv.close(() => resolve()));
+}
+
 export async function createApp(overrides = {}) {
   const config = resolveConfig(overrides);
   const tlsCredentials = config.tls
     ? overrides.tlsCredentials || ensureTlsCredentials(config)
     : null;
-  const protocol = tlsCredentials ? 'https' : 'http';
+  const dualProtocol = Boolean(tlsCredentials);
+  const lanProtocol = tlsCredentials ? 'https' : 'http';
   const store = new StateStore(config);
   const auth = new PasskeyAuthManager(config);
   const registry = overrides.registry || createDefaultRegistry(config, overrides);
@@ -223,12 +287,13 @@ export async function createApp(overrides = {}) {
   store.on('settings.updated', (p) => broadcast('settings.updated', p));
 
   const handleRequest = async (req, res) => {
+    const reqProtocol = req.socket?.encrypted ? 'https' : 'http';
     const origin = req.headers.origin;
     const localOrigin = isLocalOrigin(origin);
     const approvedExternalOrigin = Boolean(origin && !localOrigin && auth.isOriginApproved(origin));
     const reqUrl = new URL(
       req.url || '/',
-      `${protocol}://${req.headers.host || `${config.host}:${config.port}`}`,
+      `${reqProtocol}://${req.headers.host || `${config.host}:${config.port}`}`,
     );
     const pathname = reqUrl.pathname;
     const isAuthHandshakeRoute =
@@ -390,7 +455,8 @@ export async function createApp(overrides = {}) {
             device: clientInfo.deviceName,
             ip: clientInfo.ip,
           });
-          authorizeUrl = `${protocol}://${localHost}:${boundPort}/authorize?${q.toString()}`;
+          // Always open local authorization popup over http:// on localhost so desktop browsers never hit a cert warning
+          authorizeUrl = `http://${localHost}:${boundPort}/authorize?${q.toString()}`;
           broadcast('auth.origin_requested', { ...result, clientInfo: clientSummary });
           broadcast('auth.clients_updated', { type: 'origin_requested', origin: result.origin });
           const now = Date.now();
@@ -663,7 +729,8 @@ export async function createApp(overrides = {}) {
               : config.webPort
             : apiPort;
         const lanBound = !isLoopbackHost(config.host);
-        const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol });
+        const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: lanProtocol });
+        const httpLanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: 'http' });
         const displayHost = getHealthProbeHost(config.host);
         const clientInfo = extractClientInfo(req);
         const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
@@ -678,12 +745,14 @@ export async function createApp(overrides = {}) {
             hostname: getMdnsHostname() || os.hostname(),
             host: config.host,
             port: apiPort,
-            protocol,
+            protocol: reqProtocol,
+            dualProtocol,
             tls: Boolean(tlsCredentials),
             tlsSource: tlsCredentials?.source || null,
             caCertUrl: tlsCredentials?.caCertAvailable ? '/api/tls/ca.pem' : null,
             lanBound,
             lanUrls,
+            httpLanUrls,
             lanAccessPolicy,
             clientInfo: {
               ip: clientInfo.ip,
@@ -691,11 +760,11 @@ export async function createApp(overrides = {}) {
               isLanClient: clientInfo.isLanClient,
             },
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
-            apiUrl: lanUrls[0] || `${protocol}://${displayHost}:${apiPort}`,
+            apiUrl: lanUrls[0] || `${reqProtocol}://${displayHost}:${apiPort}`,
             webUrl:
               resolvedWebPort !== null
-                ? (lanBound ? buildLanUrls({ host: config.host, port: resolvedWebPort, protocol })[0] : null) ||
-                  `${protocol}://${displayHost}:${resolvedWebPort}`
+                ? (lanBound ? buildLanUrls({ host: config.host, port: resolvedWebPort, protocol: reqProtocol })[0] : null) ||
+                  `http://${displayHost}:${resolvedWebPort}`
                 : null,
           },
           corsHeaders,
@@ -716,7 +785,8 @@ export async function createApp(overrides = {}) {
               : config.webPort
             : apiPort;
         const lanBound = !isLoopbackHost(config.host);
-        const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol });
+        const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: lanProtocol });
+        const httpLanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: 'http' });
         const displayHost = getHealthProbeHost(config.host);
         const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
         return sendJson(
@@ -729,20 +799,24 @@ export async function createApp(overrides = {}) {
             hostname: getMdnsHostname() || os.hostname(),
             host: config.host,
             port: apiPort,
-            protocol,
+            protocol: reqProtocol,
+            dualProtocol,
             tls: {
               enabled: Boolean(tlsCredentials),
+              dualProtocol,
               source: tlsCredentials?.source || null,
               caCertAvailable: Boolean(tlsCredentials?.caCertAvailable),
               sans: tlsCredentials?.sans?.all || [],
             },
             lanBound,
             lanUrls,
+            httpLanUrls,
             lanAccessPolicy,
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
             serveWeb: config.serveWeb,
-            apiUrl: `${protocol}://${displayHost}:${apiPort}`,
-            webUrl: resolvedWebPort !== null ? `${protocol}://${displayHost}:${resolvedWebPort}` : null,
+            apiUrl: `http://${displayHost}:${apiPort}`,
+            httpsApiUrl: tlsCredentials ? `https://${displayHost}:${apiPort}` : null,
+            webUrl: resolvedWebPort !== null ? `http://${displayHost}:${resolvedWebPort}` : null,
             pid: process.pid,
             uptimeSec: Math.round(process.uptime()),
             adapters: registry.list().map((a) => ({ id: a.id, name: a.displayName })),
@@ -1466,7 +1540,7 @@ export async function createApp(overrides = {}) {
   };
 
   const server = tlsCredentials
-    ? https.createServer({ key: tlsCredentials.key, cert: tlsCredentials.cert }, handleRequest)
+    ? createDualProtocolServer(tlsCredentials, handleRequest)
     : http.createServer(handleRequest);
 
   // Optional dedicated WebApp server when `--web-port` is set distinctly from `--port`
@@ -1476,21 +1550,20 @@ export async function createApp(overrides = {}) {
     (config.webPort !== config.port || config.webPort === 0);
 
   const handleSplitWebRequest = (req, res) => {
-    const reqUrl = new URL(req.url || '/', `${protocol}://${req.headers.host || config.host}`);
+    const reqProto = req.socket?.encrypted ? 'https' : 'http';
+    const reqUrl = new URL(req.url || '/', `${reqProto}://${req.headers.host || config.host}`);
     const pathname = reqUrl.pathname;
-    // Transparently proxy /api/* and /mcp (including SSE) to the API port
+    // Transparently proxy /api/* and /mcp (including SSE) to the API port over loopback HTTP
     if (pathname.startsWith('/api/') || pathname === '/mcp') {
       const apiAddr = server.address();
       const targetPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
       const targetHost = getHealthProbeHost(config.host);
-      const requestFn = tlsCredentials ? https.request : http.request;
-      const proxyReq = requestFn(
+      const proxyReq = http.request(
         {
           hostname: targetHost,
           port: targetPort,
           path: req.url,
           method: req.method,
-          ...(tlsCredentials ? { rejectUnauthorized: false } : {}),
           headers: {
             ...req.headers,
             host: `${targetHost}:${targetPort}`,
@@ -1516,7 +1589,7 @@ export async function createApp(overrides = {}) {
 
   const webServer = useSplitWebServer
     ? tlsCredentials
-      ? https.createServer({ key: tlsCredentials.key, cert: tlsCredentials.cert }, handleSplitWebRequest)
+      ? createDualProtocolServer(tlsCredentials, handleSplitWebRequest)
       : http.createServer(handleSplitWebRequest)
     : null;
 
@@ -1558,22 +1631,28 @@ export async function createApp(overrides = {}) {
 
       const displayHost = getHealthProbeHost(config.host);
       const lanBound = !isLoopbackHost(config.host);
-      const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol });
+      const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: lanProtocol });
+      const httpLanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol: 'http' });
       return {
         host: config.host,
         port: apiPort,
         webPort: boundWebPort,
-        protocol,
+        protocol: lanProtocol,
+        dualProtocol,
         tls: {
           enabled: Boolean(tlsCredentials),
+          dualProtocol,
           source: tlsCredentials?.source || null,
           caCertAvailable: Boolean(tlsCredentials?.caCertAvailable),
+          caCertPath: tlsCredentials?.caCertPath || null,
           sans: tlsCredentials?.sans?.all || [],
         },
         lanBound,
         lanUrls,
-        apiUrl: `${protocol}://${displayHost}:${apiPort}`,
-        webUrl: boundWebPort !== null ? `${protocol}://${displayHost}:${boundWebPort}` : null,
+        httpLanUrls,
+        apiUrl: `http://${displayHost}:${apiPort}`,
+        httpsApiUrl: tlsCredentials ? `https://${displayHost}:${apiPort}` : null,
+        webUrl: boundWebPort !== null ? `http://${displayHost}:${boundWebPort}` : null,
       };
     },
     async close() {
@@ -1588,9 +1667,9 @@ export async function createApp(overrides = {}) {
       }
       sseClients.clear();
       if (webServer) {
-        await new Promise((resolve) => webServer.close(() => resolve()));
+        await closeServerCleanly(webServer);
       }
-      await new Promise((resolve) => server.close(() => resolve()));
+      await closeServerCleanly(server);
     },
   };
 }

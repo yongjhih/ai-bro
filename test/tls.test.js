@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { resolveConfig } from '../src/config.js';
-import { buildTlsSans, ensureTlsCredentials } from '../src/services/tls.js';
+import { buildTlsSans, ensureTlsCredentials, getTlsTrustCommand } from '../src/services/tls.js';
 import { createApp } from '../src/server/http.js';
 import { fetchServerHealth } from '../src/cli/daemon.js';
 
@@ -44,9 +44,11 @@ test('buildTlsSans includes localhost, loopback IPs, active LAN IPv4s, hostname 
   assert.ok(sans.ipAddresses.includes('192.168.86.157'));
   assert.equal(typeof sans.fingerprint, 'string');
   assert.equal(sans.fingerprint.length, 16);
+  assert.ok(getTlsTrustCommand('/tmp/ca.pem', 'darwin').includes('security add-trusted-cert'));
+  assert.ok(getTlsTrustCommand('C:\\ca.pem', 'win32').includes('certutil -addstore'));
 });
 
-test('ensureTlsCredentials generates & caches OpenSSL ECDSA SAN cert, and validates custom cert/key', () => {
+test('ensureTlsCredentials creates 2-tier OpenSSL Local Root CA + Leaf SAN cert, keeps Root CA stable on IP change', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-tls-test-'));
   try {
     const cfg = resolveConfig({
@@ -58,20 +60,23 @@ test('ensureTlsCredentials generates & caches OpenSSL ECDSA SAN cert, and valida
       en0: [{ address: '192.168.86.157', family: 'IPv4', internal: false }],
     };
 
-    // 1. First generation creates PEM files and metadata
+    // 1. First generation creates Root CA + Leaf PEM files
     const creds1 = ensureTlsCredentials(cfg, {
       disableMkcert: true,
       interfaces: fakeInterfaces,
       hostname: 'test-mac',
     });
-    assert.equal(creds1.source, 'openssl-self-signed');
+    assert.equal(creds1.source, 'openssl-local-ca');
     assert.equal(creds1.caCertAvailable, true);
+    assert.notEqual(creds1.caCertPath, creds1.certPath);
+    const caPem1 = fs.readFileSync(creds1.caCertPath, 'utf8');
+    assert.ok(caPem1.includes('-----BEGIN CERTIFICATE-----'));
     assert.ok(creds1.cert.toString('utf8').includes('-----BEGIN CERTIFICATE-----'));
-    assert.ok(creds1.key.toString('utf8').includes('-----BEGIN'));
+    assert.notEqual(caPem1, creds1.cert.toString('utf8'));
     assert.ok(creds1.sans.ipAddresses.includes('192.168.86.157'));
     const stat1 = fs.statSync(creds1.certPath);
 
-    // 2. Second call with same SANs reuses cached cert without rewriting
+    // 2. Second call with same SANs reuses cached leaf cert without rewriting
     const creds2 = ensureTlsCredentials(cfg, {
       disableMkcert: true,
       interfaces: fakeInterfaces,
@@ -80,7 +85,7 @@ test('ensureTlsCredentials generates & caches OpenSSL ECDSA SAN cert, and valida
     assert.equal(creds2.cert.toString('utf8'), creds1.cert.toString('utf8'));
     assert.equal(fs.statSync(creds2.certPath).mtimeMs, stat1.mtimeMs);
 
-    // 3. Changing LAN IP triggers automatic regeneration with the new IP in SANs
+    // 3. Changing LAN IP reissues leaf cert with new SAN, while Root CA stays IDENTICAL!
     const creds3 = ensureTlsCredentials(cfg, {
       disableMkcert: true,
       interfaces: {
@@ -90,6 +95,7 @@ test('ensureTlsCredentials generates & caches OpenSSL ECDSA SAN cert, and valida
     });
     assert.ok(creds3.sans.ipAddresses.includes('192.168.86.200'));
     assert.notEqual(creds3.cert.toString('utf8'), creds1.cert.toString('utf8'));
+    assert.equal(fs.readFileSync(creds3.caCertPath, 'utf8'), caPem1);
 
     // 4. Custom cert/key validation
     assert.throws(
@@ -114,7 +120,7 @@ test('ensureTlsCredentials generates & caches OpenSSL ECDSA SAN cert, and valida
   }
 });
 
-test('createApp({ tls: true }) serves HTTPS /api/health, /api/discover, /api/tls/ca.pem and supports fetchServerHealth', async () => {
+test('createApp({ tls: true }) multiplexes plain HTTP and TLS HTTPS on the SAME port', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-chat-https-srv-'));
   const app = await createApp({
     dataDir: tmpDir,
@@ -129,44 +135,57 @@ test('createApp({ tls: true }) serves HTTPS /api/health, /api/discover, /api/tls
   });
   try {
     const addr = await app.listen();
-    assert.equal(addr.protocol, 'https');
-    assert.ok(addr.apiUrl.startsWith('https://127.0.0.1:'));
+    assert.equal(addr.dualProtocol, true);
     assert.equal(addr.tls.enabled, true);
+    assert.equal(addr.tls.dualProtocol, true);
     assert.equal(addr.tls.caCertAvailable, true);
+    assert.ok(addr.apiUrl.startsWith('http://127.0.0.1:'));
+    assert.ok(addr.httpsApiUrl.startsWith('https://127.0.0.1:'));
 
-    const healthRes = await httpsGet(`${addr.apiUrl}/api/health`);
-    assert.equal(healthRes.status, 200);
-    const health = JSON.parse(healthRes.body);
-    assert.equal(health.ok, true);
-    assert.equal(health.protocol, 'https');
-    assert.equal(health.tls.enabled, true);
-    assert.equal(health.tls.caCertAvailable, true);
+    // 1. Plain HTTP works on the SAME port (keeps http://localhost warning-free!)
+    const httpHealthRes = await fetch(`${addr.apiUrl}/api/health`);
+    assert.equal(httpHealthRes.status, 200);
+    const httpHealth = await httpHealthRes.json();
+    assert.equal(httpHealth.ok, true);
+    assert.equal(httpHealth.protocol, 'http');
+    assert.equal(httpHealth.dualProtocol, true);
+    assert.equal(httpHealth.tls.enabled, true);
 
-    const discRes = await httpsGet(`${addr.apiUrl}/api/discover`);
+    // 2. Plain HTTP downloads Root CA cert with zero cert warning
+    const httpCaRes = await fetch(`${addr.apiUrl}/api/tls/ca.pem`);
+    assert.equal(httpCaRes.status, 200);
+    assert.match(String(httpCaRes.headers.get('content-type') || ''), /x-x509-ca-cert/);
+    assert.ok((await httpCaRes.text()).includes('-----BEGIN CERTIFICATE-----'));
+
+    // 3. HTTPS works simultaneously on the EXACT SAME port!
+    const httpsHealthRes = await httpsGet(`${addr.httpsApiUrl}/api/health`);
+    assert.equal(httpsHealthRes.status, 200);
+    const httpsHealth = JSON.parse(httpsHealthRes.body);
+    assert.equal(httpsHealth.ok, true);
+    assert.equal(httpsHealth.protocol, 'https');
+    assert.equal(httpsHealth.dualProtocol, true);
+
+    const discRes = await httpsGet(`${addr.httpsApiUrl}/api/discover`);
     assert.equal(discRes.status, 200);
     const disc = JSON.parse(discRes.body);
     assert.equal(disc.ok, true);
     assert.equal(disc.tls, true);
+    assert.equal(disc.dualProtocol, true);
     assert.equal(disc.protocol, 'https');
     assert.equal(disc.caCertUrl, '/api/tls/ca.pem');
 
-    const caRes = await httpsGet(`${addr.apiUrl}/api/tls/ca.pem`);
-    assert.equal(caRes.status, 200);
-    assert.match(String(caRes.headers['content-type'] || ''), /x-x509-ca-cert/);
-    assert.ok(caRes.body.includes('-----BEGIN CERTIFICATE-----'));
-
-    // Daemon health probe works both with tls: true AND via fallback when tls: false (e.g. --status)
+    // 4. Daemon health probe works both with tls: true and tls: false
     const daemonHealthTls = await fetchServerHealth(
       resolveConfig({ dataDir: tmpDir, host: '127.0.0.1', port: addr.port, tls: true }),
     );
     assert.equal(daemonHealthTls?.ok, true);
-    assert.equal(daemonHealthTls?.protocol, 'https');
+    assert.equal(daemonHealthTls?.tls?.enabled, true);
 
-    const daemonHealthFallback = await fetchServerHealth(
+    const daemonHealthHttp = await fetchServerHealth(
       resolveConfig({ dataDir: tmpDir, host: '127.0.0.1', port: addr.port, tls: false }),
     );
-    assert.equal(daemonHealthFallback?.ok, true);
-    assert.equal(daemonHealthFallback?.protocol, 'https');
+    assert.equal(daemonHealthHttp?.ok, true);
+    assert.equal(daemonHealthHttp?.tls?.enabled, true);
   } finally {
     await app.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

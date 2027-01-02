@@ -178,12 +178,21 @@ export async function detectLocalSubnetViaWebRtc(timeoutMs = 600): Promise<strin
 
 function buildOrderedOctets(): number[] {
   const octets: number[] = [];
-  // Prioritize common DHCP assignment ranges first so discovery feels instant
-  for (let i = 2; i <= 64; i += 1) octets.push(i);
-  for (let i = 100; i <= 160; i += 1) octets.push(i);
-  for (let i = 65; i <= 99; i += 1) octets.push(i);
-  for (let i = 161; i <= 254; i += 1) octets.push(i);
-  octets.push(1);
+  const seen = new Set<number>();
+  const push = (n: number) => {
+    if (n >= 1 && n <= 254 && !seen.has(n)) {
+      seen.add(n);
+      octets.push(n);
+    }
+  };
+  // Interleave common low DHCP (2..64) and mid/high DHCP (100..200) so IPs like .157 are reached quickly
+  for (let i = 0; i < 101; i += 1) {
+    if (2 + i <= 64) push(2 + i);
+    if (100 + i <= 200) push(100 + i);
+  }
+  for (let i = 65; i <= 99; i += 1) push(i);
+  for (let i = 201; i <= 254; i += 1) push(i);
+  push(1);
   return octets;
 }
 
@@ -312,8 +321,8 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
     options.pageProtocol ??
     (typeof window !== 'undefined' ? window.location.protocol : 'http:');
   const isHttpsPage = pageProtocol === 'https:';
-  const concurrency = Math.max(1, options.concurrency ?? 24);
-  const timeoutMs = options.timeoutMs ?? 750;
+  const concurrency = Math.max(1, options.concurrency ?? 40);
+  const timeoutMs = options.timeoutMs ?? 500;
 
   let detectedSubnet = options.subnetPrefix ? normalizeSubnetPrefix(options.subnetPrefix) : null;
   if (!detectedSubnet && options.currentUrl) {
@@ -371,9 +380,9 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
       : [];
 
   if (options.includeSubnetScan !== false && subnetsToScan.length > 0) {
-    // On HTTPS pages (e.g. GitHub Pages /app), probe HTTPS LAN servers FIRST so --tls servers
-    // are discovered immediately without waiting behind Mixed-Content-blocked HTTP probes!
-    const protocols: Array<'http' | 'https'> = isHttpsPage ? ['https', 'http'] : ['http'];
+    // On HTTPS pages (e.g. GitHub Pages /app), browsers always block plain http:// private LAN IPs
+    // as Active Mixed Content, so probe ONLY https:// on https: pages (2x faster!) and http:// on http: pages.
+    const protocols: Array<'http' | 'https'> = isHttpsPage ? ['https'] : ['http'];
     // Interleave octets across subnets when sweeping multiple subnets so common DHCP IPs
     // in ALL subnets (192.168.86.x, 192.168.1.x, 192.168.0.x...) are probed early!
     if (subnetsToScan.length === 1) {

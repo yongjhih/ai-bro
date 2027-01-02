@@ -33,9 +33,10 @@
 # 1. Default: start local server + WebApp on port 3847 and open browser automatically
 node bin/ai-chat.js serve --daemon
 
-# 1b. LAN + built-in HTTPS mode: auto-uses mkcert or generates a local ECDSA SAN cert for phone QR + Passkey via GitHub Pages /app
+# 1b. LAN + dual-protocol HTTP/HTTPS mode (same port serves both warning-free http://localhost and https://<LAN_IP> via mkcert or 2-tier Local Root CA)
 node bin/ai-chat.js serve --lan --tls --daemon
-# (optional custom certs: --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem)
+# Optional: trust the local Root CA on macOS/Windows to remove HTTPS browser warnings, or pass custom --tls-cert / --tls-key
+node bin/ai-chat.js tls trust
 
 # 2. Separate WebApp port (API on 3847, WebApp on 3848 with transparent API/SSE proxy)
 node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848

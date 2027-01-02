@@ -283,8 +283,8 @@ function getGateStrings(locale: Locale): GateStrings {
       lanLocalBadge: 'Localhost',
       lanBadge: 'LAN',
       lanEmptyHint: 'No nearby servers found yet. Run `ai-chat serve --lan --daemon` on your computer and tap Scan.',
-      lanPhoneTipTitle: 'HTTPS Phone Discovery & Direct LAN Access',
-      lanPhoneTipBody: 'On HTTPS (GitHub Pages), browsers block plain http:// LAN probes. Run `ai-chat serve --lan --tls --restart` on your computer and scan the QR code in Authorized Clients (or open your LAN URL directly below).',
+      lanPhoneTipTitle: 'Why HTTPS Phone Scan May Show 0 Servers',
+      lanPhoneTipBody: 'Mobile browsers on HTTPS block both plain http:// and untrusted self-signed https:// certs. Fastest: open Authorized Clients on your computer and scan "Direct LAN URL" QR (no cert needed). For /app + Passkey: scan "Phone CA Cert QR" once to install trust, then scan /app QR or tap Scan.',
       lanDirectInputPlaceholder: 'e.g. 192.168.1.42 or MacBook.local',
       lanDirectOpen: 'Open LAN URL',
       lanRecentLabel: 'Recent servers',
@@ -334,8 +334,8 @@ function getGateStrings(locale: Locale): GateStrings {
     lanLocalBadge: '本機',
     lanBadge: '區網',
     lanEmptyHint: '尚未找到附近伺服器。請在電腦執行 `ai-chat serve --lan --daemon` 後按「重新掃描」。',
-    lanPhoneTipTitle: '手機從 HTTPS 連線：啟用 --tls 掃碼或直接開啟區網位址',
-    lanPhoneTipBody: 'GitHub Pages 為 HTTPS，手機瀏覽器會阻擋明文 http:// 區網掃描。建議在電腦執行 `ai-chat serve --lan --tls --restart` 後，用手機掃描「授權管理」裡的 QR Code 以 Passkey 連線；或於下方直接輸入區網位址開啟。',
+    lanPhoneTipTitle: '為什麼手機在 HTTPS 頁面可能還沒掃到伺服器？',
+    lanPhoneTipBody: '手機瀏覽器在 HTTPS 會同時阻擋「明文 http://」與「尚未信任的自簽 https:// 憑證」。最快連法：在電腦右下角「授權管理」掃「直接區網網址」QR Code（免裝憑證，1 秒連上）；若要從 /app 用 Passkey，先掃「手機下載 CA 憑證」安裝信任一次，再掃 /app QR Code 或按重新掃描即可立刻掃到。',
     lanDirectInputPlaceholder: '例如 192.168.86.157 或 mac.lan',
     lanDirectOpen: '直接以區網開啟',
     lanRecentLabel: '最近連線過',
@@ -1331,47 +1331,116 @@ export function RemoteConnectGate({
                   </div>
                 )}
 
-                {/* Prominent Mobile HTTPS Mixed-Content Direct-LAN launcher right inside Nearby Servers card */}
-                {(scanState.mixedContentBlocked || (step === 'offline' && deviceList.length === 0)) && (
-                  <div
-                    data-testid="lan-phone-direct-helper"
-                    className="border-t bg-amber-500/[0.06] px-4 py-3"
-                  >
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                      <Smartphone className="size-3.5 shrink-0 text-primary" />
-                      <span>{g.lanPhoneTipTitle}</span>
+                {/* Prominent Mobile HTTPS Mixed-Content / Untrusted Local CA helper right inside Nearby Servers card */}
+                {(scanState.mixedContentBlocked || (step === 'offline' && deviceList.length === 0)) && (() => {
+                  const normTarget = normalizeServerUrl(serverUrl, Number(scanPort) || DEFAULT_SERVER_PORT);
+                  const isHttpsLanTarget = Boolean(
+                    normTarget &&
+                      normTarget.startsWith('https://') &&
+                      !isLoopbackHostname(new URL(normTarget).hostname),
+                  );
+                  const httpCompanion = isHttpsLanTarget && normTarget
+                    ? normTarget.replace(/^https:\/\//i, 'http://')
+                    : null;
+                  return (
+                    <div
+                      data-testid="lan-phone-direct-helper"
+                      className="border-t bg-amber-500/[0.06] px-4 py-3"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <Smartphone className="size-3.5 shrink-0 text-primary" />
+                        <span>{g.lanPhoneTipTitle}</span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
+                      {httpCompanion && (
+                        <div
+                          data-testid="lan-https-ca-fallback-actions"
+                          className="mt-2.5 flex flex-wrap gap-1.5"
+                        >
+                          <a
+                            href={`${httpCompanion}/api/tls/ca.pem`}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                          >
+                            <ShieldCheck className="size-3.5" />
+                            <span>
+                              {locale === 'zh-TW'
+                                ? '1. 下載並信任 CA 憑證 (.pem)'
+                                : '1. Download & Trust CA Cert (.pem)'}
+                            </span>
+                          </a>
+                          <a
+                            href={httpCompanion}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent"
+                          >
+                            <ExternalLink className="size-3.5" />
+                            <span>
+                              {locale === 'zh-TW'
+                                ? `或免裝憑證直接開啟 (${httpCompanion.replace(/^http:\/\//, '')})`
+                                : `Or open directly (${httpCompanion.replace(/^http:\/\//, '')})`}
+                            </span>
+                          </a>
+                        </div>
+                      )}
+                      <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row">
+                        <Input
+                          data-testid="lan-direct-input"
+                          value={directLanInput}
+                          onChange={(e) => setDirectLanInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleOpenDirectLan();
+                          }}
+                          placeholder={g.lanDirectInputPlaceholder}
+                          className="h-8 bg-background font-mono text-xs"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          data-testid="lan-direct-open-btn"
+                          onClick={handleOpenDirectLan}
+                          disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
+                          className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+                        >
+                          <ExternalLink className="size-3.5" />
+                          <span>{g.lanDirectOpen}</span>
+                        </Button>
+                      </div>
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
-                    <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row">
-                      <Input
-                        data-testid="lan-direct-input"
-                        value={directLanInput}
-                        onChange={(e) => setDirectLanInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleOpenDirectLan();
-                        }}
-                        placeholder={g.lanDirectInputPlaceholder}
-                        className="h-8 bg-background font-mono text-xs"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        data-testid="lan-direct-open-btn"
-                        onClick={handleOpenDirectLan}
-                        disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
-                        className="h-8 shrink-0 gap-1.5 px-3 text-xs"
-                      >
-                        <ExternalLink className="size-3.5" />
-                        <span>{g.lanDirectOpen}</span>
-                      </Button>
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </section>
 
               {errorMsg && step === 'offline' && deviceList.length === 0 && (
                 <Alert variant="destructive">
-                  <AlertDescription className="text-xs">{errorMsg}</AlertDescription>
+                  <AlertDescription className="space-y-2 text-xs">
+                    <div>{errorMsg}</div>
+                    {base.startsWith('https://') && (
+                      <div
+                        data-testid="https-trust-recovery"
+                        className="flex flex-col gap-2 rounded-md border border-destructive/30 bg-background/80 p-2.5 text-foreground"
+                      >
+                        <div className="text-[11px] leading-relaxed text-muted-foreground">
+                          {locale === 'zh-TW'
+                            ? '若剛掃碼連到本機 HTTPS（自簽／Local CA）伺服器，手機瀏覽器會先拒絕未信任的憑證。可先點左側下載並信任憑證一次，或改用右側直接開啟區網（免裝憑證）：'
+                            : 'If connecting to a local HTTPS server for the first time, mobile browsers reject untrusted local CAs. Install the CA cert once or open the direct LAN HTTP URL:'}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <a
+                            href={`${base.replace(/^https:\/\//i, 'http://')}/api/tls/ca.pem`}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border bg-primary px-2.5 text-[11px] font-medium text-primary-foreground hover:opacity-90"
+                          >
+                            {locale === 'zh-TW' ? '1. 下載 CA 憑證 (.pem)' : '1. Download CA Cert (.pem)'}
+                          </a>
+                          <a
+                            href={base.replace(/^https:\/\//i, 'http://')}
+                            className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2.5 text-[11px] font-medium text-foreground hover:bg-accent"
+                          >
+                            <ExternalLink className="size-3" />
+                            {locale === 'zh-TW' ? '2. 直接以區網開啟（免裝憑證）' : '2. Open Direct LAN (No Cert)'}
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </AlertDescription>
                 </Alert>
               )}
 

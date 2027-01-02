@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import { execFile } from 'node:child_process';
+import os from 'node:os';
+import { execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { resolveConfig } from '../config.js';
@@ -10,6 +11,7 @@ import { createDefaultRegistry } from '../adapters/default-registry.js';
 import { SessionIndex } from '../services/session-index.js';
 import { searchWorkspace } from '../services/search.js';
 import { getTimeline, getUsageAnalytics } from '../services/analytics.js';
+import { ensureTlsCredentials, getTlsTrustCommand } from '../services/tls.js';
 import { startMcpStdioServer } from '../mcp/server.js';
 import {
   clearPid,
@@ -121,6 +123,7 @@ Usage:
   ai-chat wake <sessionId>
   ai-chat todo <list|add|done|rm> [...]
   ai-chat auth <list|approve|revoke|revoke-all> [origin]
+  ai-chat tls <status|ca-path|trust>
   ai-chat mcp [--with-web]
   ai-chat open [sessionId]
 `);
@@ -176,9 +179,13 @@ Usage:
       if (Array.isArray(res.lanUrls) && res.lanUrls.length > 0) {
         io.stdout.write(`LAN URLs (phone/remote): ${res.lanUrls.join(', ')}\n`);
         if (res.tls?.enabled) {
+          io.stdout.write(`Local HTTPS (same port): ${res.httpsUrl || res.url.replace(/^http:/, 'https:')}\n`);
           io.stdout.write(
             `Remote /app (Passkey): https://yongjhih.github.io/ai-chat/app/?server=${encodeURIComponent(res.lanUrls[0])}\n`,
           );
+          if (Array.isArray(res.httpLanUrls) && res.httpLanUrls.length > 0) {
+            io.stdout.write(`Phone CA download (HTTP): ${res.httpLanUrls[0]}/api/tls/ca.pem\n`);
+          }
         }
       }
       return 0;
@@ -205,9 +212,13 @@ Usage:
       if (Array.isArray(res.lanUrls) && res.lanUrls.length > 0) {
         io.stdout.write(`LAN URLs (phone/remote): ${res.lanUrls.join(', ')}\n`);
         if (res.tls?.enabled) {
+          io.stdout.write(`Local HTTPS (same port): ${res.httpsUrl || res.url.replace(/^http:/, 'https:')}\n`);
           io.stdout.write(
             `Remote /app (Passkey): https://yongjhih.github.io/ai-chat/app/?server=${encodeURIComponent(res.lanUrls[0])}\n`,
           );
+          if (Array.isArray(res.httpLanUrls) && res.httpLanUrls.length > 0) {
+            io.stdout.write(`Phone CA download (HTTP): ${res.httpLanUrls[0]}/api/tls/ca.pem\n`);
+          }
         }
       }
       if (shouldAutoOpen && res.webUrl) {
@@ -548,6 +559,62 @@ Usage:
       );
       return 0;
     }
+  }
+
+  if (command === 'tls') {
+    const sub = args[0] || 'status';
+    const creds = ensureTlsCredentials(resolveConfig({ ...config, tls: true }));
+    if (sub === 'ca-path') {
+      if (!creds.caCertPath) {
+        io.stderr.write('No CA certificate path available (using custom --tls-cert).\n');
+        return 1;
+      }
+      io.stdout.write(`${creds.caCertPath}\n`);
+      return 0;
+    }
+    if (sub === 'trust') {
+      if (!creds.caCertPath) {
+        io.stderr.write('No CA certificate available to trust.\n');
+        return 1;
+      }
+      if (process.platform === 'darwin') {
+        const keychain = path.join(os.homedir(), 'Library/Keychains/login.keychain-db');
+        execFileSync('security', ['add-trusted-cert', '-r', 'trustRoot', '-k', keychain, creds.caCertPath], {
+          stdio: 'inherit',
+        });
+        io.stdout.write(`Trusted ai-chat Local Root CA in macOS login keychain: ${creds.caCertPath}\n`);
+        return 0;
+      }
+      if (process.platform === 'win32') {
+        execFileSync('certutil', ['-addstore', '-user', 'Root', creds.caCertPath], {
+          stdio: 'inherit',
+        });
+        io.stdout.write(`Trusted ai-chat Local Root CA in Windows CurrentUser Root store: ${creds.caCertPath}\n`);
+        return 0;
+      }
+      io.stdout.write(`Run the following command to trust the CA on Linux:\n  ${getTlsTrustCommand(creds.caCertPath)}\n`);
+      return 0;
+    }
+    const info = {
+      source: creds.source,
+      certPath: creds.certPath,
+      keyPath: creds.keyPath,
+      caCertPath: creds.caCertPath,
+      sans: creds.sans.all,
+      trustCommand: getTlsTrustCommand(creds.caCertPath),
+    };
+    if (flags.json) {
+      io.stdout.write(`${JSON.stringify(info, null, 2)}\n`);
+    } else {
+      io.stdout.write(`TLS source: ${info.source}\n`);
+      io.stdout.write(`Server cert: ${info.certPath}\n`);
+      if (info.caCertPath) {
+        io.stdout.write(`Root CA: ${info.caCertPath}\n`);
+        io.stdout.write(`Trust locally: ${info.trustCommand}\n`);
+      }
+      io.stdout.write(`SANs: ${info.sans.join(', ')}\n`);
+    }
+    return 0;
   }
 
   if (command === 'mcp') {
