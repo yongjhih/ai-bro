@@ -1336,6 +1336,12 @@ export async function createApp(overrides = {}) {
             allowed.composerMaxHeight = Math.min(500, Math.max(100, Math.round(parsedMax)));
           }
         }
+        if (typeof body.showSidebarAvatars === 'boolean') {
+          allowed.showSidebarAvatars = body.showSidebarAvatars;
+        }
+        if (typeof body.showChatAvatars === 'boolean') {
+          allowed.showChatAvatars = body.showChatAvatars;
+        }
         const settings = store.updateSettings(allowed);
         return sendJson(res, 200, { settings }, corsHeaders);
       }

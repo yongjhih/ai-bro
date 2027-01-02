@@ -31,6 +31,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultPermissionMode: 'default',
   sendShortcut: 'enter',
   defaultChatTheme: 'classic',
+  showSidebarAvatars: true,
+  showChatAvatars: true,
 };
 
 const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
@@ -613,6 +615,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           activeView={view}
           locale={locale}
           dark={dark}
+          showAvatars={settings.showSidebarAvatars !== false}
           onSelectSession={(id) => handleSelectSession(id)}
           onSelectView={handleSelectView}
           onChangeLocale={handleChangeLocale}
@@ -649,6 +652,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             sendShortcut={settings.sendShortcut || 'enter'}
             defaultChatTheme={settings.defaultChatTheme || 'classic'}
             composerMaxHeight={settings.composerMaxHeight}
+            showChatAvatars={settings.showChatAvatars !== false}
             sidebarOpen={sidebarOpen}
             highlightMessageId={highlightMessageId}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}

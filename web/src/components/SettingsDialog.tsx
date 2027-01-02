@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Sun, Wifi } from 'lucide-react';
+import { ArrowUpDown, Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Smile, Sun, Wifi } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
+import { SessionAvatar } from '@/components/SessionAvatar';
 import {
   CHAT_THEMES,
   getChatThemeLabel,
@@ -68,6 +69,12 @@ export function SettingsDialog({
   const [composerMaxHeight, setComposerMaxHeight] = useState<number>(() =>
     clampComposerMaxHeight(settings.composerMaxHeight),
   );
+  const [showSidebarAvatars, setShowSidebarAvatars] = useState<boolean>(
+    settings.showSidebarAvatars !== false,
+  );
+  const [showChatAvatars, setShowChatAvatars] = useState<boolean>(
+    settings.showChatAvatars !== false,
+  );
   const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -91,6 +98,8 @@ export function SettingsDialog({
     setDefaultChatTheme(resolveChatThemeId(null, settings.defaultChatTheme));
     setLanAccessPolicy(settings.lanAccessPolicy === 'allow' ? 'allow' : 'ask');
     setComposerMaxHeight(clampComposerMaxHeight(settings.composerMaxHeight));
+    setShowSidebarAvatars(settings.showSidebarAvatars !== false);
+    setShowChatAvatars(settings.showChatAvatars !== false);
     setSelectedLocale(locale);
     setSavedNotice(false);
   }, [open, settings, locale]);
@@ -117,6 +126,8 @@ export function SettingsDialog({
         sendShortcut,
         defaultChatTheme,
         composerMaxHeight: clampComposerMaxHeight(composerMaxHeight),
+        showSidebarAvatars,
+        showChatAvatars,
         ...(!isRemote ? { lanAccessPolicy } : {}),
       });
       if (selectedLocale !== locale) {
@@ -373,6 +384,74 @@ export function SettingsDialog({
                 );
               })}
             </div>
+          </div>
+
+          {/* Session Avatars & Persona Names toggles */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="flex items-center gap-1.5 font-medium text-foreground">
+                <Smile className="size-3.5 text-muted-foreground" />
+                {t.settingsSessionAvatars}
+              </label>
+              <div className="flex items-center gap-1">
+                <SessionAvatar sessionId="preview-nova" size="xs" />
+                <SessionAvatar sessionId="preview-milo" size="xs" />
+                <SessionAvatar sessionId="preview-luna" size="xs" />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showSidebarAvatars}
+                data-testid="settings-toggle-sidebar-avatars"
+                onClick={() => setShowSidebarAvatars((v) => !v)}
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+                  showSidebarAvatars
+                    ? 'border-primary bg-primary/12 font-medium text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <span>{t.settingsShowSidebarAvatars}</span>
+                <span
+                  className={cn(
+                    'flex size-4 shrink-0 items-center justify-center rounded border transition-colors',
+                    showSidebarAvatars
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-background',
+                  )}
+                >
+                  {showSidebarAvatars && <Check className="size-3" />}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showChatAvatars}
+                data-testid="settings-toggle-chat-avatars"
+                onClick={() => setShowChatAvatars((v) => !v)}
+                className={cn(
+                  'flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+                  showChatAvatars
+                    ? 'border-primary bg-primary/12 font-medium text-foreground'
+                    : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <span>{t.settingsShowChatAvatars}</span>
+                <span
+                  className={cn(
+                    'flex size-4 shrink-0 items-center justify-center rounded border transition-colors',
+                    showChatAvatars
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-background',
+                  )}
+                >
+                  {showChatAvatars && <Check className="size-3" />}
+                </span>
+              </button>
+            </div>
+            <p className="text-[11px] text-muted-foreground">{t.settingsAvatarsHint}</p>
           </div>
 
           {/* Composer Auto-Grow Max Height */}

@@ -34,6 +34,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
 import { AiChatLogo } from './AiChatLogo';
+import { SessionAvatar } from './SessionAvatar';
+import { getSessionPersona } from '@/lib/session-avatar';
 import type { NewSessionPreset } from './NewSessionDialog';
 import { formatRelativeTime, getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
@@ -52,6 +54,7 @@ interface SidebarTreeProps {
   activeView: AppView;
   locale: Locale;
   dark: boolean;
+  showAvatars?: boolean;
   onSelectSession: (id: string) => void;
   onSelectView: (view: AppView) => void;
   onToggleLocale?: () => void;
@@ -87,6 +90,7 @@ export function SidebarTree({
   activeView,
   locale,
   dark,
+  showAvatars = true,
   onSelectSession,
   onSelectView,
   onToggleLocale,
@@ -503,31 +507,42 @@ export function SidebarTree({
                             e.stopPropagation();
                             onSelectSession(s.id);
                           }}
-                          className="flex w-full cursor-pointer flex-col gap-1 text-left"
+                          className="flex w-full cursor-pointer items-start gap-2 text-left"
                         >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              <UnreadDot unread={s.unread} label={t.filterUnread} />
-                              {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
-                              <span
-                                className={cn(
-                                  'truncate text-xs',
-                                  s.unread ? 'font-semibold text-foreground' : 'font-medium',
-                                )}
-                              >
-                                {s.title}
+                          {showAvatars && (
+                            <SessionAvatar
+                              sessionId={s.id}
+                              size="md"
+                              testId={`sidebar-session-avatar-${s.id}`}
+                              title={`${getSessionPersona(s.id).name} · ${s.title}`}
+                              className="mt-0.5"
+                            />
+                          )}
+                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <UnreadDot unread={s.unread} label={t.filterUnread} />
+                                {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
+                                <span
+                                  className={cn(
+                                    'truncate text-xs',
+                                    s.unread ? 'font-semibold text-foreground' : 'font-medium',
+                                  )}
+                                >
+                                  {s.title}
+                                </span>
+                              </div>
+                              <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                                {formatRelativeTime(s.lastActivityAt, locale)}
                               </span>
                             </div>
-                            <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                              {formatRelativeTime(s.lastActivityAt, locale)}
-                            </span>
-                          </div>
 
-                          {s.lastPreview && (
-                            <div className="truncate text-[11px] text-muted-foreground">
-                              {s.lastPreview}
-                            </div>
-                          )}
+                            {s.lastPreview && (
+                              <div className="truncate text-[11px] text-muted-foreground">
+                                {s.lastPreview}
+                              </div>
+                            )}
+                          </div>
                         </button>
 
                         <div
@@ -608,6 +623,13 @@ export function SidebarTree({
                                 <div className="flex items-center justify-between gap-1.5">
                                   <div className="flex min-w-0 items-center gap-1">
                                     <CornerDownRight className="size-3 shrink-0 text-muted-foreground/70" />
+                                    {showAvatars && (
+                                      <SessionAvatar
+                                        sessionId={sub.id}
+                                        size="xs"
+                                        testId={`sidebar-subagent-avatar-${sub.id}`}
+                                      />
+                                    )}
                                     <UnreadDot unread={sub.unread} label={t.filterUnread} />
                                     <span className="truncate text-[11px] font-medium">
                                       {sub.title}
@@ -824,31 +846,42 @@ export function SidebarTree({
                                   e.stopPropagation();
                                   onSelectSession(s.id);
                                 }}
-                                className="flex w-full cursor-pointer flex-col gap-1 text-left"
+                                className="flex w-full cursor-pointer items-start gap-2 text-left"
                               >
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <div className="flex min-w-0 items-center gap-1.5">
-                                    <UnreadDot unread={s.unread} label={t.filterUnread} />
-                                    {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
-                                    <span
-                                      className={cn(
-                                        'truncate text-xs',
-                                        s.unread ? 'font-semibold text-foreground' : 'font-medium',
-                                      )}
-                                    >
-                                      {s.title}
+                                {showAvatars && (
+                                  <SessionAvatar
+                                    sessionId={s.id}
+                                    size="md"
+                                    testId={`sidebar-session-avatar-${s.id}`}
+                                    title={`${getSessionPersona(s.id).name} · ${s.title}`}
+                                    className="mt-0.5"
+                                  />
+                                )}
+                                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <div className="flex min-w-0 items-center gap-1.5">
+                                      <UnreadDot unread={s.unread} label={t.filterUnread} />
+                                      {s.pinned && <Pin className="size-3 shrink-0 text-muted-foreground" />}
+                                      <span
+                                        className={cn(
+                                          'truncate text-xs',
+                                          s.unread ? 'font-semibold text-foreground' : 'font-medium',
+                                        )}
+                                      >
+                                        {s.title}
+                                      </span>
+                                    </div>
+                                    <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                                      {formatRelativeTime(s.lastActivityAt, locale)}
                                     </span>
                                   </div>
-                                  <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
-                                    {formatRelativeTime(s.lastActivityAt, locale)}
-                                  </span>
-                                </div>
 
-                                {s.lastPreview && (
-                                  <div className="truncate text-[11px] text-muted-foreground">
-                                    {s.lastPreview}
-                                  </div>
-                                )}
+                                  {s.lastPreview && (
+                                    <div className="truncate text-[11px] text-muted-foreground">
+                                      {s.lastPreview}
+                                    </div>
+                                  )}
+                                </div>
                               </button>
 
                               {/* Orthogonal indicators + collapsible subagent count pill */}
