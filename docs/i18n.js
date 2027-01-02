@@ -18,6 +18,8 @@
         '<strong>ai-chat</strong> 是專為同時開著數十個 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 對話打造的本機優先通訊軟體。左邊是專案與對話樹，有獨立的「狀態」與「未讀」標記；右邊直接回覆、回答選擇題、批准權限、排隊送訊與休眠喚醒，不需要在幾十個終端機分頁裡盲找。',
       'hero.cta.app': '開啟 Web Messenger（/app）',
       'hero.cta.install': '選擇安裝方案',
+      'hero.demo.desktop': '電腦版實機錄屏（Desktop）',
+      'hero.demo.mobile': '手機版實機錄屏（Mobile）',
       'remote.h2': '亮點：打開手機瀏覽器，遠端操作本機 AI Agent',
       'remote.lead':
         '不用額外裝 App，也不用把程式碼上傳到雲端。在電腦執行 <code>ai-chat serve --lan --tls --daemon</code> 即可自動啟用本機 HTTPS 憑證，於「授權管理」產生手機掃碼 QR Code，手機開啟 <a href="./app/"><code>/app</code></a> 就能像 Wi-Fi／藍牙一樣自動掃描並以 Passkey 安全連線——離開座位或開會空檔，直接從手機回覆 Claude Code / Antigravity / Codex、回答選擇題、批准權限、發起新對話，資料全程留在你自己的電腦裡。',
@@ -51,7 +53,23 @@
       'install.server.what':
         '零執行期依賴 Node Server + CLI + 內建網頁 + 雙模式 MCP + SHA-256 &amp; GitHub Attestation 驗證。',
       'install.server.start': '<code>ai-chat serve --daemon</code>（支援 macOS / Linux / Windows）。',
-      'shots.h2': '實機畫面截圖',
+      'shots.h2': '電腦與手機實機畫面特色',
+      'shots.desktop.h3': '電腦版特色（Desktop / Tablet / Foldable）',
+      'shots.desktop.sub': '多工具統一專案樹、獨立狀態／未讀／休眠標記、rejson 遞迴展開、一鍵引用與用量圖表',
+      'shots.d1.title': '通訊軟體主介面 & 右側資源欄',
+      'shots.d1.desc': '獨立呈現「待處理／未讀／已休眠」、子代理自動收折、專屬頭像與選擇題互動，右側一覽提及 PR、連結並支援一鍵引用。',
+      'shots.d2.title': '個別聊天窗佈景 & rejson 自動解碼',
+      'shots.d2.desc': '每個對話可獨立套用 Classic、Ocean、Lavender 等 Messenger 佈景；巢狀 JSON／JWT／Base64 自動以 rejson 樹狀展開。',
+      'shots.d3.title': '即時用量圖表 & 自動計費辨識',
+      'shots.d3.desc': '自動判斷訂閱／API Key／雲端／企業閘道，呈現每日 Token 與花費趨勢、快取命中比例與模型分佈。',
+      'shots.mobile.h3': '手機版特色（iPhone / Android 響應式 FB Messenger 體驗）',
+      'shots.mobile.sub': '單欄全寬清單 ↔ 對話切換、同埠 HTTP/HTTPS 免煩惱連線、嚴格鎖定無橫向捲動與全高滑出抽屜',
+      'shots.m1.title': '手機全寬對話清單',
+      'shots.m1.desc': '一打開即見 Claude Code、agy、Codex 所有對話與待辦，快速篩選「等我處理／未讀／已休眠」。',
+      'shots.m2.title': '無橫向溢位對話與單手輸入列',
+      'shots.m2.desc': '精簡頂部標題與狀態副標、長網址／程式碼自動換行鎖定不左右滑動，直接點擊回覆選擇題或切換模型。',
+      'shots.m3.title': '滑出式資源抽屜 & 一鍵引用',
+      'shots.m3.desc': '點擊頂部計數角標展開全高抽屜，隨時檢視附件、PR、連結與單對話用量，點擊 Quote 自動回填輸入框。',
       'safety.h2': '核心設計與不可妥協的安全底線',
       'safety.1.h3': '寧可不送，也不要送錯；休眠也能無頭續聊',
       'safety.1.p':
@@ -99,6 +117,8 @@
         '<strong>ai-chat</strong> is a local-first messenger built for managing dozens of concurrent Claude Code, Codex, Antigravity (<code>agy</code>), and opencode sessions. Projects and sessions sit in a clean left tree with orthogonal status &amp; unread marks; reply, answer choices, approve tools, queue messages, and hibernate/wake right from the thread—no terminal tab hunting.',
       'hero.cta.app': 'Open Web Messenger (/app)',
       'hero.cta.install': 'Choose an installer',
+      'hero.demo.desktop': 'Desktop Live Demo',
+      'hero.demo.mobile': 'Mobile Live Demo',
       'remote.h2': 'Highlight: Control Your Local AI Agents Remotely from Any Phone',
       'remote.lead':
         'No mobile app install and no cloud relay. Run <code>ai-chat serve --lan --tls --daemon</code> on your computer for built-in HTTPS (auto-detects <code>mkcert</code> or generates a local SAN cert), scan the QR code in Authorized Clients, and open <a href="./app/"><code>/app</code></a> on your phone—it scans your local Wi-Fi like a Bluetooth/Wi-Fi list and pairs securely with Passkey while all data stays strictly on your machine.',
@@ -132,7 +152,23 @@
       'install.server.what':
         'Zero-runtime-dependency Node server + CLI + built-in Web UI + dual-mode MCP + SHA-256 &amp; GitHub Attestation.',
       'install.server.start': '<code>ai-chat serve --daemon</code> (macOS / Linux / Windows).',
-      'shots.h2': 'Live Screenshots',
+      'shots.h2': 'Desktop & Mobile Feature Showcase',
+      'shots.desktop.h3': 'Desktop Highlights (Desktop / Tablet / Foldable)',
+      'shots.desktop.sub': 'Unified multi-tool tree, orthogonal status/unread/hibernated marks, recursive rejson decoding, one-click quote & usage charts',
+      'shots.d1.title': 'Messenger Workspace & Resources Inspector',
+      'shots.d1.desc': 'Orthogonal waiting/unread/hibernated indicators, collapsible subagents, session avatars, interactive choices, and a live Files & Links inspector.',
+      'shots.d2.title': 'Per-Chat Themes & Automatic rejson Decoding',
+      'shots.d2.desc': 'Customize each thread with Classic, Ocean, or Lavender themes while nested JSON, JWT, and Base64 payloads decode automatically into trees.',
+      'shots.d3.title': 'Real-Time Usage Charts & Billing Detection',
+      'shots.d3.desc': 'Auto-detects subscription, API key, cloud, or gateway billing with interactive daily token/cost charts and cache-read breakdown.',
+      'shots.mobile.h3': 'Mobile Highlights (Responsive iPhone & Android Messenger UX)',
+      'shots.mobile.sub': 'Full-width list ↔ thread flow, same-port HTTP/HTTPS LAN access, zero horizontal scroll, and full-height slide-over inspector drawer',
+      'shots.m1.title': 'Full-Width Mobile Chat List',
+      'shots.m1.desc': 'Scan Claude Code, agy, and Codex threads at a glance with avatars, collapsible subagents, and Waiting / Unread / Hibernated filters.',
+      'shots.m2.title': 'Zero-Overflow Thread & Thumb Composer',
+      'shots.m2.desc': 'Compact FB Messenger header, wrapped long URLs & code with horizontal scroll locked off, quick choice cards, and circular composer actions.',
+      'shots.m3.title': 'Slide-Over Resources Drawer & One-Click Quote',
+      'shots.m3.desc': 'Tap the header count badge to browse attached files, PRs, links, and usage—tap Quote to insert straight into the mobile composer.',
       'safety.h2': 'Core Design &amp; Non-Negotiable Safety Guarantees',
       'safety.1.h3': 'Never send wrong—and keep chatting headlessly even when hibernated',
       'safety.1.p':
@@ -180,6 +216,8 @@
         '<strong>ai-chat</strong> は、多数の Claude Code、Codex、Antigravity（<code>agy</code>）、opencode セッションを同時に扱うためのローカルファースト・メッセンジャーです。左側のツリーで状態と未読を独立表示し、右側でそのまま返信・選択肢回答・権限承認・キュー送信・スリープ／復帰まで完結します。',
       'hero.cta.app': 'Web Messenger を開く（/app）',
       'hero.cta.install': 'インストール方法を選ぶ',
+      'hero.demo.desktop': 'デスクトップ実機デモ',
+      'hero.demo.mobile': 'モバイル実機デモ',
       'remote.h2': '注目機能：スマホのブラウザからローカルの AI Agent を遠隔操作',
       'remote.lead':
         '専用アプリもクラウド経由も不要。PC で <code>ai-chat serve --lan --tls --daemon</code> を起動して内蔵 HTTPS 証明書を有効にし、「承認済みクライアント」の QR コードを読み取るか <a href="./app/"><code>/app</code></a> を開くだけで Wi-Fi／Bluetooth のように近くの PC を自動検出して Passkey で安全に接続。席を離れていても Claude Code・Antigravity・Codex への返信、選択肢回答、権限承認、新規会話までスマホから完結し、データは一切外部に出ません。',
@@ -213,7 +251,23 @@
       'install.server.what':
         '実行時依存ゼロの Node サーバー＋CLI＋内蔵Web＋デュアルMCP＋SHA-256 ＆ GitHub Attestation 検証。',
       'install.server.start': '<code>ai-chat serve --daemon</code>（macOS / Linux / Windows 対応）。',
-      'shots.h2': '実機スクリーンショット',
+      'shots.h2': 'デスクトップ & モバイル実機スクリーンショット',
+      'shots.desktop.h3': 'デスクトップ版の特長（Desktop / Tablet / Foldable）',
+      'shots.desktop.sub': 'マルチツール統一ツリー、独立ステータス／未読／休止表示、rejson 自動展開、ワンクリック引用＆使用量チャート',
+      'shots.d1.title': 'メッセンジャー本体 & リソースインスペクタ',
+      'shots.d1.desc': '待機・未読・休止を独立表示し、サブエージェント折りたたみ、専用アバター、選択肢回答、PR／リンク一覧をひと目で把握。',
+      'shots.d2.title': '会話別テーマ & rejson 自動デコード',
+      'shots.d2.desc': 'Classic・Ocean・Lavender などの会話別テーマに対応。ネストした JSON／JWT／Base64 を自動でツリー展開します。',
+      'shots.d3.title': '使用量チャート & 課金方式の自動判定',
+      'shots.d3.desc': 'サブスク／API Key／クラウド／ゲートウェイを自動判別し、日別トークン・コスト推移やキャッシュ比率を可視化。',
+      'shots.mobile.h3': 'モバイル版の特長（iPhone / Android 向け FB Messenger 体験）',
+      'shots.mobile.sub': '全幅リスト ↔ 会話切替、同一ポート HTTP/HTTPS LAN 接続、横スクロール完全防止＆スライドイン詳細ドロワー',
+      'shots.m1.title': 'モバイル全幅チャット一覧',
+      'shots.m1.desc': 'Claude Code・agy・Codex の会話と To-Do を開いた瞬間に確認。待機中・未読・休止中をワンタップで絞り込み。',
+      'shots.m2.title': '横溢れゼロの会話画面 & 片手入力バー',
+      'shots.m2.desc': 'すっきりしたヘッダーと自動折り返しで横揺れを防止。スマホからそのまま選択肢回答やモデル切替が可能です。',
+      'shots.m3.title': 'スライドイン詳細ドロワー & ワンクリック引用',
+      'shots.m3.desc': '右上の件数バッジから全高ドロワーを開き、添付ファイルや PR を確認して Quote で入力欄へ即引用。',
       'safety.h2': 'コア設計と譲れない安全原則',
       'safety.1.h3': '誤送信するくらいなら送らない。休止中でもヘッドレスで継続',
       'safety.1.p':
@@ -261,6 +315,8 @@
         '<strong>ai-chat</strong>은 수십 개의 Claude Code, Codex, Antigravity(<code>agy</code>), opencode 세션을 동시에 다루기 위한 로컬 우선 메신저입니다. 왼쪽 트리에서 상태와 읽지 않음을 독립적으로 표시하고, 오른쪽에서 바로 답장·선택지 응답·권한 승인·대기열 전송·절전/복귀까지 처리할 수 있습니다.',
       'hero.cta.app': 'Web Messenger 열기 (/app)',
       'hero.cta.install': '설치 옵션 선택',
+      'hero.demo.desktop': '데스크톱 실기 데모',
+      'hero.demo.mobile': '모바일 실기 데모',
       'remote.h2': '핵심 하이라이트: 스마트폰 브라우저로 로컬 AI 에이전트 원격 제어',
       'remote.lead':
         '별도 앱 설치나 클라우드 업로드 없이 PC에서 <code>ai-chat serve --lan --tls --daemon</code>을 실행하면 내장 HTTPS 인증서가 자동 구성되고, 「인증 클라이언트」의 QR 코드를 스캔하거나 <a href="./app/"><code>/app</code></a>을 열면 Wi-Fi/Bluetooth 목록처럼 같은 네트워크의 PC를 자동 스캔해 Passkey로 안전하게 연결됩니다. 자리를 비운 사이에도 휴대폰으로 답장·선택지 응답·권한 승인·새 대화 시작까지 바로 처리할 수 있습니다.',
@@ -294,7 +350,23 @@
       'install.server.what':
         '런타임 의존성 제로 Node 서버 + CLI + 내장 웹 UI + 듀얼 모드 MCP + SHA-256 &amp; GitHub Attestation 검증.',
       'install.server.start': '<code>ai-chat serve --daemon</code> (macOS / Linux / Windows 지원).',
-      'shots.h2': '실제 화면 스크린샷',
+      'shots.h2': '데스크톱 & 모바일 실기 화면 특징',
+      'shots.desktop.h3': '데스크톱 핵심 기능 (Desktop / Tablet / Foldable)',
+      'shots.desktop.sub': '멀티 툴 통합 트리, 독립 상태/읽지 않음/절전 표시, rejson 자동 디코딩, 원클릭 인용 및 사용량 차트',
+      'shots.d1.title': '메신저 워크스페이스 & 리소스 인스펙터',
+      'shots.d1.desc': '대기·읽지 않음·절전 배지를 독립 표시하고 서브에이전트 접기, 전용 아바타, 선택지 응답과 PR/링크 목록을 한눈에 관리합니다.',
+      'shots.d2.title': '대화방별 테마 & rejson 자동 디코딩',
+      'shots.d2.desc': 'Classic·Ocean·Lavender 등 대화방별 메신저 테마를 지원하며 중첩된 JSON·JWT·Base64를 자동으로 트리 전개합니다.',
+      'shots.d3.title': '실시간 사용량 차트 & 과금 방식 자동 감지',
+      'shots.d3.desc': '구독·API Key·클라우드·게이트웨이를 자동 판별해 일별 토큰·비용 추이와 캐시 비율을 직관적으로 보여줍니다.',
+      'shots.mobile.h3': '모바일 핵심 기능 (iPhone / Android 반응형 메신저 UX)',
+      'shots.mobile.sub': '전체 너비 목록 ↔ 대화 전환, 동일 포트 HTTP/HTTPS LAN 접속, 가로 스크롤 완전 차단 및 슬라이드오버 드로어',
+      'shots.m1.title': '모바일 전체 너비 대화 목록',
+      'shots.m1.desc': 'Claude Code·agy·Codex 세션과 할 일을 열자마자 확인하고 대기·읽지 않음·절전 필터로 즉시 정리합니다.',
+      'shots.m2.title': '가로 넘침 없는 대화 & 한 손 입력창',
+      'shots.m2.desc': '간결한 상단 바, 긴 URL·코드 자동 줄바꿈으로 가로 스크롤을 원천 차단하고 선택지 응답과 모델 전환을 바로 처리합니다.',
+      'shots.m3.title': '슬라이드오버 리소스 드로어 & 원클릭 인용',
+      'shots.m3.desc': '상단 숫자 배지를 탭해 첨부 파일·PR·링크·사용량을 확인하고 Quote 버튼으로 입력창에 바로 인용합니다.',
       'safety.h2': '핵심 설계와 타협 없는 안전 원칙',
       'safety.1.h3': '잘못 보낼 바엔 보내지 않고, 절전 중에도 헤드리스로 대화 유지',
       'safety.1.p':
@@ -410,6 +482,23 @@
       });
     }
     applyLocale(initial);
+
+    // Respect prefers-reduced-motion for autoplaying demo videos
+    try {
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const syncMotion = (prefersReduced) => {
+        for (const video of document.querySelectorAll('video[autoplay]')) {
+          if (prefersReduced) {
+            video.removeAttribute('autoplay');
+            video.pause();
+          }
+        }
+      };
+      syncMotion(reducedMotion.matches);
+      reducedMotion.addEventListener?.('change', (ev) => syncMotion(ev.matches));
+    } catch {
+      // ignore
+    }
   }
 
   if (document.readyState === 'loading') {
