@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { URL } from 'node:url';
-import { resolveConfig } from '../config.js';
+import { CANONICAL_CHAT_THEMES, resolveConfig } from '../config.js';
 import { StateStore } from '../state/store.js';
 import { PasskeyAuthManager } from '../auth/passkey.js';
 import { createDefaultRegistry } from '../adapters/default-registry.js';
@@ -1072,6 +1072,9 @@ export async function createApp(overrides = {}) {
         }
         if (body.sendShortcut === 'enter' || body.sendShortcut === 'shift_enter') {
           allowed.sendShortcut = body.sendShortcut;
+        }
+        if (typeof body.defaultChatTheme === 'string' && CANONICAL_CHAT_THEMES.includes(body.defaultChatTheme)) {
+          allowed.defaultChatTheme = body.defaultChatTheme;
         }
         const settings = store.updateSettings(allowed);
         return sendJson(res, 200, { settings }, corsHeaders);

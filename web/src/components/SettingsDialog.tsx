@@ -1,9 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CornerDownLeft, FolderGit2, Languages, Moon, Settings, ShieldCheck, Sun } from 'lucide-react';
+import { Check, CornerDownLeft, FolderGit2, Languages, Moon, Palette, Settings, ShieldCheck, Sun } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
+import {
+  CHAT_THEMES,
+  getChatThemeLabel,
+  resolveChatThemeId,
+  type ChatThemeId,
+} from '@/lib/chat-themes';
 import { getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import {
   ADAPTER_LIST,
@@ -48,6 +54,9 @@ export function SettingsDialog({
   const [defaultModel, setDefaultModel] = useState(settings.defaultModel);
   const [defaultPermission, setDefaultPermission] = useState(settings.defaultPermissionMode);
   const [sendShortcut, setSendShortcut] = useState<SendShortcut>(settings.sendShortcut || 'enter');
+  const [defaultChatTheme, setDefaultChatTheme] = useState<ChatThemeId>(() =>
+    resolveChatThemeId(null, settings.defaultChatTheme),
+  );
   const [selectedLocale, setSelectedLocale] = useState<Locale>(locale);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -68,6 +77,7 @@ export function SettingsDialog({
     setDefaultModel(settings.defaultModel);
     setDefaultPermission(settings.defaultPermissionMode);
     setSendShortcut(settings.sendShortcut || 'enter');
+    setDefaultChatTheme(resolveChatThemeId(null, settings.defaultChatTheme));
     setSelectedLocale(locale);
     setSavedNotice(false);
   }, [open, settings, locale]);
@@ -92,6 +102,7 @@ export function SettingsDialog({
         defaultModel: defaultModel.trim(),
         defaultPermissionMode: defaultPermission || 'default',
         sendShortcut,
+        defaultChatTheme,
       });
       if (selectedLocale !== locale) {
         if (onChangeLocale) onChangeLocale(selectedLocale);
@@ -311,6 +322,41 @@ export function SettingsDialog({
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          {/* Default Chat Window Theme (FB Messenger style) */}
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 font-medium text-foreground">
+              <Palette className="size-3.5 text-muted-foreground" />
+              {t.settingsDefaultChatTheme}
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              {CHAT_THEMES.map((theme) => {
+                const active = defaultChatTheme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    data-testid={`settings-chat-theme-${theme.id}`}
+                    onClick={() => setDefaultChatTheme(theme.id)}
+                    className={cn(
+                      'flex items-center gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-colors',
+                      active
+                        ? 'border-primary bg-primary/12 font-medium text-foreground'
+                        : 'border-border bg-card text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    <span
+                      className="flex size-4 shrink-0 items-center justify-center rounded-full shadow-xs ring-1 ring-black/15"
+                      style={{ background: theme.swatch }}
+                    >
+                      {active && <Check className="size-2.5 text-white" />}
+                    </span>
+                    <span className="truncate">{getChatThemeLabel(theme.id, selectedLocale)}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

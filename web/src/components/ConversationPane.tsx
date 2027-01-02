@@ -75,6 +75,12 @@ import {
   type VimPendingOp,
   type VimUndoEntry,
 } from '@/lib/vim-mode';
+import {
+  CHAT_THEMES,
+  getChatThemeDef,
+  getChatThemeLabel,
+  resolveChatThemeId,
+} from '@/lib/chat-themes';
 import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
 import { findConversationMatches } from '@/lib/session-search';
@@ -118,6 +124,7 @@ interface ConversationPaneProps {
   loading: boolean;
   locale: Locale;
   sendShortcut?: SendShortcut;
+  defaultChatTheme?: string;
   sidebarOpen: boolean;
   highlightMessageId: string | null;
   onToggleSidebar: () => void;
@@ -206,6 +213,7 @@ export function ConversationPane({
   loading,
   locale,
   sendShortcut = 'enter',
+  defaultChatTheme = 'classic',
   sidebarOpen,
   highlightMessageId,
   onToggleSidebar,
@@ -953,8 +961,16 @@ export function ConversationPane({
         ? t.runtimeBackground
         : t.runtimeEnded;
 
+  const effectiveDefaultChatTheme = resolveChatThemeId(null, defaultChatTheme);
+  const activeChatTheme = resolveChatThemeId(session?.chatTheme, effectiveDefaultChatTheme);
+  const activeChatThemeDef = getChatThemeDef(activeChatTheme);
+
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-background">
+    <div
+      data-testid="conversation-pane"
+      data-chat-theme={activeChatTheme}
+      className="flex min-w-0 flex-1 flex-col bg-background"
+    >
       {/* Messenger Top Bar */}
       <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b px-3">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -1170,6 +1186,70 @@ export function ConversationPane({
               <Pin className="size-4" />
             </Button>
 
+            {/* Per-conversation Chat Theme picker (FB Messenger style) */}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  data-testid="chat-theme-trigger"
+                  title={`${t.chatThemeTitle}: ${getChatThemeLabel(activeChatTheme, locale)}`}
+                  aria-label={t.chatThemeTitle}
+                >
+                  <span
+                    className="size-4 rounded-full shadow-xs ring-2 ring-border transition-transform hover:scale-110"
+                    style={{ background: activeChatThemeDef.swatch }}
+                  />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64 p-2" data-testid="chat-theme-menu">
+                <DropdownMenuLabel className="px-1.5 pb-1.5 text-xs">
+                  {t.chatThemeTitle}
+                </DropdownMenuLabel>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {CHAT_THEMES.map((theme) => {
+                    const selected = activeChatTheme === theme.id;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        data-testid={`chat-theme-option-${theme.id}`}
+                        onClick={() => onPatchSession(session.id, { chatTheme: theme.id })}
+                        className={cn(
+                          'flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors',
+                          selected
+                            ? 'border-primary bg-primary/12 font-medium text-foreground'
+                            : 'border-border/70 bg-background/70 text-muted-foreground hover:border-foreground/25 hover:text-foreground',
+                        )}
+                      >
+                        <span
+                          className="flex size-5 shrink-0 items-center justify-center rounded-full shadow-xs ring-1 ring-black/15"
+                          style={{ background: theme.swatch }}
+                        >
+                          {selected && <Check className="size-3 text-white" />}
+                        </span>
+                        <span className="truncate">{getChatThemeLabel(theme.id, locale)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {session.chatTheme && (
+                  <>
+                    <DropdownMenuSeparator className="my-2" />
+                    <button
+                      type="button"
+                      data-testid="chat-theme-use-default"
+                      onClick={() => onPatchSession(session.id, { chatTheme: null })}
+                      className="flex w-full items-center justify-center rounded-md px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                    >
+                      {t.chatThemeUseDefault(getChatThemeLabel(effectiveDefaultChatTheme, locale))}
+                    </button>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             {/* Jump to live terminal (supports cmux, iTerm2, and Terminal.app across Claude Code & agy) */}
             {session.runtimeKind !== 'ended' && !session.hibernated && (
               <Button
@@ -1365,7 +1445,7 @@ export function ConversationPane({
               ref={messageScrollRef}
               data-testid="message-scroll-container"
               onScroll={handleMessageListScroll}
-              className="flex-1 overflow-y-auto px-5 py-4"
+              className="chat-themed-canvas flex-1 overflow-y-auto px-5 py-4 transition-colors duration-200"
             >
               <div className="flex w-full flex-col gap-3">
                 {totalHiddenOlder > 0 && (
@@ -1459,10 +1539,10 @@ export function ConversationPane({
                         className={cn(
                           'relative max-w-[min(82%,72ch)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
                           isUser
-                            ? 'rounded-br-sm bg-primary text-primary-foreground'
+                            ? 'chat-user-bubble rounded-br-sm'
                             : msg.isError
                               ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive shadow-2xs'
-                              : 'rounded-bl-sm border bg-card text-card-foreground shadow-2xs',
+                              : 'chat-ai-bubble rounded-bl-sm border text-card-foreground shadow-2xs',
                           isHighlighted
                             ? 'ring-2 ring-primary ring-offset-2'
                             : isSearchMatch && 'ring-1 ring-primary/45',
@@ -1662,7 +1742,7 @@ export function ConversationPane({
                       data-testid={`queue-item-${q.id}`}
                       className="flex flex-col items-end gap-1"
                     >
-                      <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-2xs">
+                      <div className="chat-user-bubble max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs">
                         {isEditing ? (
                           <div className="flex min-w-64 flex-col gap-2">
                             <Textarea
@@ -1793,7 +1873,7 @@ export function ConversationPane({
                       data-testid={`optimistic-msg-${opt.id}`}
                       className="flex flex-col items-end gap-1"
                     >
-                      <div className="max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-2xs">
+                      <div className="chat-user-bubble max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs">
                         <RichMessageContent
                           text={opt.text}
                           variant="user"
@@ -1814,12 +1894,12 @@ export function ConversationPane({
             {/* Floating "New messages" pill when user is scrolled up and new replies arrive */}
             {unseenNewCount > 0 && (
               <div className="pointer-events-none relative z-20 flex h-0 justify-center">
-                <button
-                  type="button"
-                  data-testid="new-messages-pill"
-                  onClick={handleJumpToLatest}
-                  className="pointer-events-auto -translate-y-11 inline-flex h-8 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/10 transition-transform hover:scale-[1.02] active:scale-[0.98]"
-                >
+                  <button
+                    type="button"
+                    data-testid="new-messages-pill"
+                    onClick={handleJumpToLatest}
+                    className="chat-accent-btn pointer-events-auto -translate-y-11 inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium shadow-lg ring-1 ring-black/10 transition-transform hover:scale-[1.02] active:scale-[0.98]"
+                  >
                   <ArrowDown className="size-3.5" />
                   <span className="tabular-nums">{t.newMessagesBelow(unseenNewCount)}</span>
                 </button>
@@ -2235,7 +2315,7 @@ export function ConversationPane({
                   <Button
                     onClick={handleSend}
                     disabled={(!draft.trim() && attachments.length === 0) || uploading}
-                    className="h-11 shrink-0 gap-1.5 px-4"
+                    className="chat-accent-btn h-11 shrink-0 gap-1.5 border-0 px-4"
                   >
                     <Send className="size-4" />
                     <span>{t.send}</span>

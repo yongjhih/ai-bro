@@ -87,6 +87,7 @@ export interface SessionSummary {
   lastActivityAt: string;
   model: string | null;
   permissionMode: string;
+  chatTheme?: string | null;
   usage: UsageSummary;
   attention: AttentionState;
   attentionAuto: AttentionState;
@@ -476,6 +477,7 @@ export interface AppSettings {
   defaultModel: string;
   defaultPermissionMode: string;
   sendShortcut?: SendShortcut;
+  defaultChatTheme?: string;
 }
 
 export interface HealthInfo {
