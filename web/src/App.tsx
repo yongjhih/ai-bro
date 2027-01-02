@@ -10,6 +10,7 @@ import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate'
 import { StatusBar } from '@/components/StatusBar';
 import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { SettingsDialog } from '@/components/SettingsDialog';
+import { AvatarPersonaDialog } from '@/components/AvatarPersonaDialog';
 import {
   LocalAuthorizePage,
   LocalConsentDialog,
@@ -18,7 +19,7 @@ import {
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import { detectInitialLocale, isSupportedLocale, type Locale } from '@/lib/i18n';
-import type { AppSettings, HealthInfo, SessionDetail, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+import type { AppSettings, HealthInfo, SessionDetail, SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
 const DEFAULT_SETTINGS: AppSettings = {
   locale: 'zh-TW',
@@ -78,6 +79,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [clientsDialogOpen, setClientsDialogOpen] = useState(false);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  const [editingAvatarSession, setEditingAvatarSession] = useState<SessionSummary | null>(null);
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
@@ -603,6 +605,21 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         onToggleTheme={() => setDark((d) => !d)}
         onOpenClients={() => setClientsDialogOpen(true)}
       />
+      {editingAvatarSession && (
+        <AvatarPersonaDialog
+          open={Boolean(editingAvatarSession)}
+          sessionId={editingAvatarSession.id}
+          avatar={editingAvatarSession.avatar}
+          locale={locale}
+          onOpenChange={(open) => {
+            if (!open) setEditingAvatarSession(null);
+          }}
+          onSave={async (nextAvatar) => {
+            await handlePatchSession(editingAvatarSession.id, { avatar: nextAvatar });
+            setEditingAvatarSession(null);
+          }}
+        />
+      )}
       <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <SidebarTree
@@ -616,6 +633,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           locale={locale}
           dark={dark}
           showAvatars={settings.showSidebarAvatars !== false}
+          onEditSessionAvatar={(s) => setEditingAvatarSession(s)}
           onSelectSession={(id) => handleSelectSession(id)}
           onSelectView={handleSelectView}
           onChangeLocale={handleChangeLocale}

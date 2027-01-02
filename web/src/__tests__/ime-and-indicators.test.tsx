@@ -3583,4 +3583,97 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(res.mixedContentBlocked).toBe(false);
     expect(res.found.some((s) => s.url === 'http://192.168.86.157:3847')).toBe(true);
   });
+
+  it('opens AvatarPersonaDialog when clicking session avatar and saves custom name, style, palette, or emoji', async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const sess: SessionDetail = {
+      id: 'agy:custom-avatar-test',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Editable Avatar Session',
+      defaultTitle: 'Editable Avatar Session',
+      isRenamed: false,
+      lastPreview: 'Hello',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-6',
+      permissionMode: 'default',
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      hasDraft: false,
+      pendingQueueCount: 0,
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [
+        {
+          id: 'm-1',
+          parentId: null,
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-02T01:00:00Z',
+          text: 'Click my avatar to customize!',
+          blocks: [{ type: 'text', text: 'Click my avatar to customize!' }],
+        },
+      ],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={true}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    // Click AI message avatar -> opens AvatarPersonaDialog
+    fireEvent.click(screen.getByTestId('chat-msg-avatar-m-1'));
+    await waitFor(() => expect(screen.getByTestId('avatar-editor-dialog')).toBeTruthy());
+
+    // Edit name, pick style 4, palette 'sunset', and emoji '🦊'
+    fireEvent.change(screen.getByTestId('avatar-persona-name-input'), {
+      target: { value: 'Fox Helper' },
+    });
+    fireEvent.click(screen.getByTestId('avatar-style-option-4'));
+    fireEvent.click(screen.getByTestId('avatar-palette-option-sunset'));
+    fireEvent.click(screen.getByTestId('avatar-emoji-option-🦊'));
+    fireEvent.click(screen.getByTestId('avatar-editor-save-btn'));
+
+    await waitFor(() =>
+      expect(patches[0]).toEqual({
+        avatar: {
+          name: 'Fox Helper',
+          variant: 4,
+          palette: 'sunset',
+          emoji: '🦊',
+        },
+      }),
+    );
+  });
 });
