@@ -3029,4 +3029,96 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     fireEvent.click(screen.getByTestId('settings-save-btn'));
     await waitFor(() => expect(saved[0]).toMatchObject({ composerMaxHeight: 340 }));
   });
+
+  it('marks an unread conversation as read when typing/editing in composer or sending a new message', async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const sent: Array<{ text: string }> = [];
+    const makeUnreadSession = (id: string, draft = ''): SessionDetail => ({
+      id,
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Unread typing & send test',
+      defaultTitle: 'Unread typing & send test',
+      isRenamed: false,
+      lastPreview: 'AI replied',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-6',
+      permissionMode: 'default',
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: true,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: Boolean(draft),
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft,
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    });
+
+    // 1. Typing / editing in composer marks unread session read immediately (without clicking body)
+    const { unmount } = render(
+      <ConversationPane
+        session={makeUnreadSession('sess-unread-type')}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async (_id, payload) => {
+          sent.push({ text: payload.text });
+        }}
+        onControlSession={async () => {}}
+      />,
+    );
+    const ta1 = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(ta1, { target: { value: 'hello there' } });
+    expect(patches).toContainEqual({ unread: false });
+    unmount();
+
+    // 2. Submitting an existing draft (Enter) while session became unread marks it read immediately
+    patches.length = 0;
+    render(
+      <ConversationPane
+        session={makeUnreadSession('sess-unread-send', 'ship it')}
+        loading={false}
+        locale="zh-TW"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async (_id, payload) => {
+          sent.push({ text: payload.text });
+        }}
+        onControlSession={async () => {}}
+      />,
+    );
+    const ta2 = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.keyDown(ta2, { key: 'Enter' });
+    await waitFor(() => {
+      expect(patches).toContainEqual({ unread: false });
+      expect(sent[0]).toEqual({ text: 'ship it' });
+    });
+  });
 });
