@@ -1,0 +1,408 @@
+(() => {
+  const SUPPORTED = ['zh-TW', 'en', 'ja', 'ko'];
+  const STORAGE_KEY = 'ai-chat:pages-locale';
+
+  const DICT = {
+    'zh-TW': {
+      'meta.title.index': 'ai-chat — 專為並行 AI 寫程式對話打造的通訊軟體',
+      'meta.title.arch': '技術架構 — ai-chat',
+      'meta.title.handbook': '開發手冊 — ai-chat',
+      'nav.intro': '介紹',
+      'nav.app': '開啟 /app',
+      'nav.arch': '技術架構',
+      'nav.handbook': '開發手冊',
+      'nav.coverage': '測試覆蓋率',
+      'nav.mcp': 'MCP Page',
+      'hero.h1': '一打開就知道，哪幾個 AI 正在等你。',
+      'hero.lead':
+        '<strong>ai-chat</strong> 是專為同時開著數十個 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 對話打造的本機優先通訊軟體。左邊是專案與對話樹，有獨立的「狀態」與「未讀」標記；右邊直接回覆、回答選擇題、批准權限、排隊送訊與休眠喚醒，不需要在幾十個終端機分頁裡盲找。',
+      'hero.cta.app': '開啟 Web Messenger（/app）',
+      'hero.cta.install': '選擇安裝方案',
+      'tools.h2': '跨工具統一收斂：不只 Claude Code，也支援 agy、Codex 與 opencode',
+      'tools.th.tool': '工具',
+      'tools.th.source': '唯讀資料來源',
+      'tools.th.live': '即時功能',
+      'tools.th.reply': '互動與回覆',
+      'tools.claude.live': 'iTerm2／背景／已結束自動辨識、選擇題與權限批准偵測、自動計費偵測',
+      'tools.claude.reply':
+        '送前送後畫面驗證、持久化排隊、休眠無頭 <code>claude --resume -p</code>、一鍵跳分頁、休眠與喚醒回原分頁',
+      'tools.agy.live': '自動歸類專案、即時偵測執行中終端與記憶體佔用、子代理收折與單對話增量搜尋',
+      'tools.agy.reply':
+        '無頭 <code>agy --conversation -p</code> 掛上送訊（失敗自動恢復終端 <code>-i</code>）、免彈窗開新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取附件與連結',
+      'tools.codex.live': '專案與 Git 分支、對話歷史、Token 統計、搜尋與用量圖表',
+      'tools.codex.reply': '透過 <code>codex exec resume</code> 無頭延續對話',
+      'tools.opencode.live': '有安裝自動偵測，未安裝零干擾優雅降級',
+      'tools.opencode.reply': '透過 <code>opencode run --session</code> 送訊、統一專案樹整理與搜尋',
+      'install.h2': '桌面版 vs 伺服器套件：我該裝哪一個？',
+      'install.th.plan': '方案',
+      'install.th.who': '適合對象',
+      'install.th.what': '包含內容',
+      'install.th.start': '啟動方式',
+      'install.desktop.name': '<strong>桌面版（Desktop App）</strong>',
+      'install.desktop.who': '一般使用者：不想開終端機指令，希望雙擊就啟動並開始回覆對話。',
+      'install.desktop.what': '內建零依賴本機 Server + 自動啟動視窗 + 驗證簽章（預留 macOS Developer ID codesign/notarize）。',
+      'install.desktop.start': '打開 App 即自動啟動本機 Server 與介面。',
+      'install.server.name': '<strong>伺服器套件（Server Package）</strong>',
+      'install.server.who':
+        '開發者與進階同事：想從本頁 <a href="./app/">/app</a> 經由 Passkey 連回本機，或搭配 CLI / MCP / Docker / <code>.devcontainer</code> 使用。',
+      'install.server.what':
+        '零執行期依賴 Node Server + CLI + 內建網頁 + 雙模式 MCP + SHA-256 &amp; GitHub Attestation 驗證。',
+      'install.server.start': '<code>ai-chat serve --daemon</code>（支援 macOS / Linux / Windows）。',
+      'shots.h2': '實機畫面截圖',
+      'safety.h2': '核心設計與不可妥協的安全底線',
+      'safety.1.h3': '寧可不送，也不要送錯；休眠也能無頭續聊',
+      'safety.1.p':
+        '打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。',
+      'safety.2.h3': '嚴格唯讀、Passkey 授權與可撤銷閉鎖保護',
+      'safety.2.p':
+        '對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。',
+      'safety.3.h3': '獨立三軸標記、一鍵休眠與單對話增量搜尋',
+      'safety.3.p':
+        '「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；一鍵休眠閒置終端可釋放數 GB 記憶體並保留完整叫回紀錄；支援單對話角色篩選（預設排除思考步驟）增量搜尋與點擊精準定位、通用跳至終端機（cmux／iTerm2／Terminal.app）與捲動鎖定新訊提示。',
+      'safety.4.h3': '為工程師打磨的即時通訊輸入體驗',
+      'safety.4.p':
+        '輸入框直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。',
+      'safety.5.h3': '多工具轉接器與雙模式 MCP',
+      'safety.5.p':
+        '內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。',
+      'quickstart.h2': '快速啟動與啟動模式',
+      'footer.cov': 'covpages 覆蓋率',
+      'arch.h1': '技術架構',
+      'arch.lead':
+        'ai-chat 將「對話資料讀取」、「狀態分類」、「安全送訊」與「互動控制」清楚切分在可插拔的 Adapter 邊界內，同時確保 Server 與 CLI 僅依賴 Node.js 內建模組（<code>node:*</code>）。',
+      'arch.s1': '1. 分層模組結構',
+      'arch.s2': '2. 終端畫面安全狀態機',
+      'arch.s3': '3. 跨站授權與 Passkey 流程（GitHub Pages <code>/app</code>）',
+      'arch.s4': '4. 啟動模式與埠號分離設計',
+      'handbook.h1': '開發手冊',
+      'handbook.lead': '支援 macOS、Linux 與 Windows；提供 <code>.devcontainer</code>、<code>.devsandbox</code> 與容器建置。',
+      'handbook.s1': '本機開發',
+      'handbook.s2': '多轉接器與環境變數',
+      'handbook.s3': '沙盒與容器（.devcontainer / .devsandbox / Docker）',
+      'handbook.s4': '真實 Session 驗收清單',
+    },
+    en: {
+      'meta.title.index': 'ai-chat — Messenger for Concurrent AI Coding Sessions',
+      'meta.title.arch': 'Architecture — ai-chat',
+      'meta.title.handbook': 'Developer Handbook — ai-chat',
+      'nav.intro': 'Overview',
+      'nav.app': 'Open /app',
+      'nav.arch': 'Architecture',
+      'nav.handbook': 'Handbook',
+      'nav.coverage': 'Coverage',
+      'nav.mcp': 'MCP Page',
+      'hero.h1': 'Know at a glance which AI sessions are waiting on you.',
+      'hero.lead':
+        '<strong>ai-chat</strong> is a local-first messenger built for managing dozens of concurrent Claude Code, Codex, Antigravity (<code>agy</code>), and opencode sessions. Projects and sessions sit in a clean left tree with orthogonal status &amp; unread marks; reply, answer choices, approve tools, queue messages, and hibernate/wake right from the thread—no terminal tab hunting.',
+      'hero.cta.app': 'Open Web Messenger (/app)',
+      'hero.cta.install': 'Choose an installer',
+      'tools.h2': 'Unified across tools: Claude Code, agy, Codex &amp; opencode',
+      'tools.th.tool': 'Tool',
+      'tools.th.source': 'Read-only Data Source',
+      'tools.th.live': 'Live Capabilities',
+      'tools.th.reply': 'Reply &amp; Control',
+      'tools.claude.live': 'Auto-detects iTerm2/background/ended state, AskUserQuestion &amp; approvals, and billing mode',
+      'tools.claude.reply':
+        'Pre/post screen verification, persistent queue, headless <code>claude --resume -p</code>, jump-to-tab, hibernate &amp; wake',
+      'tools.agy.live': 'Auto project grouping, live terminal &amp; RAM detection, collapsible subagents, incremental search',
+      'tools.agy.reply':
+        'Headless <code>agy --conversation -p</code> delivery (auto terminal <code>-i</code> fallback), modal-free new chats, one-click idle hibernate &amp; wake, auto-extracted files &amp; links',
+      'tools.codex.live': 'Projects &amp; Git branches, conversation history, token stats, search &amp; usage charts',
+      'tools.codex.reply': 'Headless continuation via <code>codex exec resume</code>',
+      'tools.opencode.live': 'Auto-detected when installed; zero-noise graceful degradation when absent',
+      'tools.opencode.reply': 'Reply via <code>opencode run --session</code>, unified project tree &amp; search',
+      'install.h2': 'Desktop App vs. Server Package: Which one should I install?',
+      'install.th.plan': 'Package',
+      'install.th.who': 'Best for',
+      'install.th.what': 'Includes',
+      'install.th.start': 'How to start',
+      'install.desktop.name': '<strong>Desktop App</strong>',
+      'install.desktop.who': 'Everyday users who want a double-click app that starts the local server automatically without touching a CLI.',
+      'install.desktop.what': 'Bundled zero-dependency local server + auto-launch window + signed build support (macOS Developer ID codesign/notarize ready).',
+      'install.desktop.start': 'Launch the app—local server &amp; Messenger open automatically.',
+      'install.server.name': '<strong>Server Package</strong>',
+      'install.server.who':
+        'Developers &amp; power users connecting from <a href="./app/">/app</a> via Passkey, or using CLI / MCP / Docker / <code>.devcontainer</code>.',
+      'install.server.what':
+        'Zero-runtime-dependency Node server + CLI + built-in Web UI + dual-mode MCP + SHA-256 &amp; GitHub Attestation.',
+      'install.server.start': '<code>ai-chat serve --daemon</code> (macOS / Linux / Windows).',
+      'shots.h2': 'Live Screenshots',
+      'safety.h2': 'Core Design &amp; Non-Negotiable Safety Guarantees',
+      'safety.1.h3': 'Never send wrong—and keep chatting headlessly even when hibernated',
+      'safety.1.p':
+        'Every iTerm2 injection inspects the live screen before and after typing; ambiguous states halt immediately. Hibernated or ended sessions deliver headlessly via <code>claude --resume -p</code> or <code>agy --conversation -p</code> without opening a terminal (falling back to terminal restore if needed). Draft text, draft attachments, and queued messages survive refreshes and server restarts.',
+      'safety.2.h3': 'Strictly read-only transcripts, Passkey auth &amp; revocable lockouts',
+      'safety.2.p':
+        'Never writes to <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, or <code>~/.local/share/opencode</code>; all mutable state stays in <code>~/.ai-chat</code>. Remote <code>/app</code> access triggers an automatic local approval prompt + WebAuthn Passkey login; revoke any session, Passkey, or origin anytime with anti-spam cooldowns or permanent blocks and full request history.',
+      'safety.3.h3': 'Orthogonal indicators, one-click hibernation &amp; incremental in-session search',
+      'safety.3.p':
+        'Attention state, unread, and hibernated are rendered independently without occluding one another. Hibernate idle terminals in one click to reclaim gigabytes of RAM with a full wake log; search within any conversation by role (excluding thinking by default) with click-to-jump, universal jump-to-terminal (cmux/iTerm2/Terminal.app), and scroll-lock new-message pills.',
+      'safety.4.h3': 'Engineer-grade Messenger composer',
+      'safety.4.p':
+        'Built-in GNU Readline (<code>Ctrl+A/E/K/U/W/Y/P/N</code>), Insert-by-default Vim mode (<code>Esc</code> enters Normal, strictly IME-safe), in-place <code>```</code> &amp; <code>`inline`</code> syntax highlighting, model &amp; permission pickers right beside the composer, configurable <code>Enter</code>/<code>Shift+Enter</code> send, modal-free inline new chats, persistent drag-and-drop uploads, bottom Status Bar usage readout, and zh-TW/en/ja/ko localization.',
+      'safety.5.h3': 'Multi-tool adapters &amp; dual-mode MCP',
+      'safety.5.p':
+        'Read-only adapters for Claude Code, Codex, Antigravity (<code>agy</code>), and opencode; exposes local MCP (stdio/HTTP) and WebMCP on this site while strictly forbidding AI agents from submitting replies or approving permissions.',
+      'quickstart.h2': 'Quick Start &amp; Launch Modes',
+      'footer.cov': 'covpages Coverage',
+      'arch.h1': 'Technical Architecture',
+      'arch.lead':
+        'ai-chat cleanly separates transcript ingestion, state classification, safe delivery, and session control behind pluggable adapters while keeping the Server and CLI strictly zero-dependency (<code>node:*</code> built-ins only).',
+      'arch.s1': '1. Layered Module Layout',
+      'arch.s2': '2. Terminal Screen Safety State Machine',
+      'arch.s3': '3. Cross-Origin Consent &amp; Passkey Flow (GitHub Pages <code>/app</code>)',
+      'arch.s4': '4. Server Launch Modes &amp; Port Separation',
+      'handbook.h1': 'Developer Handbook',
+      'handbook.lead': 'Supports macOS, Linux, and Windows; includes <code>.devcontainer</code>, <code>.devsandbox</code>, and Docker builds.',
+      'handbook.s1': 'Local Development',
+      'handbook.s2': 'Adapters &amp; Environment Variables',
+      'handbook.s3': 'Sandboxes &amp; Containers (.devcontainer / .devsandbox / Docker)',
+      'handbook.s4': 'Real-Session Acceptance Checklist',
+    },
+    ja: {
+      'meta.title.index': 'ai-chat — 並行AIコーディング会話向けメッセンジャー',
+      'meta.title.arch': '技術アーキテクチャ — ai-chat',
+      'meta.title.handbook': '開発ハンドブック — ai-chat',
+      'nav.intro': '紹介',
+      'nav.app': '/app を開く',
+      'nav.arch': 'アーキテクチャ',
+      'nav.handbook': '開発ハンドブック',
+      'nav.coverage': 'カバレッジ',
+      'nav.mcp': 'MCP Page',
+      'hero.h1': '開いた瞬間、どのAIがあなたを待っているか分かる。',
+      'hero.lead':
+        '<strong>ai-chat</strong> は、多数の Claude Code、Codex、Antigravity（<code>agy</code>）、opencode セッションを同時に扱うためのローカルファースト・メッセンジャーです。左側のツリーで状態と未読を独立表示し、右側でそのまま返信・選択肢回答・権限承認・キュー送信・スリープ／復帰まで完結します。',
+      'hero.cta.app': 'Web Messenger を開く（/app）',
+      'hero.cta.install': 'インストール方法を選ぶ',
+      'tools.h2': '複数ツールを一元管理：Claude Code・agy・Codex・opencode 対応',
+      'tools.th.tool': 'ツール',
+      'tools.th.source': '読み取り専用ソース',
+      'tools.th.live': 'リアルタイム機能',
+      'tools.th.reply': '返信・操作',
+      'tools.claude.live': 'iTerm2／バックグラウンド／終了を自動判別、選択・承認待ち検出、課金方式の自動判定',
+      'tools.claude.reply':
+        '送信前後の画面検証、永続キュー、ヘッドレス <code>claude --resume -p</code>、タブジャンプ、スリープ＆元タブ復帰',
+      'tools.agy.live': 'プロジェクト自動分類、実行中ターミナル＆メモリ監視、サブエージェント折りたたみ、増分検索',
+      'tools.agy.reply':
+        'ヘッドレス <code>agy --conversation -p</code> 送信（失敗時は自動でターミナル <code>-i</code> 復帰）、モーダルなし新規会話、ワンクリック休止＆復帰、添付／リンク自動抽出',
+      'tools.codex.live': 'プロジェクトとGitブランチ、履歴、トークン統計、検索＆使用量チャート',
+      'tools.codex.reply': '<code>codex exec resume</code> によるヘッドレス継続',
+      'tools.opencode.live': '導入済みなら自動検出、未導入時はエラーなく優雅にフォールバック',
+      'tools.opencode.reply': '<code>opencode run --session</code> 送信、統一ツリー整理・検索',
+      'install.h2': 'デスクトップ版 vs サーバーパッケージ：どちらを選ぶ？',
+      'install.th.plan': 'パッケージ',
+      'install.th.who': 'おすすめの対象',
+      'install.th.what': '含まれる内容',
+      'install.th.start': '起動方法',
+      'install.desktop.name': '<strong>デスクトップ版（Desktop App）</strong>',
+      'install.desktop.who': '一般ユーザー向け：コマンド不要でダブルクリック起動してすぐ返信したい方。',
+      'install.desktop.what': '依存ゼロのローカルサーバー内蔵＋自動ウィンドウ起動＋署名対応（macOS Developer ID codesign/notarize 準備済）。',
+      'install.desktop.start': 'アプリを開くだけでローカルサーバーと画面が自動起動。',
+      'install.server.name': '<strong>サーバーパッケージ（Server Package）</strong>',
+      'install.server.who':
+        '開発者向け：このサイトの <a href="./app/">/app</a> から Passkey 接続したり、CLI／MCP／Docker／<code>.devcontainer</code> で運用したい方。',
+      'install.server.what':
+        '実行時依存ゼロの Node サーバー＋CLI＋内蔵Web＋デュアルMCP＋SHA-256 ＆ GitHub Attestation 検証。',
+      'install.server.start': '<code>ai-chat serve --daemon</code>（macOS / Linux / Windows 対応）。',
+      'shots.h2': '実機スクリーンショット',
+      'safety.h2': 'コア設計と譲れない安全原則',
+      'safety.1.h3': '誤送信するくらいなら送らない。休止中でもヘッドレスで継続',
+      'safety.1.p':
+        'iTerm2 入力の前後で画面状態を必ず検証し、曖昧な場合は即座に停止して通知します。休止中・終了済みセッションでも <code>claude --resume -p</code>／<code>agy --conversation -p</code> でターミナルを開かず送信でき、失敗時は自動でターミナルを復元。下書き・添付ファイル・キューも再読み込みや再起動をまたいで保持されます。',
+      'safety.2.h3': '完全読み取り専用・Passkey 認証・即時失効とクールダウン保護',
+      'safety.2.p':
+        '<code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code>、<code>~/.local/share/opencode</code> は完全読み取り専用。可変状態は <code>~/.ai-chat</code> のみに保存します。外部 <code>/app</code> 接続時は自動でローカル承認と Passkey 認証を起動し、セッション／Passkey／サイト単位の即時失効とスパム防止クールダウン・永久ブロック・申請履歴に対応します。',
+      'safety.3.h3': '独立3軸インジケーター・ワンクリック休止・会話内増分検索',
+      'safety.3.p':
+        '「待機状態」「未読」「休止中」は互いに上書きせず独立表示。アイドル端末をワンクリックで休止して数GBのメモリを解放でき、復帰履歴も保持します。ロール絞り込み付き会話内検索、汎用ターミナルジャンプ（cmux／iTerm2／Terminal.app）、スクロールロック時の新着ピルも備えています。',
+      'safety.4.h3': 'エンジニア向けに磨き上げた入力体験',
+      'safety.4.p':
+        'GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、デフォルト Insert の Vim モード（<code>Esc</code> で Normal、日本語IME変換に完全対応）、インライン <code>```</code>・<code>`code`</code> シンタックスハイライト、入力欄すぐ横のモデル／権限切替、<code>Enter</code>／<code>Shift+Enter</code> 送信設定、モーダルなし新規会話、ドラッグ＆ドロップ添付永続化、下部 Status Bar の総使用量、4言語UI（繁中／英／日／韓）を搭載。',
+      'safety.5.h3': 'マルチツール・アダプターとデュアル MCP',
+      'safety.5.p':
+        'Claude Code・Codex・Antigravity（<code>agy</code>）・opencode アダプターを内蔵。ローカル MCP（stdio/HTTP）と本ページの WebMCP を提供し、AIエージェントによる勝手な返信や権限承認は厳格に禁止しています。',
+      'quickstart.h2': 'クイックスタートと起動モード',
+      'footer.cov': 'covpages カバレッジ',
+      'arch.h1': '技術アーキテクチャ',
+      'arch.lead':
+        'ai-chat は会話読み込み・状態分類・安全送信・操作制御をプラガブルな Adapter 境界に分離し、サーバーと CLI を Node.js 標準モジュールのみ（<code>node:*</code>）で実装しています。',
+      'arch.s1': '1. レイヤー別モジュール構成',
+      'arch.s2': '2. ターミナル画面の安全ステートマシン',
+      'arch.s3': '3. クロスオリジン承認と Passkey フロー（GitHub Pages <code>/app</code>）',
+      'arch.s4': '4. 起動モードとポート分離設計',
+      'handbook.h1': '開発ハンドブック',
+      'handbook.lead': 'macOS・Linux・Windows 対応。<code>.devcontainer</code>、<code>.devsandbox</code>、Docker ビルドを提供しています。',
+      'handbook.s1': 'ローカル開発',
+      'handbook.s2': 'アダプターと環境変数',
+      'handbook.s3': 'サンドボックスとコンテナ（.devcontainer / .devsandbox / Docker）',
+      'handbook.s4': '実セッション受け入れチェックリスト',
+    },
+    ko: {
+      'meta.title.index': 'ai-chat — 병렬 AI 코딩 세션을 위한 메신저',
+      'meta.title.arch': '기술 아키텍처 — ai-chat',
+      'meta.title.handbook': '개발자 핸드북 — ai-chat',
+      'nav.intro': '소개',
+      'nav.app': '/app 열기',
+      'nav.arch': '아키텍처',
+      'nav.handbook': '개발자 핸드북',
+      'nav.coverage': '커버리지',
+      'nav.mcp': 'MCP Page',
+      'hero.h1': '열자마자 어떤 AI가 나를 기다리는지 바로 확인하세요.',
+      'hero.lead':
+        '<strong>ai-chat</strong>은 수십 개의 Claude Code, Codex, Antigravity(<code>agy</code>), opencode 세션을 동시에 다루기 위한 로컬 우선 메신저입니다. 왼쪽 트리에서 상태와 읽지 않음을 독립적으로 표시하고, 오른쪽에서 바로 답장·선택지 응답·권한 승인·대기열 전송·절전/복귀까지 처리할 수 있습니다.',
+      'hero.cta.app': 'Web Messenger 열기 (/app)',
+      'hero.cta.install': '설치 옵션 선택',
+      'tools.h2': '멀티 툴 통합 관리: Claude Code · agy · Codex · opencode 지원',
+      'tools.th.tool': '도구',
+      'tools.th.source': '읽기 전용 데이터 소스',
+      'tools.th.live': '실시간 기능',
+      'tools.th.reply': '답장 및 제어',
+      'tools.claude.live': 'iTerm2/백그라운드/종료 자동 판별, 선택지·권한 승인 감지, 과금 방식 자동 감지',
+      'tools.claude.reply':
+        '전송 전후 화면 검증, 영속 대기열, 헤드리스 <code>claude --resume -p</code>, 탭 이동, 절전 및 원래 탭 복귀',
+      'tools.agy.live': '프로젝트 자동 분류, 실행 중 터미널·메모리 감지, 서브에이전트 접기, 대화 내 증분 검색',
+      'tools.agy.reply':
+        '헤드리스 <code>agy --conversation -p</code> 전송(실패 시 터미널 <code>-i</code> 자동 복원), 모달 없는 새 대화, 원클릭 절전/복귀, 첨부·링크 자동 추출',
+      'tools.codex.live': '프로젝트·Git 브랜치, 대화 기록, 토큰 통계, 검색 및 사용량 차트',
+      'tools.codex.reply': '<code>codex exec resume</code>으로 헤드리스 이어가기',
+      'tools.opencode.live': '설치 시 자동 감지, 미설치 시 오류 없이 깔끔하게 비활성화',
+      'tools.opencode.reply': '<code>opencode run --session</code> 전송, 통합 프로젝트 트리 및 검색',
+      'install.h2': '데스크톱 앱 vs 서버 패키지: 무엇을 설치할까요?',
+      'install.th.plan': '패키지',
+      'install.th.who': '추천 대상',
+      'install.th.what': '포함 내용',
+      'install.th.start': '실행 방법',
+      'install.desktop.name': '<strong>데스크톱 앱 (Desktop App)</strong>',
+      'install.desktop.who': '일반 사용자: 터미널 명령 없이 더블클릭으로 바로 실행하고 답장하고 싶은 분.',
+      'install.desktop.what': '의존성 없는 로컬 서버 내장 + 자동 창 실행 + 서명 빌드 지원(macOS Developer ID codesign/notarize 대비).',
+      'install.desktop.start': '앱을 열면 로컬 서버와 메신저 화면이 자동으로 시작됩니다.',
+      'install.server.name': '<strong>서버 패키지 (Server Package)</strong>',
+      'install.server.who':
+        '개발자 및 고급 사용자: 이 페이지의 <a href="./app/">/app</a>에서 Passkey로 접속하거나 CLI / MCP / Docker / <code>.devcontainer</code>와 함께 사용하려는 분.',
+      'install.server.what':
+        '런타임 의존성 제로 Node 서버 + CLI + 내장 웹 UI + 듀얼 모드 MCP + SHA-256 &amp; GitHub Attestation 검증.',
+      'install.server.start': '<code>ai-chat serve --daemon</code> (macOS / Linux / Windows 지원).',
+      'shots.h2': '실제 화면 스크린샷',
+      'safety.h2': '핵심 설계와 타협 없는 안전 원칙',
+      'safety.1.h3': '잘못 보낼 바엔 보내지 않고, 절전 중에도 헤드리스로 대화 유지',
+      'safety.1.p':
+        'iTerm2 입력 전후로 터미널 화면을 반드시 검증하며 상태가 불명확하면 즉시 중단하고 알립니다. 절전되거나 종료된 세션도 터미널을 새로 열지 않고 <code>claude --resume -p</code> / <code>agy --conversation -p</code>로 전송하며, 실패 시 자동으로 터미널을 복원합니다. 초안 텍스트, 첨부 파일, 대기열 메시지는 새로고침과 서버 재시작 후에도 보존됩니다.',
+      'safety.2.h3': '완전 읽기 전용, Passkey 인증 및 즉시 철회·쿨다운 보호',
+      'safety.2.p':
+        '<code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, <code>~/.local/share/opencode</code>는 철저히 읽기 전용이며 모든 변경 상태는 <code>~/.ai-chat</code>에만 저장됩니다. 외부 <code>/app</code> 연결 시 로컬 승인 창과 Passkey 로그인이 자동 실행되며, 세션·Passkey·도메인별 즉시 철회와 스팸 방지 쿨다운/영구 차단 및 요청 기록 조회를 지원합니다.',
+      'safety.3.h3': '독립 3축 표시, 원클릭 절전 및 대화 내 증분 검색',
+      'safety.3.p':
+        '대기 상태·읽지 않음·절전 표시가 서로 덮어쓰지 않고 독립적으로 표시됩니다. 유휴 터미널을 한 번에 절전해 수 GB 메모리를 확보하고 복귀 기록을 유지하며, 역할 필터링 증분 검색, 범용 터미널 이동(cmux/iTerm2/Terminal.app), 스크롤 잠금 새 메시지 알림을 제공합니다.',
+      'safety.4.h3': '개발자를 위해 다듬은 메신저 입력 경험',
+      'safety.4.p':
+        'GNU Readline(<code>Ctrl+A/E/K/U/W/Y/P/N</code>), 기본 Insert 모드의 Vim 모드(<code>Esc</code>로 Normal 진입, 한글/CJK IME 조합 완벽 보호), 인라인 <code>```</code>·<code>`code`</code> 구문 강조, 입력창 바로 위의 모델·권한 전환, <code>Enter</code>/<code>Shift+Enter</code> 전송 설정, 모달 없는 새 대화 스레드, 드래그 앤 드롭 첨부 유지, 하단 Status Bar 총 사용량 요약, 4개 언어(번체중문/영어/일본어/한국어) UI를 지원합니다.',
+      'safety.5.h3': '멀티 툴 어댑터와 듀얼 모드 MCP',
+      'safety.5.p':
+        'Claude Code, Codex, Antigravity(<code>agy</code>), opencode 읽기 전용 어댑터를 내장하며, 로컬 MCP(stdio/HTTP)와 이 페이지의 WebMCP를 제공하되 AI 에이전트의 임의 답장이나 권한 승인은 엄격히 금지합니다.',
+      'quickstart.h2': '빠른 시작 및 실행 모드',
+      'footer.cov': 'covpages 커버리지',
+      'arch.h1': '기술 아키텍처',
+      'arch.lead':
+        'ai-chat은 대화 읽기, 상태 분류, 안전 전송, 세션 제어를 플러그형 Adapter 경계로 깔끔하게 분리하며 서버와 CLI를 오직 Node.js 내장 모듈(<code>node:*</code>)로만 구현합니다.',
+      'arch.s1': '1. 계층형 모듈 구조',
+      'arch.s2': '2. 터미널 화면 안전 상태 머신',
+      'arch.s3': '3. 크로스 오리진 승인 및 Passkey 흐름 (GitHub Pages <code>/app</code>)',
+      'arch.s4': '4. 실행 모드 및 포트 분리 설계',
+      'handbook.h1': '개발자 핸드북',
+      'handbook.lead': 'macOS, Linux, Windows를 지원하며 <code>.devcontainer</code>, <code>.devsandbox</code> 및 Docker 빌드를 제공합니다.',
+      'handbook.s1': '로컬 개발',
+      'handbook.s2': '어댑터 및 환경 변수',
+      'handbook.s3': '샌드박스 및 컨테이너 (.devcontainer / .devsandbox / Docker)',
+      'handbook.s4': '실제 세션 검증 체크리스트',
+    },
+  };
+
+  function normalizeLocale(raw) {
+    if (!raw) return null;
+    const s = String(raw).trim().toLowerCase();
+    if (s.startsWith('zh')) return 'zh-TW';
+    if (s.startsWith('ja')) return 'ja';
+    if (s.startsWith('ko')) return 'ko';
+    if (s.startsWith('en')) return 'en';
+    return null;
+  }
+
+  function detectInitialLocale() {
+    try {
+      const urlLang = new URLSearchParams(window.location.search).get('lang');
+      const fromUrl = normalizeLocale(urlLang);
+      if (fromUrl) return fromUrl;
+    } catch {
+      // ignore
+    }
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved && SUPPORTED.includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    const nav = normalizeLocale(navigator.language || '');
+    return nav || 'zh-TW';
+  }
+
+  function applyLocale(locale) {
+    const lang = SUPPORTED.includes(locale) ? locale : 'zh-TW';
+    const messages = DICT[lang] || DICT['zh-TW'];
+    document.documentElement.lang = lang;
+
+    const titleKey = document.body.getAttribute('data-title-key');
+    if (titleKey && messages[titleKey]) {
+      document.title = messages[titleKey];
+    }
+
+    for (const el of document.querySelectorAll('[data-i18n]')) {
+      const key = el.getAttribute('data-i18n');
+      if (key && messages[key] !== undefined) {
+        el.textContent = messages[key];
+      }
+    }
+    for (const el of document.querySelectorAll('[data-i18n-html]')) {
+      const key = el.getAttribute('data-i18n-html');
+      if (key && messages[key] !== undefined) {
+        el.innerHTML = messages[key];
+      }
+    }
+
+    const select = document.getElementById('pages-lang-select');
+    if (select && select.value !== lang) {
+      select.value = lang;
+    }
+
+    try {
+      window.localStorage.setItem(STORAGE_KEY, lang);
+    } catch {
+      // ignore
+    }
+  }
+
+  function init() {
+    const initial = detectInitialLocale();
+    const select = document.getElementById('pages-lang-select');
+    if (select) {
+      select.value = initial;
+      select.addEventListener('change', (e) => {
+        const next = e.target.value;
+        applyLocale(next);
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('lang', next);
+          window.history.replaceState(null, '', url.toString());
+        } catch {
+          // ignore
+        }
+      });
+    }
+    applyLocale(initial);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

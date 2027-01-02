@@ -10,17 +10,23 @@
   <title>ai-chat — 專為並行 AI 寫程式對話打造的通訊軟體</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-title-key="meta.title.index">
   <header class="site-header">
     <div class="container nav-row">
       <a class="brand" href="./index.html"><img class="logo-mark" src="./assets/logo.svg" alt="" width="28" height="28" /> ai-chat</a>
       <nav class="nav-links">
-        <a href="./index.html" aria-current="page">產品介紹</a>
-        <a href="./app/">開啟 /app</a>
-        <a href="./architecture.html">技術架構</a>
-        <a href="./handbook.html">開發手冊</a>
-        <a href="./covpages/">測試覆蓋率</a>
-        <a href="./mcp.html">MCP Page</a>
+        <a href="./index.html" aria-current="page" data-i18n="nav.intro">介紹</a>
+        <a href="./app/" data-i18n="nav.app">開啟 /app</a>
+        <a href="./architecture.html" data-i18n="nav.arch">技術架構</a>
+        <a href="./handbook.html" data-i18n="nav.handbook">開發手冊</a>
+        <a href="./covpages/" data-i18n="nav.coverage">測試覆蓋率</a>
+        <a href="./mcp.html" data-i18n="nav.mcp">MCP Page</a>
+        <select id="pages-lang-select" class="lang-select" aria-label="Language">
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
       </nav>
     </div>
   </header>
@@ -28,133 +34,133 @@
   <main class="container">
     <section class="hero">
       <div>
-        <h1>一打開就知道，哪幾個 AI 正在等你。</h1>
-        <p class="lead">
+        <h1 data-i18n="hero.h1">一打開就知道，哪幾個 AI 正在等你。</h1>
+        <p class="lead" data-i18n-html="hero.lead">
           <strong>ai-chat</strong> 是專為同時開著數十個 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 對話打造的本機優先通訊軟體。
           左邊是專案與對話樹，有獨立的「狀態」與「未讀」標記；右邊直接回覆、回答選擇題、批准權限、排隊送訊與休眠喚醒，不需要在幾十個終端機分頁裡盲找。
         </p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="./app/">開啟 Web Messenger（/app）</a>
-          <a class="btn" href="#install">選擇安裝方案</a>
+          <a class="btn btn-primary" href="./app/" data-i18n="hero.cta.app">開啟 Web Messenger（/app）</a>
+          <a class="btn" href="#install" data-i18n="hero.cta.install">選擇安裝方案</a>
         </div>
       </div>
 
       <div class="media-frame">
-        <video controls autoplay muted loop playsinline poster="./assets/messenger.png?v=20270102c">
-          <source src="./assets/demo.mp4?v=20270102c" type="video/mp4" />
-          <img src="./assets/messenger.png?v=20270102c" alt="ai-chat Messenger 介面截圖" />
+        <video controls autoplay muted loop playsinline poster="./assets/messenger.png?v=20270102d">
+          <source src="./assets/demo.mp4?v=20270102d" type="video/mp4" />
+          <img src="./assets/messenger.png?v=20270102d" alt="ai-chat Messenger UI" />
         </video>
       </div>
     </section>
 
     <section class="section" id="tools">
-      <h2>跨工具統一收斂：不只 Claude Code，也支援 agy、Codex 與 opencode</h2>
+      <h2 data-i18n-html="tools.h2">跨工具統一收斂：不只 Claude Code，也支援 agy、Codex 與 opencode</h2>
       <table class="compare-table">
         <thead>
           <tr>
-            <th>工具</th>
-            <th>唯讀資料來源</th>
-            <th>即時功能</th>
-            <th>互動與回覆</th>
+            <th data-i18n="tools.th.tool">工具</th>
+            <th data-i18n="tools.th.source">唯讀資料來源</th>
+            <th data-i18n="tools.th.live">即時功能</th>
+            <th data-i18n-html="tools.th.reply">互動與回覆</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><strong>Claude Code</strong></td>
             <td><code>~/.claude/projects</code>、<code>~/.claude/sessions</code></td>
-            <td>iTerm2／背景／已結束自動辨識、選擇題與權限批准偵測、自動計費偵測</td>
-            <td>送前送後畫面驗證、持久化排隊、休眠無頭 <code>claude --resume -p</code>、一鍵跳分頁、休眠與喚醒回原分頁</td>
+            <td data-i18n-html="tools.claude.live">iTerm2／背景／已結束自動辨識、選擇題與權限批准偵測、自動計費偵測</td>
+            <td data-i18n-html="tools.claude.reply">送前送後畫面驗證、持久化排隊、休眠無頭 <code>claude --resume -p</code>、一鍵跳分頁、休眠與喚醒回原分頁</td>
           </tr>
           <tr>
             <td><strong>Antigravity（<code>agy</code>）</strong></td>
             <td><code>~/.gemini/antigravity-cli/brain</code></td>
-            <td>自動歸類專案、即時偵測執行中終端與記憶體佔用、子代理收折與單對話增量搜尋</td>
-            <td>無頭 <code>agy --conversation -p</code> 掛上送訊（失敗自動恢復終端 <code>-i</code>）、免彈窗開新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取附件與連結</td>
+            <td data-i18n-html="tools.agy.live">自動歸類專案、即時偵測執行中終端與記憶體佔用、子代理收折與單對話增量搜尋</td>
+            <td data-i18n-html="tools.agy.reply">無頭 <code>agy --conversation -p</code> 掛上送訊（失敗自動恢復終端 <code>-i</code>）、免彈窗開新對話、一鍵休眠關閉閒置終端與喚醒復原、自動提取附件與連結</td>
           </tr>
           <tr>
             <td><strong>Codex</strong></td>
             <td><code>~/.codex/sessions</code></td>
-            <td>專案與 Git 分支、對話歷史、Token 統計、搜尋與用量圖表</td>
-            <td>透過 <code>codex exec resume</code> 無頭延續對話</td>
+            <td data-i18n-html="tools.codex.live">專案與 Git 分支、對話歷史、Token 統計、搜尋與用量圖表</td>
+            <td data-i18n-html="tools.codex.reply">透過 <code>codex exec resume</code> 無頭延續對話</td>
           </tr>
           <tr>
             <td><strong>opencode</strong></td>
             <td><code>~/.local/share/opencode</code></td>
-            <td>有安裝自動偵測，未安裝零干擾優雅降級</td>
-            <td>透過 <code>opencode run --session</code> 送訊、統一專案樹整理與搜尋</td>
+            <td data-i18n-html="tools.opencode.live">有安裝自動偵測，未安裝零干擾優雅降級</td>
+            <td data-i18n-html="tools.opencode.reply">透過 <code>opencode run --session</code> 送訊、統一專案樹整理與搜尋</td>
           </tr>
         </tbody>
       </table>
     </section>
 
     <section class="section" id="install">
-      <h2>桌面版 vs 伺服器套件：我該裝哪一個？</h2>
+      <h2 data-i18n="install.h2">桌面版 vs 伺服器套件：我該裝哪一個？</h2>
       <table class="compare-table">
         <thead>
           <tr>
-            <th>方案</th>
-            <th>適合對象</th>
-            <th>包含內容</th>
-            <th>啟動方式</th>
+            <th data-i18n="install.th.plan">方案</th>
+            <th data-i18n="install.th.who">適合對象</th>
+            <th data-i18n="install.th.what">包含內容</th>
+            <th data-i18n="install.th.start">啟動方式</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><strong>桌面版（Desktop App）</strong></td>
-            <td>一般使用者：不想開終端機指令，希望雙擊就啟動並開始回覆對話。</td>
-            <td>內建零依賴本機 Server + 自動啟動視窗 + 驗證簽章（預留 macOS Developer ID codesign/notarize）。</td>
-            <td>打開 App 即自動啟動本機 Server 與介面。</td>
+            <td data-i18n-html="install.desktop.name"><strong>桌面版（Desktop App）</strong></td>
+            <td data-i18n="install.desktop.who">一般使用者：不想開終端機指令，希望雙擊就啟動並開始回覆對話。</td>
+            <td data-i18n="install.desktop.what">內建零依賴本機 Server + 自動啟動視窗 + 驗證簽章（預留 macOS Developer ID codesign/notarize）。</td>
+            <td data-i18n-html="install.desktop.start">打開 App 即自動啟動本機 Server 與介面。</td>
           </tr>
           <tr>
-            <td><strong>伺服器套件（Server Package）</strong></td>
-            <td>開發者與進階同事：想從本頁 <a href="./app/">/app</a> 經由 Passkey 連回本機，或搭配 CLI / MCP / Docker / <code>.devcontainer</code> 使用。</td>
-            <td>零執行期依賴 Node Server + CLI + 內建網頁 + 雙模式 MCP + SHA-256 &amp; GitHub Attestation 驗證。</td>
-            <td><code>ai-chat serve --daemon</code>（支援 macOS / Linux / Windows）。</td>
+            <td data-i18n-html="install.server.name"><strong>伺服器套件（Server Package）</strong></td>
+            <td data-i18n-html="install.server.who">開發者與進階同事：想從本頁 <a href="./app/">/app</a> 經由 Passkey 連回本機，或搭配 CLI / MCP / Docker / <code>.devcontainer</code> 使用。</td>
+            <td data-i18n-html="install.server.what">零執行期依賴 Node Server + CLI + 內建網頁 + 雙模式 MCP + SHA-256 &amp; GitHub Attestation 驗證。</td>
+            <td data-i18n-html="install.server.start"><code>ai-chat serve --daemon</code>（支援 macOS / Linux / Windows）。</td>
           </tr>
         </tbody>
       </table>
     </section>
 
     <section class="section">
-      <h2>實機畫面截圖</h2>
+      <h2 data-i18n="shots.h2">實機畫面截圖</h2>
       <div class="two-col">
         <figure class="media-frame" style="margin:0">
-          <img src="./assets/messenger.png?v=20270102c" alt="ai-chat 左側專案樹、輸入框模型與權限選擇器、底部 Status Bar" />
+          <img src="./assets/messenger.png?v=20270102d" alt="ai-chat Messenger workspace with project tree, model & permission pickers, and status bar" />
         </figure>
         <figure class="media-frame" style="margin:0">
-          <img src="./assets/usage.png?v=20270102c" alt="ai-chat 每日用量趨勢、Token 組成與計費模式分析" />
+          <img src="./assets/usage.png?v=20270102d" alt="ai-chat Usage analytics charts, token composition, and billing overview" />
         </figure>
       </div>
     </section>
 
     <section class="section">
-      <h2>核心設計與不可妥協的安全底線</h2>
+      <h2 data-i18n-html="safety.h2">核心設計與不可妥協的安全底線</h2>
       <div class="two-col">
         <div class="panel">
-          <h3>寧可不送，也不要送錯；休眠也能無頭續聊</h3>
-          <p>打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。</p>
+          <h3 data-i18n="safety.1.h3">寧可不送，也不要送錯；休眠也能無頭續聊</h3>
+          <p data-i18n-html="safety.1.p">打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。</p>
         </div>
         <div class="panel">
-          <h3>嚴格唯讀、Passkey 授權與可撤銷閉鎖保護</h3>
-          <p>對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。</p>
+          <h3 data-i18n-html="safety.2.h3">嚴格唯讀、Passkey 授權與可撤銷閉鎖保護</h3>
+          <p data-i18n-html="safety.2.p">對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。</p>
         </div>
         <div class="panel">
-          <h3>獨立三軸標記、一鍵休眠與單對話增量搜尋</h3>
-          <p>「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；一鍵休眠閒置終端可釋放數 GB 記憶體並保留完整叫回紀錄；支援單對話角色篩選（預設排除思考步驟）增量搜尋與點擊精準定位、通用跳至終端機（cmux／iTerm2／Terminal.app）與捲動鎖定新訊提示。</p>
+          <h3 data-i18n-html="safety.3.h3">獨立三軸標記、一鍵休眠與單對話增量搜尋</h3>
+          <p data-i18n-html="safety.3.p">「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；一鍵休眠閒置終端可釋放數 GB 記憶體並保留完整叫回紀錄；支援單對話角色篩選（預設排除思考步驟）增量搜尋與點擊精準定位、通用跳至終端機（cmux／iTerm2／Terminal.app）與捲動鎖定新訊提示。</p>
         </div>
         <div class="panel">
-          <h3>為工程師打磨的即時通訊輸入體驗</h3>
-          <p>輸入框直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。</p>
+          <h3 data-i18n="safety.4.h3">為工程師打磨的即時通訊輸入體驗</h3>
+          <p data-i18n-html="safety.4.p">輸入框直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。</p>
         </div>
         <div class="panel">
-          <h3>多工具轉接器與雙模式 MCP</h3>
-          <p>內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。</p>
+          <h3 data-i18n-html="safety.5.h3">多工具轉接器與雙模式 MCP</h3>
+          <p data-i18n-html="safety.5.p">內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。</p>
         </div>
       </div>
     </section>
 
     <section class="section">
-      <h2>快速啟動與啟動模式</h2>
+      <h2 data-i18n-html="quickstart.h2">快速啟動與啟動模式</h2>
       <pre><code># 預設模式：啟動本機服務並自動開啟本機 WebApp（port 3847）
 node bin/ai-chat.js serve --daemon
 
@@ -172,8 +178,9 @@ gh attestation verify ai-chat-server-*.tar.gz --owner yongjhih</code></pre>
 
   <footer class="site-footer">
     <div class="container">
-      MIT License · <a href="https://github.com/yongjhih/ai-chat">GitHub</a> · <a href="./architecture.html">技術架構</a> · <a href="./handbook.html">開發手冊</a> · <a href="./covpages/">covpages 覆蓋率</a> · <a href="./mcp.html">MCP Page</a>
+      MIT License · <a href="https://github.com/yongjhih/ai-chat">GitHub</a> · <a href="./architecture.html" data-i18n="nav.arch">技術架構</a> · <a href="./handbook.html" data-i18n="nav.handbook">開發手冊</a> · <a href="./covpages/" data-i18n="footer.cov">covpages 覆蓋率</a> · <a href="./mcp.html" data-i18n="nav.mcp">MCP Page</a>
     </div>
   </footer>
+  <script src="./i18n.js"></script>
 </body>
 </html>
