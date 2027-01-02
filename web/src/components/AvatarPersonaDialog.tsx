@@ -49,7 +49,19 @@ export function AvatarPersonaDialog({
   const basePersona = getSessionPersona(sessionId, null, sessionTitle, isRenamed);
   const currentPersona = getSessionPersona(sessionId, avatar, sessionTitle, isRenamed);
 
-  const [name, setName] = useState(currentPersona.name);
+  const initialInputName = (
+    cur: ReturnType<typeof getSessionPersona>,
+    base: ReturnType<typeof getSessionPersona>,
+  ) => {
+    if (cur.hasCustomName) return cur.name;
+    // If session has a user-renamed title (distinct from shortId), prefill it so
+    // editing color/emoji alone keeps the renamed title; deleting all text clears back to shortId.
+    if (base.defaultName !== base.shortId) return base.defaultName;
+    // Unrenamed session with no custom nickname: leave input empty so shortId shows as default placeholder.
+    return '';
+  };
+
+  const [name, setName] = useState(() => initialInputName(currentPersona, basePersona));
   const [variant, setVariant] = useState<SessionAvatarVariant>(currentPersona.variant);
   const [paletteId, setPaletteId] = useState<string>(currentPersona.palette.id);
   const [emoji, setEmoji] = useState<string | null>(currentPersona.emoji);
@@ -57,15 +69,16 @@ export function AvatarPersonaDialog({
 
   useEffect(() => {
     if (!open) return;
+    const base = getSessionPersona(sessionId, null, sessionTitle, isRenamed);
     const cur = getSessionPersona(sessionId, avatar, sessionTitle, isRenamed);
-    setName(cur.name);
+    setName(initialInputName(cur, base));
     setVariant(cur.variant);
     setPaletteId(cur.palette.id);
     setEmoji(cur.emoji);
   }, [open, sessionId, sessionTitle, isRenamed, avatar]);
 
   const previewOverride: SessionAvatarOverride = {
-    name: name.trim() || basePersona.defaultName,
+    name: name.trim() || basePersona.shortId,
     variant,
     palette: paletteId,
     emoji,
@@ -83,8 +96,16 @@ export function AvatarPersonaDialog({
     setSaving(true);
     try {
       const trimmedName = name.trim().slice(0, 32);
-      const customName =
-        trimmedName && trimmedName !== basePersona.defaultName ? trimmedName : null;
+      // Clearing the nickname input always defaults to the short session ID.
+      // For renamed sessions (where defaultName is the renamed title), explicitly
+      // persist shortId so an empty input overrides the renamed title back to session ID.
+      let customName: string | null = null;
+      if (!trimmedName) {
+        customName =
+          basePersona.defaultName !== basePersona.shortId ? basePersona.shortId : null;
+      } else if (trimmedName !== basePersona.defaultName) {
+        customName = trimmedName;
+      }
       const isDefault =
         !customName &&
         variant === basePersona.variant &&
@@ -155,7 +176,7 @@ export function AvatarPersonaDialog({
                     handleSave();
                   }
                 }}
-                placeholder={basePersona.name}
+                placeholder={basePersona.shortId}
                 className="h-8 text-xs"
               />
             </div>

@@ -3729,6 +3729,130 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     );
   });
 
+  it('defaults cleared avatar nickname back to short session ID (even on renamed sessions) and shows shortId placeholder', async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const baseSess: SessionDetail = {
+      id: 'agy:132fd3ed-62fc-4145-a6a7-9a69b066b5bf',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Release QA',
+      defaultTitle: 'Original first prompt title',
+      isRenamed: true,
+      lastPreview: 'Hello',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-6',
+      permissionMode: 'default',
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      hasDraft: false,
+      pendingQueueCount: 0,
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      avatar: { name: 'Custom Nick', variant: 2, palette: 'ocean', emoji: null },
+      messages: [
+        {
+          id: 'm-1',
+          parentId: null,
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-02T01:00:00Z',
+          text: 'Hello',
+          blocks: [{ type: 'text', text: 'Hello' }],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <ConversationPane
+        session={baseSess}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={true}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    // On a renamed session, clearing the nickname input completely falls back to shortId ('132fd3ed')
+    fireEvent.click(screen.getByTestId('chat-header-avatar-btn'));
+    await waitFor(() => expect(screen.getByTestId('avatar-editor-dialog')).toBeTruthy());
+    const input = screen.getByTestId('avatar-persona-name-input') as HTMLInputElement;
+    expect(input.placeholder).toBe('132fd3ed');
+    expect(input.value).toBe('Custom Nick');
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('avatar-editor-save-btn'));
+
+    await waitFor(() =>
+      expect(patches[0]).toEqual({
+        avatar: {
+          name: '132fd3ed',
+          variant: 2,
+          palette: 'ocean',
+          emoji: null,
+        },
+      }),
+    );
+
+    // On an unrenamed session with a custom nickname, clearing the nickname clears avatar.name to null (shortId default)
+    const unrenamedSess: SessionDetail = {
+      ...baseSess,
+      isRenamed: false,
+      title: 'Original first prompt title',
+      avatar: { name: 'Custom Nick', variant: null, palette: null, emoji: null },
+    };
+    rerender(
+      <ConversationPane
+        session={unrenamedSess}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={true}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('chat-header-avatar-btn'));
+    await waitFor(() => expect(screen.getByTestId('avatar-editor-dialog')).toBeTruthy());
+    const input2 = screen.getByTestId('avatar-persona-name-input') as HTMLInputElement;
+    expect(input2.placeholder).toBe('132fd3ed');
+    fireEvent.change(input2, { target: { value: '' } });
+    fireEvent.click(screen.getByTestId('avatar-editor-save-btn'));
+
+    await waitFor(() => expect(patches[1]).toEqual({ avatar: null }));
+  });
+
   it('offers both HTTP (zero-cert) and HTTPS direct LAN web client links on mobile RemoteConnectGate', async () => {
     const origFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async () => {
