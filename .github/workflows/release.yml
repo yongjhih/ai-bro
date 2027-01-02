@@ -47,11 +47,15 @@ jobs:
       - name: Build Web UI
         run: npm --prefix web ci && npm --prefix web run build
       - name: Import Apple Developer ID certificate (if configured)
-        if: ${{ secrets.APPLE_CERTIFICATE_P12 != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
+          if [ -z "$APPLE_CERTIFICATE_P12" ] || [ -z "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "No Apple Developer ID certificate configured; proceeding with verified ad-hoc codesign + GitHub Attestation."
+            exit 0
+          fi
           KEYCHAIN_PATH="$RUNNER_TEMP/ai-chat-signing.keychain-db"
           KEYCHAIN_PASS="$(openssl rand -hex 16)"
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
