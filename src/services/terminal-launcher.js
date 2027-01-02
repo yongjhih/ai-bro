@@ -43,6 +43,7 @@ export function buildNewSessionCommand({
   prompt = '',
   model = '',
   permissionMode = '',
+  mcpConfigPath = '',
 }) {
   if (adapter && typeof adapter.buildNewSessionCommand === 'function') {
     const customCmd = adapter.buildNewSessionCommand({ cwd, prompt, model, permissionMode });
@@ -78,6 +79,7 @@ export function buildNewSessionCommand({
   }
   // Default: claude-code
   const parts = ['claude'];
+  if (mcpConfigPath) parts.push('--mcp-config', shellQuote(mcpConfigPath));
   if (trimmedModel) parts.push('--model', shellQuote(trimmedModel));
   if (trimmedMode && trimmedMode !== 'default') {
     parts.push('--permission-mode', shellQuote(trimmedMode));

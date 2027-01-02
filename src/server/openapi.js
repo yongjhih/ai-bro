@@ -103,6 +103,49 @@ export function buildOpenApiSpec({
           },
         },
       },
+      '/api/v1/assistant': {
+        get: {
+          tags: ['Assistant'],
+          operationId: 'getAssistantInfo',
+          summary: 'Inspect the dedicated AI Assistant session and built-in MCP configuration (no ai-proxy required)',
+          responses: {
+            200: {
+              description: 'Dedicated assistant session binding, MCP endpoint, and safe tool catalog',
+              content: { 'application/json': { schema: { type: 'object' } } },
+            },
+          },
+        },
+      },
+      '/api/v1/assistant/session': {
+        post: {
+          tags: ['Assistant'],
+          operationId: 'configureAssistantSession',
+          summary: 'Start a dedicated AI Assistant session wired to /mcp, or bind/unbind an existing session',
+          requestBody: {
+            required: false,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    sessionId: { type: ['string', 'null'] },
+                    action: { type: 'string', enum: ['unbind'] },
+                    adapterId: { type: 'string' },
+                    projectPath: { type: 'string' },
+                    model: { type: 'string' },
+                    permissionMode: { type: 'string' },
+                    prompt: { type: 'string' },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: 'Updated dedicated assistant session binding' },
+            422: { description: 'Selected adapter CLI unavailable on this host' },
+          },
+        },
+      },
       '/api/v1/skills': {
         get: {
           tags: ['Meta'],

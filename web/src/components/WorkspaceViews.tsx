@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpRight,
   Bot,
+  Check,
   ChevronLeft,
   Clock,
+  Copy,
+  Link2,
+  Loader2,
   Moon,
   PanelLeft,
-  Plus,
   RotateCcw,
   Search,
-  Send,
   ShieldCheck,
+  Sparkles,
   Terminal,
+  Wrench,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,9 +24,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
+import { getAdapterList, getModelOptions, subscribeRuntimeAdapters } from '@/lib/model-options';
 import { AttentionBadge, HibernatedTag, UnreadDot } from './StatusIndicators';
 import { DailyUsageChart, ModelDonutChart, ProjectBarChart, TokenMixBar } from './UsageCharts';
 import type {
+  AppSettings,
+  AssistantInfo,
   HibernationHistoryEntry,
   SearchResult,
   SessionSummary,
@@ -352,175 +358,410 @@ export function UsageView({
  * Built-in AI Chat assistant:
  * Can inspect sessions, search, create to-dos, open views, and connect MCP Pages —
  * strictly enforces the non-negotiable safety rule (never replies or approves permissions).
+/**
+ * Dedicated AI Assistant Session setup & built-in MCP / WebMCP management panel.
+ * Replaces the legacy fake regex bot + external ai-proxy link so BOTH desktop
+ * AND remote mobile web clients share one real synced AI session wired directly
+ * to ai-chat's built-in MCP server (/mcp) and Web UI WebMCP tools.
  */
 export function AiChatView({
   locale,
   isPhone = false,
   tree,
+  settings,
+  assistantInfo,
+  webmcpTools = [],
+  nativeWebMcpSupported = false,
   onToggleSidebar,
-  onJumpToSession,
-  onAddTodo,
+  onAssistantBound,
+  onCancelManage,
 }: {
   locale: Locale;
   isPhone?: boolean;
   tree: WorkspaceTree | null;
+  settings?: AppSettings | null;
+  assistantInfo: AssistantInfo | null;
+  webmcpTools?: Array<{ name: string; description: string; readOnly: boolean }>;
+  nativeWebMcpSupported?: boolean;
   onToggleSidebar: () => void;
-  onJumpToSession: (sessionId: string) => void;
-  onAddTodo: (payload: { title: string; projectId?: string | null }) => Promise<void>;
+  onAssistantBound: (info: AssistantInfo) => void;
+  onCancelManage?: (() => void) | null;
 }) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
-  const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<
-    Array<{ id: string; role: 'user' | 'assistant'; text: string; actionSessionId?: string; mcpCta?: boolean }>
-  >([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text:
-        locale === 'zh-TW'
-          ? '我可以幫你快速盤點正在等你的對話、查詢用量、搜尋訊息或新增待辦。需要透過外部 AI 工具連線本頁 MCP Pages，也可以直接點下方按鈕。'
-          : 'I can triage waiting sessions, summarize usage, search conversations, or add to-dos. You can also connect this workspace via MCP Pages below.',
-      mcpCta: true,
-    },
-  ]);
+  const [adapters, setAdapters] = useState(() => getAdapterList());
+  useEffect(() => subscribeRuntimeAdapters(() => setAdapters(getAdapterList())), []);
 
-  const handleAsk = async () => {
-    const q = input.trim();
-    if (!q) return;
-    setInput('');
-    const userMsg = { id: `u-${Date.now()}`, role: 'user' as const, text: q };
-    setMessages((prev) => [...prev, userMsg]);
+  const [adapterId, setAdapterId] = useState<string>(
+    settings?.defaultAdapter || 'claude-code',
+  );
+  const [model, setModel] = useState<string>(settings?.defaultModel || '');
+  const [prompt, setPrompt] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [bindingId, setBindingId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedMcp, setCopiedMcp] = useState(false);
+  const [sessionFilter, setSessionFilter] = useState('');
 
-    const lower = q.toLowerCase();
-    let reply = '';
-    let actionSessionId: string | undefined;
-    let mcpCta = false;
+  const modelOptions = useMemo(() => getModelOptions(adapterId), [adapterId]);
 
-    // Enforce hard boundary: refuse reply/approval requests
-    if (/approve|批准|幫我回|reply on my behalf|替我回/i.test(q)) {
-      reply =
-        locale === 'zh-TW'
-          ? '基於安全邊界，AI 助理不能替你回覆對話或批准權限。我可以幫你打開該對話，讓你親自確認送出。'
-          : 'By safety policy, AI assistants cannot submit replies or approve permission prompts on your behalf. I can open the session for you to confirm directly.';
-    } else if (/todo|待辦/i.test(q) && /add|加|新增|create/i.test(q)) {
-      const title = q.replace(/^(add|create|新增|幫我加一個?|加一個?)\s*(todo|待辦)[:：]?\s*/i, '').trim() || q;
-      await onAddTodo({ title });
-      reply = locale === 'zh-TW' ? `已新增待辦：「${title}」。` : `Added to-do: "${title}".`;
-    } else if (/mcp|ai-proxy|webmcp/i.test(lower)) {
-      mcpCta = true;
-      reply =
-        locale === 'zh-TW'
-          ? 'ai-chat 提供本機標準 MCP（stdio/HTTP）與 GitHub Pages 的 MCP Pages（WebMCP），點下方按鈕即可一鍵新增至本機 ai-proxy。'
-          : 'ai-chat ships both a local MCP server (stdio/HTTP) and MCP Pages (WebMCP). Click below to register in your local ai-proxy.';
-    } else if (/wait|等|急|attention|unread|未讀/i.test(q)) {
-      const waiting = (tree?.projects || []).flatMap((p) =>
-        p.sessions.filter((s) => s.attention === 'needs_input' || s.attention === 'needs_approval'),
-      );
-      if (waiting.length === 0) {
-        reply = locale === 'zh-TW' ? '目前沒有等待回覆或批准的對話。' : 'No sessions are currently waiting for input or approval.';
+  const recentSessions = useMemo(() => {
+    const all = (tree?.projects || []).flatMap((p) => p.sessions);
+    const sorted = [...all].sort((a, b) =>
+      String(b.lastActivityAt || '').localeCompare(String(a.lastActivityAt || '')),
+    );
+    const q = sessionFilter.trim().toLowerCase();
+    const filtered = q
+      ? sorted.filter(
+          (s) =>
+            s.title.toLowerCase().includes(q) ||
+            s.projectName.toLowerCase().includes(q) ||
+            s.id.toLowerCase().includes(q),
+        )
+      : sorted;
+    return filtered.slice(0, 12);
+  }, [tree, sessionFilter]);
+
+  const starterPrompts =
+    locale === 'zh-TW'
+      ? [
+          '幫我盤點目前「等我處理」與未讀的對話重點',
+          '摘要今天各專案的 Token 用量與最新進度',
+          '列出目前待辦事項，並幫我打開最急的對話',
+        ]
+      : locale === 'ja'
+        ? [
+            '現在対応待ち・未読のセッションを要約してください',
+            '今日のプロジェクト別トークン使用量と進捗をまとめて',
+            'To-Do 一覧を確認して最優先セッションを開いて',
+          ]
+        : locale === 'ko'
+          ? [
+              '현재 처리 대기 중이거나 읽지 않은 대화를 요약해 주세요',
+              '오늘 프로젝트별 토큰 사용량과 진행 상황을 정리해 주세요',
+              '할 일 목록을 확인하고 가장 급한 대화를 열어 주세요',
+            ]
+          : [
+              'Triage all sessions currently waiting for me or unread',
+              'Summarize today’s token usage and active project progress',
+              'List workspace to-dos and open the most urgent session',
+            ];
+
+  const handleLaunchDedicated = async (overridePrompt?: string) => {
+    if (starting) return;
+    setStarting(true);
+    setError(null);
+    try {
+      const res = await api.configureAssistantSession({
+        adapterId,
+        model: model || undefined,
+        prompt: (overridePrompt ?? prompt).trim() || undefined,
+      });
+      if (!res.ok) {
+        setError(res.error || 'Failed to launch dedicated assistant session.');
       } else {
-        actionSessionId = waiting[0].id;
-        reply = waiting
-          .slice(0, 6)
-          .map((s) => `• [${t.attention[s.attention]}] ${s.projectName} / ${s.title}`)
-          .join('\n');
+        setPrompt('');
+        onAssistantBound(res);
       }
-    } else {
-      const res = await api.search(q);
-      if (res.results.length === 0) {
-        reply = locale === 'zh-TW' ? `找不到與「${q}」相關的對話或訊息。` : `No matching sessions or messages found for "${q}".`;
-      } else {
-        actionSessionId = res.results[0].sessionId;
-        reply = res.results
-          .slice(0, 5)
-          .map((r) => `• ${r.title || r.kind}: ${r.snippet}`)
-          .join('\n');
-      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStarting(false);
     }
-
-    setMessages((prev) => [
-      ...prev,
-      { id: `a-${Date.now()}`, role: 'assistant', text: reply, actionSessionId, mcpCta },
-    ]);
   };
 
-  const mcpConnectUrl =
-    'https://yongjhih.github.io/ai-proxy/dashboard#add-url=https%3A%2F%2Fyongjhih.github.io%2Fai-chat%2Fmcp';
+  const handleBindExisting = async (sid: string) => {
+    if (bindingId) return;
+    setBindingId(sid);
+    setError(null);
+    try {
+      const res = await api.configureAssistantSession({ sessionId: sid });
+      if (!res.ok) {
+        setError(res.error || 'Failed to bind session.');
+      } else {
+        onAssistantBound(res);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBindingId(null);
+    }
+  };
+
+  const handleCopyMcpConfig = async () => {
+    if (!assistantInfo?.mcpConfig) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(assistantInfo.mcpConfig, null, 2));
+      setCopiedMcp(true);
+      window.setTimeout(() => setCopiedMcp(false), 1800);
+    } catch {
+      // ignore clipboard errors on non-HTTPS origins
+    }
+  };
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col bg-background">
+    <div className="flex min-w-0 flex-1 flex-col bg-background" data-testid="assistant-setup-view">
       <ViewHeader title={t.aiChatTitle} onToggleSidebar={onToggleSidebar} toggleLabel={t.toggleSidebar} isPhone={isPhone} />
-      <div className={isPhone ? 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-hidden p-4 pb-22' : 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-hidden p-4'}>
+      <div
+        className={
+          isPhone
+            ? 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto p-4 pb-24'
+            : 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 overflow-y-auto p-4'
+        }
+      >
         <Alert>
           <ShieldCheck className="size-4" />
-          <AlertDescription className="text-xs">{t.aiChatNotice}</AlertDescription>
+          <AlertDescription className="text-xs leading-relaxed">
+            {locale === 'zh-TW'
+              ? 'AI 助理直接使用一個專用的真實對話並內建接入 ai-chat MCP 與 Web UI WebMCP（免裝 ai-proxy，手機／遠端瀏覽器同步可用）。基於安全邊界，助理不可代回其他對話或代批權限。'
+              : locale === 'ja'
+                ? 'AI アシスタントは専用のリアルセッションとして動作し、内蔵 MCP と Web UI WebMCP に直接接続します（ai-proxy 不要・モバイル／リモート対応）。安全のため代理返信や権限承認は行いません。'
+                : locale === 'ko'
+                  ? 'AI 어시스턴트는 전용 실제 세션으로 실행되며 내장 MCP 및 Web UI WebMCP에 직접 연결됩니다(ai-proxy 불필요, 모바일/원격 지원). 안전을 위해 대리 답변이나 권한 승인은 불가합니다.'
+                  : 'AI Assistant runs as a dedicated real AI session wired directly to ai-chat’s built-in MCP server & Web UI WebMCP (no ai-proxy needed — works on desktop, phone & remote clients). It can never submit replies or approve permissions on your behalf.'}
+          </AlertDescription>
         </Alert>
 
-        <div className="flex flex-1 flex-col gap-3 overflow-y-auto py-1">
-          {messages.map((m) => (
-            <div
-              key={m.id}
-              className={m.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
-            >
-              <div
-                className={
-                  m.role === 'user'
-                    ? 'max-w-[82%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm text-primary-foreground'
-                    : 'max-w-[82%] rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-sm text-card-foreground'
+        {onCancelManage && assistantInfo?.sessionExists && (
+          <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+            <span className="truncate">
+              {locale === 'zh-TW' ? '目前已綁定專用對話：' : 'Active assistant session: '}
+              <strong className="font-medium text-foreground">
+                {assistantInfo.session?.title || assistantInfo.sessionId}
+              </strong>
+            </span>
+            <Button size="sm" variant="outline" className="h-7 shrink-0 text-xs" onClick={onCancelManage}>
+              {locale === 'zh-TW' ? '返回助理對話' : 'Back to Assistant Chat'}
+            </Button>
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {error}
+          </div>
+        )}
+
+        {/* Card 1: Launch a brand-new dedicated Assistant Session */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <Sparkles className="size-4 text-primary" />
+              <span>
+                {locale === 'zh-TW'
+                  ? '開啟專用 AI 助理對話'
+                  : locale === 'ja'
+                    ? '専用 AI アシスタントセッションを開始'
+                    : locale === 'ko'
+                      ? '전용 AI 어시스턴트 세션 시작'
+                      : 'Start Dedicated AI Assistant Session'}
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="space-y-1 text-xs">
+                <span className="text-muted-foreground">{locale === 'zh-TW' ? 'AI 引擎' : 'Adapter'}</span>
+                <select
+                  data-testid="assistant-adapter-select"
+                  value={adapterId}
+                  onChange={(e) => {
+                    setAdapterId(e.target.value);
+                    setModel('');
+                  }}
+                  className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
+                >
+                  {adapters.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="text-muted-foreground">{t.modelLabel}</span>
+                <select
+                  data-testid="assistant-model-select"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  className="h-9 w-full rounded-md border bg-background px-2.5 text-xs"
+                >
+                  <option value="">{locale === 'zh-TW' ? '預設模型' : 'Default model'}</option>
+                  {modelOptions.map((m) => (
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {starterPrompts.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => setPrompt(chip)}
+                  className="rounded-full border bg-muted/40 px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                data-testid="assistant-launch-prompt"
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                {...compositionProps}
+                onKeyDown={(e) => {
+                  if (isComposingEvent(e)) return;
+                  if (e.key === 'Enter' && !isPhone) {
+                    e.preventDefault();
+                    handleLaunchDedicated();
+                  }
+                }}
+                placeholder={
+                  locale === 'zh-TW'
+                    ? '輸入第一句指令（留空則自動盤點「等我處理」的對話）…'
+                    : 'Opening prompt (leave blank to triage waiting sessions)…'
                 }
+              />
+              <Button
+                data-testid="assistant-launch-btn"
+                disabled={starting}
+                onClick={() => handleLaunchDedicated()}
+                className="shrink-0 gap-1.5"
               >
-                <div className="whitespace-pre-wrap">{m.text}</div>
-                {m.actionSessionId && (
-                  <div className="mt-2">
+                {starting ? <Loader2 className="size-4 animate-spin" /> : <Bot className="size-4" />}
+                <span>
+                  {starting
+                    ? locale === 'zh-TW'
+                      ? '啟動中…'
+                      : 'Starting…'
+                    : locale === 'zh-TW'
+                      ? '啟動專用對話'
+                      : 'Launch Assistant'}
+                </span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Card 2: Or bind an existing session (works great on remote phone / read-only Docker LAN!) */}
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center justify-between gap-2 text-sm">
+              <span className="flex items-center gap-2">
+                <Link2 className="size-4 text-muted-foreground" />
+                <span>
+                  {locale === 'zh-TW' ? '或綁定既有對話作為 AI 助理' : 'Or Bind an Existing Session'}
+                </span>
+              </span>
+              <Input
+                value={sessionFilter}
+                onChange={(e) => setSessionFilter(e.target.value)}
+                placeholder={locale === 'zh-TW' ? '篩選對話…' : 'Filter sessions…'}
+                className="h-7 w-40 text-xs"
+              />
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-1.5">
+            {recentSessions.length === 0 ? (
+              <p className="py-2 text-xs text-muted-foreground">
+                {locale === 'zh-TW' ? '找不到符合的對話。' : 'No matching sessions found.'}
+              </p>
+            ) : (
+              recentSessions.map((s) => {
+                const isCurrent = assistantInfo?.sessionId === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors hover:bg-accent/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-foreground">{s.title}</span>
+                        <Badge variant="secondary" className="h-4 shrink-0 px-1.5 text-[10px]">
+                          {s.adapterId}
+                        </Badge>
+                      </div>
+                      <div className="truncate text-[11px] text-muted-foreground">
+                        {s.projectName} · {formatRelativeTime(s.lastActivityAt, locale)}
+                      </div>
+                    </div>
                     <Button
                       size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 text-xs"
-                      onClick={() => onJumpToSession(m.actionSessionId!)}
+                      variant={isCurrent ? 'secondary' : 'outline'}
+                      data-testid={`bind-assistant-session-${s.id}`}
+                      disabled={bindingId !== null}
+                      onClick={() => handleBindExisting(s.id)}
+                      className="h-7 shrink-0 text-xs"
                     >
-                      <Bot className="size-3.5" />
-                      <span>{locale === 'zh-TW' ? '打開第一個相關對話' : 'Open top matching session'}</span>
+                      {bindingId === s.id ? (
+                        <Loader2 className="size-3.5 animate-spin" />
+                      ) : isCurrent ? (
+                        locale === 'zh-TW' ? '使用中' : 'Active'
+                      ) : locale === 'zh-TW' ? (
+                        '設為助理'
+                      ) : (
+                        'Use as Assistant'
+                      )}
                     </Button>
                   </div>
-                )}
-                {m.mcpCta && (
-                  <div className="mt-2">
-                    <a
-                      href={mcpConnectUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-md border bg-secondary px-2.5 py-1.5 text-xs font-medium text-secondary-foreground hover:bg-accent"
-                    >
-                      <Plus className="size-3.5" />
-                      <span>{t.mcpConnectLabel}</span>
-                      <ArrowUpRight className="size-3.5" />
-                    </a>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+                );
+              })
+            )}
+          </CardContent>
+        </Card>
 
-        <div className="flex items-center gap-2 border-t pt-3">
-          <Input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            {...compositionProps}
-            onKeyDown={(e) => {
-              if (isComposingEvent(e)) return;
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                handleAsk();
-              }
-            }}
-            placeholder={t.aiChatPlaceholder}
-          />
-          <Button onClick={handleAsk} disabled={!input.trim()}>
-            <Send className="size-4" />
-          </Button>
-        </div>
+        {/* Card 3: Built-in Server MCP + Web UI WebMCP status (no ai-proxy needed) */}
+        <Card data-testid="assistant-mcp-status-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="flex items-center gap-2">
+                <Wrench className="size-4 text-muted-foreground" />
+                <span>
+                  {locale === 'zh-TW' ? '內建 MCP 與 Web UI WebMCP 接入狀態' : 'Built-in MCP & Web UI WebMCP'}
+                </span>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  MCP: {assistantInfo?.mcpTools?.length ?? 0} tools
+                </Badge>
+                <Badge
+                  variant={nativeWebMcpSupported ? 'default' : 'secondary'}
+                  className="font-mono text-[10px]"
+                  data-testid="webmcp-status-badge"
+                >
+                  WebMCP: {webmcpTools.length} tools
+                </Badge>
+              </div>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 px-2.5 py-2 font-mono text-[11px]">
+              <span className="truncate">{assistantInfo?.mcpUrl || '/mcp'}</span>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-[11px]"
+                onClick={handleCopyMcpConfig}
+              >
+                {copiedMcp ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                <span>{copiedMcp ? (locale === 'zh-TW' ? '已複製' : 'Copied') : (locale === 'zh-TW' ? '複製 MCP 設定' : 'Copy MCP JSON')}</span>
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {webmcpTools.map((tool) => (
+                <Badge key={tool.name} variant="secondary" className="font-mono text-[10px]" title={tool.description}>
+                  {tool.name}
+                </Badge>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

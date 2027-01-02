@@ -1,4 +1,4 @@
-import { BarChart3, Bot, MessageSquare } from 'lucide-react';
+import { BarChart3, MessageSquare } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getMessages, type Locale } from '@/lib/i18n';
 import type { AppView } from './SidebarTree';
@@ -12,8 +12,8 @@ export interface MobileBottomDockProps {
 
 /**
  * Floating translucent capsule navigation dock for mobile (< 640px).
- * Three primary destinations (Sessions, Usage, AI Chat) — Search lives inline in the Sessions
- * search bar with a one-tap "Advanced" escalation when typing a query.
+ * Two primary destinations (Sessions, Usage) — AI Assistant lives pinned at the top of
+ * Sessions as a dedicated conversation, and Search lives inline with on-demand "Advanced".
  * Automatically hidden inside an open conversation thread so the composer stays flush.
  */
 export function MobileBottomDock({
@@ -32,12 +32,13 @@ export function MobileBottomDock({
   }> = [
     { view: 'chat', label: t.navChats, Icon: MessageSquare, badge: waitingCount },
     { view: 'usage', label: t.navUsage, Icon: BarChart3 },
-    { view: 'ai-chat', label: t.navAiChat, Icon: Bot },
   ];
 
-  // Search and Hibernation are secondary flows entered from Sessions, so keep Sessions active
+  // Assistant, Search, and Hibernation are flows entered from Sessions, so keep Sessions active
   const resolvedActive: AppView =
-    activeView === 'hibernation' || activeView === 'search' ? 'chat' : activeView;
+    activeView === 'hibernation' || activeView === 'search' || activeView === 'ai-chat'
+      ? 'chat'
+      : activeView;
 
   return (
     <div
@@ -55,7 +56,7 @@ export function MobileBottomDock({
                 : 'Primary navigation'
         }
         data-testid="mobile-bottom-dock"
-        className="ai-chat-floating-dock pointer-events-auto grid w-full max-w-[304px] grid-cols-3 gap-1 rounded-full p-1.5"
+        className="ai-chat-floating-dock pointer-events-auto grid w-full max-w-[232px] grid-cols-2 gap-1 rounded-full p-1.5"
       >
         {items.map(({ view, label, Icon, badge }) => {
           const active = resolvedActive === view;

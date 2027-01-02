@@ -33,6 +33,7 @@ function createDefaultState() {
       composerMaxHeight: 220, // px (100..500)
       showSidebarAvatars: true,
       showChatAvatars: true,
+      assistantSessionId: null,
     },
   };
 }
