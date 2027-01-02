@@ -31,6 +31,21 @@ export const CANONICAL_CHAT_THEMES = Object.freeze([
   'mono',
 ]);
 
+export const CANONICAL_AVATAR_PALETTES = Object.freeze([
+  'ocean',
+  'sunset',
+  'violet',
+  'emerald',
+  'berry',
+  'amber',
+  'indigo',
+  'teal',
+  'coral',
+  'cobalt',
+  'plum',
+  'sage',
+]);
+
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3847;
 

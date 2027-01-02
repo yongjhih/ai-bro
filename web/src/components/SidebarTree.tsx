@@ -55,6 +55,7 @@ interface SidebarTreeProps {
   locale: Locale;
   dark: boolean;
   showAvatars?: boolean;
+  onEditSessionAvatar?: (session: SessionSummary) => void;
   onSelectSession: (id: string) => void;
   onSelectView: (view: AppView) => void;
   onToggleLocale?: () => void;
@@ -91,6 +92,7 @@ export function SidebarTree({
   locale,
   dark,
   showAvatars = true,
+  onEditSessionAvatar,
   onSelectSession,
   onSelectView,
   onToggleLocale,
@@ -501,24 +503,45 @@ export function SidebarTree({
                             : 'hover:bg-sidebar-accent/55',
                         )}
                       >
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectSession(s.id);
-                          }}
-                          className="flex w-full cursor-pointer items-start gap-2 text-left"
-                        >
-                          {showAvatars && (
-                            <SessionAvatar
-                              sessionId={s.id}
-                              size="md"
-                              testId={`sidebar-session-avatar-${s.id}`}
-                              title={`${getSessionPersona(s.id).name} · ${s.title}`}
-                              className="mt-0.5"
-                            />
-                          )}
-                          <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <div className="flex w-full items-start gap-2">
+                          {showAvatars &&
+                            (onEditSessionAvatar ? (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onEditSessionAvatar(s);
+                                }}
+                                title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                aria-label={t.avatarClickToEdit}
+                                className="mt-0.5 shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              >
+                                <SessionAvatar
+                                  sessionId={s.id}
+                                  override={s.avatar}
+                                  size="md"
+                                  testId={`sidebar-session-avatar-${s.id}`}
+                                  title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                />
+                              </button>
+                            ) : (
+                              <SessionAvatar
+                                sessionId={s.id}
+                                override={s.avatar}
+                                size="md"
+                                testId={`sidebar-session-avatar-${s.id}`}
+                                title={`${getSessionPersona(s.id, s.avatar).name} · ${s.title}`}
+                                className="mt-0.5"
+                              />
+                            ))}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectSession(s.id);
+                            }}
+                            className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left"
+                          >
                             <div className="flex items-center justify-between gap-1.5">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 <UnreadDot unread={s.unread} label={t.filterUnread} />
@@ -542,8 +565,8 @@ export function SidebarTree({
                                 {s.lastPreview}
                               </div>
                             )}
-                          </div>
-                        </button>
+                          </button>
+                        </div>
 
                         <div
                           data-testid={`session-card-meta-${s.id}`}
@@ -626,6 +649,7 @@ export function SidebarTree({
                                     {showAvatars && (
                                       <SessionAvatar
                                         sessionId={sub.id}
+                                        override={sub.avatar}
                                         size="xs"
                                         testId={`sidebar-subagent-avatar-${sub.id}`}
                                       />
@@ -840,24 +864,45 @@ export function SidebarTree({
                                   : 'hover:bg-sidebar-accent/55',
                               )}
                             >
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onSelectSession(s.id);
-                                }}
-                                className="flex w-full cursor-pointer items-start gap-2 text-left"
-                              >
-                                {showAvatars && (
-                                  <SessionAvatar
-                                    sessionId={s.id}
-                                    size="md"
-                                    testId={`sidebar-session-avatar-${s.id}`}
-                                    title={`${getSessionPersona(s.id).name} · ${s.title}`}
-                                    className="mt-0.5"
-                                  />
-                                )}
-                                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                              <div className="flex w-full items-start gap-2">
+                                {showAvatars &&
+                                  (onEditSessionAvatar ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onEditSessionAvatar(s);
+                                      }}
+                                      title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                      aria-label={t.avatarClickToEdit}
+                                      className="mt-0.5 shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                      <SessionAvatar
+                                        sessionId={s.id}
+                                        override={s.avatar}
+                                        size="md"
+                                        testId={`sidebar-session-avatar-${s.id}`}
+                                        title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                      />
+                                    </button>
+                                  ) : (
+                                    <SessionAvatar
+                                      sessionId={s.id}
+                                      override={s.avatar}
+                                      size="md"
+                                      testId={`sidebar-session-avatar-${s.id}`}
+                                      title={`${getSessionPersona(s.id, s.avatar).name} · ${s.title}`}
+                                      className="mt-0.5"
+                                    />
+                                  ))}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSelectSession(s.id);
+                                  }}
+                                  className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left"
+                                >
                                   <div className="flex items-center justify-between gap-1.5">
                                     <div className="flex min-w-0 items-center gap-1.5">
                                       <UnreadDot unread={s.unread} label={t.filterUnread} />
@@ -881,8 +926,8 @@ export function SidebarTree({
                                       {s.lastPreview}
                                     </div>
                                   )}
-                                </div>
-                              </button>
+                                </button>
+                              </div>
 
                               {/* Orthogonal indicators + collapsible subagent count pill */}
                               <div className="flex flex-wrap items-center gap-1 pt-0.5">

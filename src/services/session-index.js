@@ -296,6 +296,7 @@ export class SessionIndex extends EventEmitter {
       permissionMode: meta.permissionModeOverride || summary.permissionMode,
       permissionModeOverride: meta.permissionModeOverride || null,
       chatTheme: meta.chatTheme || null,
+      avatar: meta.avatar || null,
       usage: summary.usage,
       // Orthogonal marks: attention, unread, and hibernated never overwrite each other
       attention,

@@ -69,6 +69,13 @@ export interface HibernationHistoryEntry {
   wokeIn: string | null;
 }
 
+export interface SessionAvatarOverride {
+  name?: string | null;
+  variant?: number | null;
+  palette?: string | null;
+  emoji?: string | null;
+}
+
 export interface SessionSummary {
   id: string;
   parentSessionId?: string | null;
@@ -88,6 +95,7 @@ export interface SessionSummary {
   model: string | null;
   permissionMode: string;
   chatTheme?: string | null;
+  avatar?: SessionAvatarOverride | null;
   usage: UsageSummary;
   attention: AttentionState;
   attentionAuto: AttentionState;

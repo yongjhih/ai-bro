@@ -744,6 +744,20 @@ test('DeliveryQueueService prunes completed read_by_ai items after reply and Sta
     reloaded2.updateSessionMeta('s-draft', { chatTheme: null });
     assert.equal(reloaded2.getSessionMeta('s-draft').chatTheme, null);
     assert.throws(() => reloaded2.updateSessionMeta('s-draft', { chatTheme: 'nonexistent-theme' }));
+
+    // 4. Per-session avatar & companion name override persists and resets cleanly
+    reloaded2.updateSessionMeta('s-draft', {
+      avatar: { name: 'Frontend Bot', variant: 3, palette: 'berry', emoji: '🦊' },
+    });
+    const reloaded3 = new StateStore(config);
+    assert.deepEqual(reloaded3.getSessionMeta('s-draft').avatar, {
+      name: 'Frontend Bot',
+      variant: 3,
+      palette: 'berry',
+      emoji: '🦊',
+    });
+    reloaded3.updateSessionMeta('s-draft', { avatar: null });
+    assert.equal(reloaded3.getSessionMeta('s-draft').avatar, null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

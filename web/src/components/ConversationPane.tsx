@@ -49,6 +49,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { cn } from '@/lib/utils';
 import { AttentionBadge, DeliveryBadge, UnreadDot } from './StatusIndicators';
 import { SessionAvatar } from './SessionAvatar';
+import { AvatarPersonaDialog } from './AvatarPersonaDialog';
 import { getSessionPersona } from '@/lib/session-avatar';
 import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
@@ -237,6 +238,7 @@ export function ConversationPane({
   const [quoteId, setQuoteId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState('');
+  const [avatarEditorOpen, setAvatarEditorOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
@@ -1001,8 +1003,8 @@ export function ConversationPane({
   const activeChatTheme = resolveChatThemeId(session?.chatTheme, effectiveDefaultChatTheme);
   const activeChatThemeDef = getChatThemeDef(activeChatTheme);
   const sessionPersona = useMemo(
-    () => (session ? getSessionPersona(session.id) : null),
-    [session?.id],
+    () => (session ? getSessionPersona(session.id, session.avatar) : null),
+    [session?.id, session?.avatar],
   );
 
   return (
@@ -1030,12 +1032,22 @@ export function ConversationPane({
               <Separator orientation="vertical" className="mx-1 h-5" />
               <div className="flex min-w-0 items-center gap-2">
                 {showChatAvatars && sessionPersona && (
-                  <SessionAvatar
-                    sessionId={session.id}
-                    size="sm"
-                    testId="chat-header-avatar"
-                    title={`${sessionPersona.name} · ${session.title}`}
-                  />
+                  <button
+                    type="button"
+                    data-testid="chat-header-avatar-btn"
+                    onClick={() => setAvatarEditorOpen(true)}
+                    title={`${sessionPersona.name} · ${t.avatarClickToEdit}`}
+                    aria-label={t.avatarClickToEdit}
+                    className="rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <SessionAvatar
+                      sessionId={session.id}
+                      override={session.avatar}
+                      size="sm"
+                      testId="chat-header-avatar"
+                      title={`${sessionPersona.name} · ${t.avatarClickToEdit}`}
+                    />
+                  </button>
                 )}
                 <UnreadDot unread={session.unread} label={t.filterUnread} />
                 {renaming ? (
@@ -1075,12 +1087,15 @@ export function ConversationPane({
                 <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground md:inline-flex">
                   {showChatAvatars && sessionPersona && (
                     <>
-                      <span
+                      <button
+                        type="button"
                         data-testid="chat-header-persona-name"
-                        className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80"
+                        onClick={() => setAvatarEditorOpen(true)}
+                        title={t.avatarClickToEdit}
+                        className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
                       >
                         {sessionPersona.name}
-                      </span>
+                      </button>
                       <span>·</span>
                     </>
                   )}
@@ -1621,22 +1636,34 @@ export function ConversationPane({
                       )}
                     >
                       {!isUser && showChatAvatars && sessionPersona && !prevWasAssistantMsg && (
-                        <span
+                        <button
+                          type="button"
                           data-testid={`chat-msg-persona-${msg.id}`}
-                          className="pl-9 text-[11px] font-medium text-muted-foreground"
+                          onClick={() => setAvatarEditorOpen(true)}
+                          title={t.avatarClickToEdit}
+                          className="pl-9 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                         >
                           {sessionPersona.name}
-                        </span>
+                        </button>
                       )}
 
                       {!isUser && showChatAvatars && sessionPersona ? (
                         <div className="flex w-full items-end gap-2">
-                          <SessionAvatar
-                            sessionId={session.id}
-                            size="sm"
-                            testId={`chat-msg-avatar-${msg.id}`}
-                            title={sessionPersona.name}
-                          />
+                          <button
+                            type="button"
+                            onClick={() => setAvatarEditorOpen(true)}
+                            title={`${sessionPersona.name} · ${t.avatarClickToEdit}`}
+                            aria-label={t.avatarClickToEdit}
+                            className="shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <SessionAvatar
+                              sessionId={session.id}
+                              override={session.avatar}
+                              size="sm"
+                              testId={`chat-msg-avatar-${msg.id}`}
+                              title={sessionPersona.name}
+                            />
+                          </button>
                           {bubbleNode}
                         </div>
                       ) : (
@@ -1681,12 +1708,19 @@ export function ConversationPane({
                 {(session.attention === 'running' || sending) && (
                   showChatAvatars && sessionPersona ? (
                     <div className="flex items-start gap-2">
-                      <SessionAvatar
-                        sessionId={session.id}
-                        size="sm"
-                        title={sessionPersona.name}
-                        className="mt-1"
-                      />
+                      <button
+                        type="button"
+                        onClick={() => setAvatarEditorOpen(true)}
+                        title={`${sessionPersona.name} · ${t.avatarClickToEdit}`}
+                        className="mt-1 shrink-0 rounded-full transition-transform hover:scale-105"
+                      >
+                        <SessionAvatar
+                          sessionId={session.id}
+                          override={session.avatar}
+                          size="sm"
+                          title={sessionPersona.name}
+                        />
+                      </button>
                       <div className="min-w-0 flex-1">
                         <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
                       </div>
@@ -2553,6 +2587,18 @@ export function ConversationPane({
             </>
           )}
         </div>
+      )}
+      {session && (
+        <AvatarPersonaDialog
+          open={avatarEditorOpen}
+          sessionId={session.id}
+          avatar={session.avatar}
+          locale={locale}
+          onOpenChange={setAvatarEditorOpen}
+          onSave={async (nextAvatar) => {
+            await onPatchSession(session.id, { avatar: nextAvatar });
+          }}
+        />
       )}
     </div>
   );

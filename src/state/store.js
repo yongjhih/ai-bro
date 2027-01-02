@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   CANONICAL_ATTENTION_STATES,
+  CANONICAL_AVATAR_PALETTES,
   CANONICAL_CHAT_THEMES,
   CANONICAL_DELIVERY_STATES,
   ensureDataDirs,
@@ -57,6 +58,21 @@ function sanitizeDraftAttachments(list) {
   return out;
 }
 
+function sanitizeAvatarOverride(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 32) : null;
+  const variantNum = raw.variant !== null && raw.variant !== undefined && raw.variant !== '' ? Number(raw.variant) : NaN;
+  const variant = Number.isInteger(variantNum) && variantNum >= 0 && variantNum <= 7 ? variantNum : null;
+  const palette =
+    typeof raw.palette === 'string' && CANONICAL_AVATAR_PALETTES.includes(raw.palette)
+      ? raw.palette
+      : null;
+  const emoji =
+    typeof raw.emoji === 'string' && raw.emoji.trim() ? raw.emoji.trim().slice(0, 8) : null;
+  if (name === null && variant === null && palette === null && emoji === null) return null;
+  return { name, variant, palette, emoji };
+}
+
 function normalizeSessionMeta(meta = {}) {
   return {
     title: typeof meta.title === 'string' && meta.title.trim() ? meta.title.trim() : null,
@@ -82,6 +98,7 @@ function normalizeSessionMeta(meta = {}) {
       typeof meta.chatTheme === 'string' && CANONICAL_CHAT_THEMES.includes(meta.chatTheme)
         ? meta.chatTheme
         : null,
+    avatar: sanitizeAvatarOverride(meta.avatar),
   };
 }
 
@@ -203,6 +220,9 @@ export class StateStore extends EventEmitter {
       } else {
         throw new Error(`Invalid chat theme: ${patch.chatTheme}`);
       }
+    }
+    if ('avatar' in patch) {
+      next.avatar = sanitizeAvatarOverride(patch.avatar);
     }
     if ('togglePinMessageId' in patch && patch.togglePinMessageId) {
       const id = String(patch.togglePinMessageId);
