@@ -80,6 +80,10 @@ export class AiChatClient {
   capabilities(): Promise<ServerCapabilities>;
   openapi(): Promise<Record<string, unknown>>;
   adapters(): Promise<{ adapters: AdapterManifest[]; pluginDirs: Record<string, string>; errors: unknown[] }>;
+  extensions(): Promise<{ extensions: Array<Record<string, unknown>>; pluginDirs: Record<string, string>; errors: unknown[] }>;
+  extRequest<T = unknown>(extId: string, subPath?: string, init?: RequestInit): Promise<T>;
+  extensions(): Promise<{ extensions: unknown[]; extensionsDir: string; errors: unknown[] }>;
+  extensionRequest<T = unknown>(extId: string, subPath?: string, init?: RequestInit): Promise<T>;
   skills(projectPath?: string): Promise<{ skills: unknown[] }>;
 
   tree(): Promise<Record<string, unknown>>;
