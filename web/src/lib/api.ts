@@ -16,7 +16,7 @@ import type {
   WorkspaceTree,
 } from './types';
 
-import { isDirectLocalOrLanHostname } from './lan-discovery';
+import { buildLocalNetworkFetchInit, isDirectLocalOrLanHostname } from './lan-discovery';
 
 function isRemoteBrowserHost(): boolean {
   if (typeof window === 'undefined') return false;
@@ -41,9 +41,8 @@ async function probeRemoteAuthRevoked() {
   lastRevokeProbeAt = now;
   try {
     const base = getApiBase();
-    const res = await fetch(
-      `${base}/api/auth/origin-status?origin=${encodeURIComponent(window.location.origin)}`,
-    );
+    const probeUrl = `${base}/api/auth/origin-status?origin=${encodeURIComponent(window.location.origin)}`;
+    const res = await fetch(probeUrl, buildLocalNetworkFetchInit(probeUrl));
     if (!res.ok) return;
     const data = await res.json();
     if (
@@ -85,14 +84,18 @@ function getAuthHeaders(): Record<string, string> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${getApiBase()}${path}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders(),
-        ...(init?.headers || {}),
-      },
-    });
+    const fullUrl = `${getApiBase()}${path}`;
+    res = await fetch(
+      fullUrl,
+      buildLocalNetworkFetchInit(fullUrl, {
+        ...init,
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAuthHeaders(),
+          ...(init?.headers || {}),
+        },
+      }),
+    );
   } catch (err) {
     // If a cross-origin request fails due to CORS/network error while connected, probe origin-status
     // so revoked clients immediately return to RemoteConnectGate instead of staying blank!

@@ -32,12 +32,16 @@ import {
   type DiscoveredClientInfo,
   type DiscoveredServer,
   type LanScanProgress,
+  type LocalNetworkPermissionState,
+  buildLocalNetworkFetchInit,
   isDirectLocalOrLanHostname,
   isLoopbackHostname,
   loadRecentServers,
   normalizeServerUrl,
   normalizeSubnetPrefix,
+  queryLocalNetworkPermission,
   readServerUrlFromQuery,
+  requestLocalNetworkPermission,
   saveRecentServer,
   scanLanServers,
 } from '@/lib/lan-discovery';
@@ -413,6 +417,12 @@ export function RemoteConnectGate({
     detectedSubnet: null,
     active: false,
   });
+  const [lnaPermission, setLnaPermission] = useState<LocalNetworkPermissionState>('unsupported');
+  const [requestingLna, setRequestingLna] = useState(false);
+
+  useEffect(() => {
+    queryLocalNetworkPermission().then(setLnaPermission).catch(() => {});
+  }, []);
 
   const autoPasskeyAttemptedRef = useRef(false);
   const autoScanTriggeredRef = useRef(false);
@@ -426,11 +436,15 @@ export function RemoteConnectGate({
     setBusy(true);
     setErrorMsg(null);
     try {
-      const optRes = await fetch(`${base}/api/auth/passkey/register/options`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin }),
-      });
+      const optUrl = `${base}/api/auth/passkey/register/options`;
+      const optRes = await fetch(
+        optUrl,
+        buildLocalNetworkFetchInit(optUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ origin }),
+        }),
+      );
       const opts = await optRes.json();
       if (!optRes.ok) throw new Error(opts.error || `HTTP ${optRes.status}`);
 
@@ -456,17 +470,21 @@ export function RemoteConnectGate({
         throw new Error('Browser did not expose SPKI public key (getPublicKey). Use Chrome, Safari, or Edge.');
       }
 
-      const verifyRes = await fetch(`${base}/api/auth/passkey/register/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin,
-          credentialId: cred.id,
-          publicKeySpkiBase64url: bufToBase64url(spki),
-          clientDataJSON: bufToBase64url(response.clientDataJSON),
-          label: clientIdentity?.deviceName || fallbackDeviceLabel,
+      const verifyUrl = `${base}/api/auth/passkey/register/verify`;
+      const verifyRes = await fetch(
+        verifyUrl,
+        buildLocalNetworkFetchInit(verifyUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin,
+            credentialId: cred.id,
+            publicKeySpkiBase64url: bufToBase64url(spki),
+            clientDataJSON: bufToBase64url(response.clientDataJSON),
+            label: clientIdentity?.deviceName || fallbackDeviceLabel,
+          }),
         }),
-      });
+      );
       const verify = await verifyRes.json();
       if (!verifyRes.ok) throw new Error(verify.error || `HTTP ${verifyRes.status}`);
 
@@ -493,11 +511,15 @@ export function RemoteConnectGate({
     setBusy(true);
     setErrorMsg(null);
     try {
-      const optRes = await fetch(`${base}/api/auth/passkey/login/options`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin }),
-      });
+      const optUrl = `${base}/api/auth/passkey/login/options`;
+      const optRes = await fetch(
+        optUrl,
+        buildLocalNetworkFetchInit(optUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ origin }),
+        }),
+      );
       const opts = await optRes.json();
       if (!optRes.ok) throw new Error(opts.error || `HTTP ${optRes.status}`);
 
@@ -517,17 +539,21 @@ export function RemoteConnectGate({
       if (!cred) throw new Error(locale === 'zh-TW' ? '已取消 Passkey 登入。' : 'Passkey sign-in cancelled.');
       const response = cred.response as AuthenticatorAssertionResponse;
 
-      const verifyRes = await fetch(`${base}/api/auth/passkey/login/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin,
-          credentialId: cred.id,
-          clientDataJSON: bufToBase64url(response.clientDataJSON),
-          authenticatorData: bufToBase64url(response.authenticatorData),
-          signature: bufToBase64url(response.signature),
+      const verifyUrl = `${base}/api/auth/passkey/login/verify`;
+      const verifyRes = await fetch(
+        verifyUrl,
+        buildLocalNetworkFetchInit(verifyUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin,
+            credentialId: cred.id,
+            clientDataJSON: bufToBase64url(response.clientDataJSON),
+            authenticatorData: bufToBase64url(response.authenticatorData),
+            signature: bufToBase64url(response.signature),
+          }),
         }),
-      });
+      );
       const verify = await verifyRes.json();
       if (!verifyRes.ok) throw new Error(verify.error || `HTTP ${verifyRes.status}`);
 
@@ -574,11 +600,15 @@ export function RemoteConnectGate({
       autoPasskeyAttemptedRef.current = false;
       try {
         window.localStorage.setItem('ai-chat:server-url', targetBase);
-        const res = await fetch(`${targetBase}/api/auth/origin-request`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ origin, forceOpen }),
-        });
+        const reqUrl = `${targetBase}/api/auth/origin-request`;
+        const res = await fetch(
+          reqUrl,
+          buildLocalNetworkFetchInit(reqUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ origin, forceOpen }),
+          }),
+        );
         const data = await res.json();
 
         if (data.clientInfo && typeof data.clientInfo === 'object') {
@@ -679,6 +709,9 @@ export function RemoteConnectGate({
           if (progress.detectedSubnet && !opts?.subnetOverride) {
             setScanSubnet(progress.detectedSubnet);
           }
+          if (progress.localNetworkPermission) {
+            setLnaPermission(progress.localNetworkPermission);
+          }
           const withClient = progress.found.find((f) => f.clientInfo?.ip);
           if (withClient?.clientInfo) {
             setClientIdentity((cur) => cur || withClient.clientInfo || null);
@@ -687,6 +720,7 @@ export function RemoteConnectGate({
         },
       });
 
+      queryLocalNetworkPermission().then(setLnaPermission).catch(() => {});
       if (controller.signal.aborted) return;
       if (
         opts?.autoConnectIfSingle &&
@@ -725,9 +759,8 @@ export function RemoteConnectGate({
     if (step !== 'waiting_local') return;
     const timer = window.setInterval(async () => {
       try {
-        const res = await fetch(
-          `${base}/api/auth/origin-status?origin=${encodeURIComponent(origin)}`,
-        );
+        const statusUrl = `${base}/api/auth/origin-status?origin=${encodeURIComponent(origin)}`;
+        const res = await fetch(statusUrl, buildLocalNetworkFetchInit(statusUrl));
         if (!res.ok) return;
         const data = await res.json();
         if (data.clientInfo && typeof data.clientInfo === 'object') {
@@ -778,9 +811,8 @@ export function RemoteConnectGate({
     if (step !== 'cooldown') return;
     const poll = window.setInterval(async () => {
       try {
-        const res = await fetch(
-          `${base}/api/auth/origin-status?origin=${encodeURIComponent(origin)}`,
-        );
+        const statusUrl = `${base}/api/auth/origin-status?origin=${encodeURIComponent(origin)}`;
+        const res = await fetch(statusUrl, buildLocalNetworkFetchInit(statusUrl));
         if (!res.ok) return;
         const data = await res.json();
         if (data.status === 'approved') {
@@ -1057,6 +1089,107 @@ export function RemoteConnectGate({
                     )}
                   </div>
                 </div>
+
+                {/* Local Network Access (LNA) permission status & trigger bar */}
+                {window.location.protocol === 'https:' && (
+                  <div
+                    data-testid="lna-permission-bar"
+                    data-lna-state={lnaPermission}
+                    className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-4 py-2 text-[11px]"
+                  >
+                    {lnaPermission === 'granted' ? (
+                      <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
+                        <ShieldCheck className="size-3.5 shrink-0" />
+                        <span>
+                          {locale === 'zh-TW'
+                            ? '瀏覽器已允許「區域網路存取」，可直接掃描 HTTP / HTTPS 區網伺服器。'
+                            : locale === 'ja'
+                              ? 'ローカルネットワークアクセス許可済み（HTTP / HTTPS 両方をスキャン可能）'
+                              : locale === 'ko'
+                                ? '로컬 네트워크 접근이 허용되었습니다 (HTTP / HTTPS LAN 자동 스캔 가능).'
+                                : 'Local Network Access granted — scanning both HTTP & HTTPS LAN servers directly.'}
+                        </span>
+                      </div>
+                    ) : lnaPermission === 'prompt' ? (
+                      <>
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-foreground">
+                          <Wifi className="size-3.5 shrink-0 text-primary" />
+                          <span>
+                            {locale === 'zh-TW'
+                              ? 'Chrome 需要你同意「區域網路存取」權限才能掃描同 Wi-Fi 的電腦。'
+                              : locale === 'ja'
+                                ? '同一 Wi-Fi の PC をスキャンするには、ブラウザの「ローカルネットワークアクセス」許可が必要です。'
+                                : locale === 'ko'
+                                  ? '같은 Wi-Fi의 PC를 스캔하려면 브라우저의 "로컬 네트워크 접근" 권한을 허용해 주세요.'
+                                  : 'Allow browser "Local Network Access" so this page can scan & connect to your computer over Wi-Fi.'}
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          data-testid="lna-request-btn"
+                          disabled={requestingLna}
+                          onClick={async () => {
+                            setRequestingLna(true);
+                            try {
+                              const parsedPort = Math.min(
+                                65535,
+                                Math.max(1, Number(scanPort) || DEFAULT_SERVER_PORT),
+                              );
+                              const nextState = await requestLocalNetworkPermission(parsedPort);
+                              setLnaPermission(nextState);
+                              startLanScan();
+                            } finally {
+                              setRequestingLna(false);
+                            }
+                          }}
+                          className="h-7 shrink-0 gap-1 px-2.5 text-[11px]"
+                        >
+                          {requestingLna ? (
+                            <Loader2 className="size-3 animate-spin" />
+                          ) : (
+                            <ShieldCheck className="size-3" />
+                          )}
+                          <span>
+                            {locale === 'zh-TW'
+                              ? '授權掃描區網'
+                              : locale === 'ja'
+                                ? 'LAN スキャンを許可'
+                                : locale === 'ko'
+                                  ? 'LAN 스캔 허용'
+                                  : 'Allow LAN Scan'}
+                          </span>
+                        </Button>
+                      </>
+                    ) : lnaPermission === 'denied' ? (
+                      <div className="flex items-center gap-1.5 text-destructive">
+                        <ShieldAlert className="size-3.5 shrink-0" />
+                        <span>
+                          {locale === 'zh-TW'
+                            ? '此網站的「區域網路」權限已被封鎖。請點網址列左側圖示 → 權限 → 開啟「區域網路」，再點重新掃描。'
+                            : locale === 'ja'
+                              ? 'ローカルネットワーク権限がブロックされています。アドレスバー左のアイコンから許可して再スキャンしてください。'
+                              : locale === 'ko'
+                                ? '로컬 네트워크 권한이 차단되어 있습니다. 주소창 왼쪽 아이콘에서 허용 후 다시 스캔하세요.'
+                                : 'Local Network permission is blocked for this site. Open site permissions in the address bar, allow Local Network, and rescan.'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 text-muted-foreground">
+                        <Smartphone className="size-3.5 shrink-0 text-primary" />
+                        <span>
+                          {locale === 'zh-TW'
+                            ? '目前瀏覽器（如 iOS Safari / WebKit）不支援網頁主動請求區網 HTTP 權限；建議在手機直接開電腦的 http://<IP>:3847，或安裝一次 Local Root CA 後掃描 HTTPS。'
+                            : locale === 'ja'
+                              ? 'このブラウザ（iOS Safari / WebKit 等）は Web Local Network Access 未対応です。http://<PCのIP>:3847 を直接開くか、Local Root CA を一度信頼してください。'
+                              : locale === 'ko'
+                                ? '현재 브라우저(iOS Safari/WebKit 등)는 Web Local Network Access를 지원하지 않습니다. http://<PC IP>:3847로 직접 접속하거나 Local Root CA를 한 번 신뢰해 주세요.'
+                                : 'This browser (e.g. iOS Safari / WebKit) does not support Web Local Network Access yet — open http://<PC IP>:3847 directly or trust the Local Root CA once for HTTPS scanning.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Device Rows (Wi-Fi / Bluetooth style) */}
                 {deviceList.length > 0 ? (

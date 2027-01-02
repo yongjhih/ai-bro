@@ -19,11 +19,14 @@ export interface DiscoveredServer {
   mode?: string;
 }
 
+export type LocalNetworkPermissionState = 'granted' | 'prompt' | 'denied' | 'unsupported';
+
 export interface LanScanProgress {
   scanned: number;
   total: number;
   found: DiscoveredServer[];
   mixedContentBlocked: boolean;
+  localNetworkPermission?: LocalNetworkPermissionState;
   detectedSubnet: string | null;
   active: boolean;
 }
@@ -40,7 +43,7 @@ export function isLoopbackHostname(hostname: string): boolean {
 export function isPrivateLanHostname(hostname: string): boolean {
   const h = String(hostname || '').trim().toLowerCase();
   if (!h) return false;
-  if (/\.local$/i.test(h)) return true;
+  if (/\.local$/i.test(h) || /\.lan$/i.test(h)) return true;
   if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
   if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)) return true;
   const m172 = h.match(/^172\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
@@ -53,6 +56,92 @@ export function isPrivateLanHostname(hostname: string): boolean {
 
 export function isDirectLocalOrLanHostname(hostname: string): boolean {
   return isLoopbackHostname(hostname) || isPrivateLanHostname(hostname);
+}
+
+/**
+ * Resolves Chrome 142+ Local Network Access (LNA) `targetAddressSpace` hint.
+ * Passing `targetAddressSpace: 'local'` exempts private-IP `http://` fetches from Mixed Content
+ * blocking on HTTPS pages (e.g. GitHub Pages `/app`) and triggers Chrome's native Local Network
+ * permission prompt. Browsers without LNA ignore the unknown dictionary field safely.
+ */
+export function resolveTargetAddressSpace(rawUrl: string): 'loopback' | 'local' | undefined {
+  try {
+    const parsed = new URL(rawUrl);
+    if (isLoopbackHostname(parsed.hostname)) return 'loopback';
+    if (isPrivateLanHostname(parsed.hostname)) return 'local';
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function buildLocalNetworkFetchInit(url: string, init: RequestInit = {}): RequestInit {
+  const space = resolveTargetAddressSpace(url);
+  if (!space) return init;
+  return {
+    ...init,
+    targetAddressSpace: space,
+  } as RequestInit;
+}
+
+/**
+ * Queries the browser's Local Network Access permission state (Chrome 142+ Desktop & Android).
+ * Returns `'unsupported'` on browsers that do not implement LNA (e.g. iOS Safari / WebKit).
+ */
+export async function queryLocalNetworkPermission(): Promise<LocalNetworkPermissionState> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.permissions ||
+    typeof navigator.permissions.query !== 'function'
+  ) {
+    return 'unsupported';
+  }
+  for (const name of ['local-network', 'local-network-access'] as const) {
+    try {
+      const status = await navigator.permissions.query({
+        name: name as PermissionName,
+      });
+      if (status.state === 'granted' || status.state === 'prompt' || status.state === 'denied') {
+        return status.state;
+      }
+    } catch {
+      // Try next permission alias or treat as unsupported
+    }
+  }
+  return 'unsupported';
+}
+
+/**
+ * Triggers the browser's Local Network Access permission prompt from a user click gesture
+ * by issuing a short `targetAddressSpace: 'local'` fetch to a private LAN target.
+ */
+export async function requestLocalNetworkPermission(
+  port = DEFAULT_SERVER_PORT,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<LocalNetworkPermissionState> {
+  const before = await queryLocalNetworkPermission();
+  if (before === 'granted' || before === 'unsupported') return before;
+  if (typeof fetchImpl === 'function') {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 450);
+    try {
+      const probeUrl = `http://192.168.86.1:${port}/api/discover`;
+      await fetchImpl(
+        probeUrl,
+        buildLocalNetworkFetchInit(probeUrl, {
+          method: 'GET',
+          mode: 'cors',
+          cache: 'no-store',
+          signal: controller.signal,
+        }),
+      );
+    } catch {
+      // Expected: router/host may not run ai-chat; the browser prompt already resolved
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return queryLocalNetworkPermission();
 }
 
 /**
@@ -243,12 +332,16 @@ export async function probeAiChatServer(
   const startedAt = Date.now();
 
   try {
-    const res = await fetchFn(`${url}/api/discover`, {
-      method: 'GET',
-      mode: 'cors',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
+    const discoverUrl = `${url}/api/discover`;
+    const res = await fetchFn(
+      discoverUrl,
+      buildLocalNetworkFetchInit(discoverUrl, {
+        method: 'GET',
+        mode: 'cors',
+        cache: 'no-store',
+        signal: controller.signal,
+      }),
+    );
     if (!res.ok) return null;
     const data = (await res.json()) as Record<string, unknown>;
     if (!data || data.ok !== true || (data.service !== 'ai-chat' && data.name !== 'ai-chat')) {
@@ -304,6 +397,7 @@ export interface ScanLanOptions {
   concurrency?: number;
   timeoutMs?: number;
   pageProtocol?: string;
+  localNetworkAccessSupported?: boolean;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   detectSubnetImpl?: () => Promise<string | null>;
@@ -371,6 +465,10 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
   // - If no subnet could be detected (e.g. mobile Safari/Chrome mDNS WebRTC masking),
   //   sweep across all COMMON_SUBNET_PREFIXES (including 192.168.86.*, 192.168.1.*, 192.168.0.*, 10.0.0.*, 172.20.10.*)
   //   so devices on mesh Wi-Fi (Google/Nest 192.168.86.x, etc.) are never missed!
+  const lnaPermission = await queryLocalNetworkPermission();
+  const lnaSupported =
+    options.localNetworkAccessSupported ?? lnaPermission !== 'unsupported';
+
   let mixedContentBlocked = false;
   const subnetTargets: string[] = [];
   const subnetsToScan = detectedSubnet
@@ -380,9 +478,17 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
       : [];
 
   if (options.includeSubnetScan !== false && subnetsToScan.length > 0) {
-    // On HTTPS pages (e.g. GitHub Pages /app), browsers always block plain http:// private LAN IPs
-    // as Active Mixed Content, so probe ONLY https:// on https: pages (2x faster!) and http:// on http: pages.
-    const protocols: Array<'http' | 'https'> = isHttpsPage ? ['https'] : ['http'];
+    // On HTTPS pages:
+    // - When Chrome 142+ Local Network Access (LNA) is available, probe `http` with
+    //   `targetAddressSpace: 'local'` FIRST (exempt from Mixed Content & requires ZERO CA cert!),
+    //   alongside `https` for TLS/Tailscale servers.
+    // - On browsers without LNA (e.g. iOS Safari / WebKit), plain `http://` LAN IPs are blocked
+    //   as Active Mixed Content, so probe `https://` only.
+    const protocols: Array<'http' | 'https'> = isHttpsPage
+      ? lnaSupported
+        ? ['http', 'https']
+        : ['https']
+      : ['http'];
     // Interleave octets across subnets when sweeping multiple subnets so common DHCP IPs
     // in ALL subnets (192.168.86.x, 192.168.1.x, 192.168.0.x...) are probed early!
     if (subnetsToScan.length === 1) {
@@ -411,7 +517,7 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
         }
       }
     }
-    if (isHttpsPage) {
+    if (isHttpsPage && !lnaSupported) {
       mixedContentBlocked = true;
     }
   }
@@ -430,6 +536,7 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
       total: allTargets.length,
       found: [...found],
       mixedContentBlocked,
+      localNetworkPermission: lnaPermission,
       detectedSubnet: scanSubnet,
       active,
     });
@@ -479,6 +586,7 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
     total: allTargets.length,
     found: [...found],
     mixedContentBlocked,
+    localNetworkPermission: lnaPermission,
     detectedSubnet: scanSubnet,
     active: false,
   };
