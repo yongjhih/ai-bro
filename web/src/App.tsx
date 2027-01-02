@@ -8,6 +8,7 @@ import { ConversationPane } from '@/components/ConversationPane';
 import { AiChatView, HibernationView, SearchView, TimelineView, UsageView } from '@/components/WorkspaceViews';
 import { RemoteConnectGate, isRemoteHost } from '@/components/RemoteConnectGate';
 import { StatusBar } from '@/components/StatusBar';
+import { MobileBottomDock } from '@/components/MobileBottomDock';
 import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { AvatarPersonaDialog } from '@/components/AvatarPersonaDialog';
@@ -813,6 +814,14 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           onOpenClients={() => setClientsDialogOpen(true)}
           onOpenSettings={() => setSettingsDialogOpen(true)}
         />
+        {viewport.isPhone && !(view === 'chat' && !sidebarOpen) && view !== 'new-chat' && (
+          <MobileBottomDock
+            activeView={view}
+            locale={locale}
+            waitingCount={tree?.counts.waiting || 0}
+            onSelectView={handleSelectView}
+          />
+        )}
       </div>
     </TooltipProvider>
   );
