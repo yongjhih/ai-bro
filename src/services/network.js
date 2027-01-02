@@ -53,11 +53,32 @@ export function getMdnsHostname(rawHostname = os.hostname()) {
   return clean;
 }
 
+export function getAdvertisedLanHosts(env = process.env) {
+  const raw = String(env?.AI_CHAT_LAN_HOSTS ?? env?.AI_CHAT_LAN_HOST ?? env?.AI_CHAT_PUBLIC_HOSTS ?? '').trim();
+  if (!raw) return [];
+  const hosts = [];
+  const seen = new Set();
+  for (const part of raw.split(/[,;\s]+/)) {
+    let clean = part.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+    if (!clean.startsWith('[') && clean.indexOf(':') === clean.lastIndexOf(':')) {
+      clean = clean.replace(/:\d+$/, '');
+    }
+    clean = clean.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      hosts.push(clean);
+    }
+  }
+  return hosts;
+}
+
 /**
  * Builds reachable LAN URLs when the server is bound to a LAN interface (0.0.0.0 / :: / specific LAN IP).
  * Returns [] when strictly bound to loopback (127.0.0.1 / localhost).
  */
-export function buildLanUrls({ host, port, protocol = 'http', interfaces, hostname } = {}) {
+export function buildLanUrls({ host, port, protocol = 'http', interfaces, hostname, advertisedHosts } = {}) {
   if (!port || isLoopbackHost(host)) return [];
   const urls = [];
   const seen = new Set();
@@ -67,14 +88,29 @@ export function buildLanUrls({ host, port, protocol = 'http', interfaces, hostna
       urls.push(u);
     }
   };
+  const addHost = (h) => {
+    const formatted = String(h).includes(':') && !String(h).startsWith('[') ? `[${h}]` : h;
+    add(`${protocol}://${formatted}:${port}`);
+  };
+
+  // When AI_CHAT_LAN_HOSTS is explicitly set (e.g. Docker container advertising host Mac's LAN IP),
+  // prefer those reachable host addresses instead of container-internal bridge IPs.
+  const extraHosts = Array.isArray(advertisedHosts)
+    ? advertisedHosts.filter(Boolean)
+    : getAdvertisedLanHosts();
 
   if (isLanBindHost(host)) {
+    if (extraHosts.length > 0) {
+      for (const extra of extraHosts) {
+        addHost(extra);
+      }
+      return urls;
+    }
     for (const ip of getLanIpv4Addresses(interfaces)) {
-      add(`${protocol}://${ip}:${port}`);
+      addHost(ip);
     }
   } else {
-    const formatted = String(host).includes(':') && !String(host).startsWith('[') ? `[${host}]` : host;
-    add(`${protocol}://${formatted}:${port}`);
+    addHost(host);
   }
 
   const mdns = getMdnsHostname(hostname);

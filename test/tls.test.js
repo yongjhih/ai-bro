@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { resolveConfig } from '../src/config.js';
+import { buildLanUrls, getAdvertisedLanHosts } from '../src/services/network.js';
 import { buildAppleMobileConfig, buildTlsSans, ensureTlsCredentials, getTlsTrustCommand } from '../src/services/tls.js';
 import { createApp } from '../src/server/http.js';
 import { fetchServerHealth } from '../src/cli/daemon.js';
@@ -217,4 +218,36 @@ test('createApp({ tls: true }) multiplexes plain HTTP and TLS HTTPS on the SAME 
     await app.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('AI_CHAT_LAN_HOSTS overrides container bridge LAN URLs and adds host IP/DNS to TLS SANs', () => {
+  const parsed = getAdvertisedLanHosts({
+    AI_CHAT_LAN_HOSTS: 'https://192.168.86.157:3848, my-mac.local , 192.168.86.157',
+  });
+  assert.deepEqual(parsed, ['192.168.86.157', 'my-mac.local']);
+
+  const urls = buildLanUrls({
+    host: '0.0.0.0',
+    port: 3848,
+    protocol: 'https',
+    interfaces: {
+      eth0: [{ address: '172.18.0.2', family: 'IPv4', internal: false }],
+    },
+    hostname: 'container123',
+    advertisedHosts: parsed,
+  });
+  assert.deepEqual(urls, ['https://192.168.86.157:3848', 'https://my-mac.local:3848']);
+
+  const sans = buildTlsSans({
+    host: '0.0.0.0',
+    interfaces: {
+      eth0: [{ address: '172.18.0.2', family: 'IPv4', internal: false }],
+    },
+    hostname: 'container123',
+    advertisedHosts: parsed,
+  });
+  assert.ok(sans.ipAddresses.includes('192.168.86.157'));
+  assert.ok(sans.ipAddresses.includes('172.18.0.2'));
+  assert.ok(sans.dnsNames.includes('my-mac.local'));
+  assert.ok(sans.dnsNames.includes('localhost'));
 });
