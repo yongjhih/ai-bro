@@ -725,12 +725,21 @@ test('DeliveryQueueService prunes completed read_by_ai items after reply and Sta
     dq.reconcileDelivered();
     assert.equal(store.listQueue('s-done').length, 0);
 
-    // 3. Per-session chatTheme, defaultChatTheme, and composerMaxHeight persist across reloads
-    store.updateSettings({ defaultChatTheme: 'ocean', composerMaxHeight: 340 });
+    // 3. Per-session chatTheme, defaultChatTheme, composerMaxHeight, and avatar display settings persist across reloads
+    assert.equal(store.getSettings().showSidebarAvatars, true);
+    assert.equal(store.getSettings().showChatAvatars, true);
+    store.updateSettings({
+      defaultChatTheme: 'ocean',
+      composerMaxHeight: 340,
+      showSidebarAvatars: false,
+      showChatAvatars: false,
+    });
     store.updateSessionMeta('s-draft', { chatTheme: 'sunset' });
     const reloaded2 = new StateStore(config);
     assert.equal(reloaded2.getSettings().defaultChatTheme, 'ocean');
     assert.equal(reloaded2.getSettings().composerMaxHeight, 340);
+    assert.equal(reloaded2.getSettings().showSidebarAvatars, false);
+    assert.equal(reloaded2.getSettings().showChatAvatars, false);
     assert.equal(reloaded2.getSessionMeta('s-draft').chatTheme, 'sunset');
     reloaded2.updateSessionMeta('s-draft', { chatTheme: null });
     assert.equal(reloaded2.getSessionMeta('s-draft').chatTheme, null);

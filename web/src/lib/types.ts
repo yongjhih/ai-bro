@@ -491,6 +491,8 @@ export interface AppSettings {
   defaultChatTheme?: string;
   lanAccessPolicy?: LanAccessPolicy;
   composerMaxHeight?: number;
+  showSidebarAvatars?: boolean;
+  showChatAvatars?: boolean;
 }
 
 export interface TlsHealthInfo {

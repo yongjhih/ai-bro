@@ -29,6 +29,8 @@ function createDefaultState() {
       defaultChatTheme: 'classic',
       lanAccessPolicy: 'ask', // 'ask' | 'allow'
       composerMaxHeight: 220, // px (100..500)
+      showSidebarAvatars: true,
+      showChatAvatars: true,
     },
   };
 }

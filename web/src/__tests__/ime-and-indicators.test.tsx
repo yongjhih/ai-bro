@@ -17,6 +17,7 @@ import { AuthorizedClientsDialog } from '@/components/AuthorizedClientsDialog';
 import { NewConversationPane } from '@/components/NewConversationPane';
 import { SettingsDialog } from '@/components/SettingsDialog';
 import { RemoteConnectGate } from '@/components/RemoteConnectGate';
+import { getSessionPersona } from '@/lib/session-avatar';
 import { LocalConsentDialog } from '@/components/LocalConsentDialog';
 import {
   isDirectLocalOrLanHostname,
@@ -3316,5 +3317,219 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     } finally {
       authOriginsSpy.mockRestore();
     }
+  });
+
+  it('assigns deterministic session avatars & persona names in sidebar and chat window, toggleable in Settings', async () => {
+    const p1 = getSessionPersona('agy:demo-avatar-1');
+    const p1Again = getSessionPersona('agy:demo-avatar-1');
+    expect(p1.name).toBe(p1Again.name);
+    expect(p1.palette.id).toBe(p1Again.palette.id);
+    expect(p1.variant).toBe(p1Again.variant);
+
+    const tree: WorkspaceTree = {
+      projects: [
+        {
+          id: '/tmp/proj',
+          name: 'proj',
+          path: '/tmp/proj',
+          sessions: [
+            {
+              id: 'agy:demo-avatar-1',
+              adapterId: 'agy',
+              projectId: '/tmp/proj',
+              projectPath: '/tmp/proj',
+              projectName: 'proj',
+              gitBranch: 'main',
+              title: 'Avatar Sidebar Test',
+              defaultTitle: 'Avatar Sidebar Test',
+              isRenamed: false,
+              lastPreview: 'Hello avatar',
+              startedAt: '2027-01-02T00:00:00Z',
+              lastActivityAt: '2027-01-02T01:00:00Z',
+              model: 'claude-sonnet-4-6',
+              permissionMode: 'default',
+              usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+              attention: 'idle',
+              attentionAuto: 'idle',
+              attentionOverridden: false,
+              attentionReason: 'idle',
+              pendingPrompt: null,
+              unread: true,
+              hibernated: null,
+              pinned: false,
+              snoozed: false,
+              snoozedUntil: null,
+              runtimeKind: 'ended',
+              runtime: null,
+              hasDraft: false,
+              pendingQueueCount: 0,
+            },
+          ],
+          todos: [],
+          unreadCount: 1,
+          waitingCount: 0,
+          runningCount: 0,
+          lastActivityAt: '2027-01-02T01:00:00Z',
+        },
+      ],
+      unassignedTodos: [],
+      counts: {
+        total: 1,
+        waiting: 0,
+        unread: 1,
+        running: 0,
+        pinned: 0,
+        snoozed: 0,
+        hibernated: 0,
+        todosOpen: 0,
+      },
+      progress: { total: 1, indexed: 1, complete: true, lastScanAt: '2027-01-02T01:00:00Z' },
+    };
+
+    // 1. Sidebar displays session avatar by default and hides it when showAvatars={false}
+    const { rerender: rerenderSidebar, unmount: unmountSidebar } = render(
+      <SidebarTree
+        open={true}
+        width={300}
+        tree={tree}
+        loading={false}
+        activeSessionId="agy:demo-avatar-1"
+        activeView="chat"
+        locale="zh-TW"
+        dark={true}
+        showAvatars={true}
+        onSelectSession={() => {}}
+        onSelectView={() => {}}
+        onToggleLocale={() => {}}
+        onToggleTheme={() => {}}
+        onAddTodo={async () => {}}
+        onToggleTodo={async () => {}}
+        onDeleteTodo={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('sidebar-session-avatar-agy:demo-avatar-1')).toBeTruthy();
+
+    rerenderSidebar(
+      <SidebarTree
+        open={true}
+        width={300}
+        tree={tree}
+        loading={false}
+        activeSessionId="agy:demo-avatar-1"
+        activeView="chat"
+        locale="zh-TW"
+        dark={true}
+        showAvatars={false}
+        onSelectSession={() => {}}
+        onSelectView={() => {}}
+        onToggleLocale={() => {}}
+        onToggleTheme={() => {}}
+        onAddTodo={async () => {}}
+        onToggleTodo={async () => {}}
+        onDeleteTodo={async () => {}}
+      />,
+    );
+    expect(screen.queryByTestId('sidebar-session-avatar-agy:demo-avatar-1')).toBeNull();
+    unmountSidebar();
+
+    // 2. ConversationPane displays header + AI bubble avatar & persona name by default, hides when showChatAvatars={false}
+    const sess: SessionDetail = {
+      ...tree.projects[0].sessions[0],
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [
+        {
+          id: 'm-ai-1',
+          parentId: null,
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-02T01:00:00Z',
+          text: 'Hi! I have a session avatar and companion name.',
+          blocks: [{ type: 'text', text: 'Hi! I have a session avatar and companion name.' }],
+        },
+      ],
+    };
+
+    const { rerender: rerenderChat, unmount: unmountChat } = render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={true}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('chat-header-avatar')).toBeTruthy();
+    expect(screen.getByTestId('chat-header-persona-name').textContent).toBe(p1.name);
+    expect(screen.getByTestId('chat-msg-avatar-m-ai-1')).toBeTruthy();
+    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe(p1.name);
+
+    rerenderChat(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={false}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    expect(screen.queryByTestId('chat-header-avatar')).toBeNull();
+    expect(screen.queryByTestId('chat-msg-avatar-m-ai-1')).toBeNull();
+    unmountChat();
+
+    // 3. SettingsDialog lets user toggle showSidebarAvatars & showChatAvatars and persists on Save
+    const savedPatches: Array<Record<string, unknown>> = [];
+    render(
+      <SettingsDialog
+        open={true}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+          defaultChatTheme: 'classic',
+          showSidebarAvatars: true,
+          showChatAvatars: true,
+        }}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={() => {}}
+        onUpdateSettings={async (patch) => {
+          savedPatches.push(patch);
+        }}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-toggle-sidebar-avatars'));
+    fireEvent.click(screen.getByTestId('settings-toggle-chat-avatars'));
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() =>
+      expect(savedPatches[0]).toMatchObject({
+        showSidebarAvatars: false,
+        showChatAvatars: false,
+      }),
+    );
   });
 });

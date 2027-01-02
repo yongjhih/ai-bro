@@ -64,7 +64,7 @@
         '「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；一鍵休眠閒置終端可釋放數 GB 記憶體並保留完整叫回紀錄；支援單對話角色篩選（預設排除思考步驟）增量搜尋與點擊精準定位、通用跳至終端機（cmux／iTerm2／Terminal.app）與捲動鎖定新訊提示。',
       'safety.4.h3': '為工程師打磨的即時通訊輸入體驗',
       'safety.4.p':
-        '輸入框支援多行自動增高（可在偏好設定調整最高高度）、直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、個別聊天窗 Messenger 佈景與預設佈景切換、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。',
+        '輸入框支援多行自動增高（可在偏好設定調整最高高度）、直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、個別聊天窗 Messenger 佈景與預設佈景切換、自動配置 Session 專屬頭像與角色名稱（可在偏好設定獨立開關側欄與對話窗顯示）、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。',
       'safety.5.h3': '多工具轉接器與雙模式 MCP',
       'safety.5.p':
         '內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。',
@@ -145,7 +145,7 @@
         'Attention state, unread, and hibernated are rendered independently without occluding one another. Hibernate idle terminals in one click to reclaim gigabytes of RAM with a full wake log; search within any conversation by role (excluding thinking by default) with click-to-jump, universal jump-to-terminal (cmux/iTerm2/Terminal.app), and scroll-lock new-message pills.',
       'safety.4.h3': 'Engineer-grade Messenger composer',
       'safety.4.p':
-        'Auto-growing multiline composer with configurable max height, built-in GNU Readline (<code>Ctrl+A/E/K/U/W/Y/P/N</code>), Insert-by-default Vim mode (<code>Esc</code> enters Normal, strictly IME-safe), in-place <code>```</code> &amp; <code>`inline`</code> syntax highlighting, model &amp; permission pickers right beside the composer, configurable <code>Enter</code>/<code>Shift+Enter</code> send, modal-free inline new chats, persistent drag-and-drop uploads, per-conversation Messenger chat themes &amp; configurable default theme, bottom Status Bar usage readout, and zh-TW/en/ja/ko localization.',
+        'Auto-growing multiline composer with configurable max height, built-in GNU Readline (<code>Ctrl+A/E/K/U/W/Y/P/N</code>), Insert-by-default Vim mode (<code>Esc</code> enters Normal, strictly IME-safe), in-place <code>```</code> &amp; <code>`inline`</code> syntax highlighting, model &amp; permission pickers right beside the composer, configurable <code>Enter</code>/<code>Shift+Enter</code> send, modal-free inline new chats, persistent drag-and-drop uploads, per-conversation Messenger chat themes &amp; configurable default theme, deterministic session avatars &amp; persona names (independently toggleable for sidebar and chat window in Preferences), bottom Status Bar usage readout, and zh-TW/en/ja/ko localization.',
       'safety.5.h3': 'Multi-tool adapters &amp; dual-mode MCP',
       'safety.5.p':
         'Read-only adapters for Claude Code, Codex, Antigravity (<code>agy</code>), and opencode; exposes local MCP (stdio/HTTP) and WebMCP on this site while strictly forbidding AI agents from submitting replies or approving permissions.',
@@ -226,7 +226,7 @@
         '「待機状態」「未読」「休止中」は互いに上書きせず独立表示。アイドル端末をワンクリックで休止して数GBのメモリを解放でき、復帰履歴も保持します。ロール絞り込み付き会話内検索、汎用ターミナルジャンプ（cmux／iTerm2／Terminal.app）、スクロールロック時の新着ピルも備えています。',
       'safety.4.h3': 'エンジニア向けに磨き上げた入力体験',
       'safety.4.p':
-        '上限高さを設定できる複数行自動伸縮入力欄、GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、デフォルト Insert の Vim モード（<code>Esc</code> で Normal、日本語IME変換に完全対応）、インライン <code>```</code>・<code>`code`</code> シンタックスハイライト、入力欄すぐ横のモデル／権限切替、<code>Enter</code>／<code>Shift+Enter</code> 送信設定、モーダルなし新規会話、ドラッグ＆ドロップ添付永続化、会話別メッセンジャーテーマ＆デフォルトテーマ設定、下部 Status Bar の総使用量、4言語UI（繁中／英／日／韓）を搭載。',
+        '上限高さを設定できる複数行自動伸縮入力欄、GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、デフォルト Insert の Vim モード（<code>Esc</code> で Normal、日本語IME変換に完全対応）、インライン <code>```</code>・<code>`code`</code> シンタックスハイライト、入力欄すぐ横のモデル／権限切替、<code>Enter</code>／<code>Shift+Enter</code> 送信設定、モーダルなし新規会話、ドラッグ＆ドロップ添付永続化、会話別メッセンジャーテーマ＆デフォルトテーマ設定、セッションごとの自動アバターと名前（設定でサイドバー・チャット別個に切替可）、下部 Status Bar の総使用量、4言語UI（繁中／英／日／韓）を搭載。',
       'safety.5.h3': 'マルチツール・アダプターとデュアル MCP',
       'safety.5.p':
         'Claude Code・Codex・Antigravity（<code>agy</code>）・opencode アダプターを内蔵。ローカル MCP（stdio/HTTP）と本ページの WebMCP を提供し、AIエージェントによる勝手な返信や権限承認は厳格に禁止しています。',
@@ -307,7 +307,7 @@
         '대기 상태·읽지 않음·절전 표시가 서로 덮어쓰지 않고 독립적으로 표시됩니다. 유휴 터미널을 한 번에 절전해 수 GB 메모리를 확보하고 복귀 기록을 유지하며, 역할 필터링 증분 검색, 범용 터미널 이동(cmux/iTerm2/Terminal.app), 스크롤 잠금 새 메시지 알림을 제공합니다.',
       'safety.4.h3': '개발자를 위해 다듬은 메신저 입력 경험',
       'safety.4.p':
-        '최대 높이를 설정할 수 있는 여러 줄 자동 확장 입력창, GNU Readline(<code>Ctrl+A/E/K/U/W/Y/P/N</code>), 기본 Insert 모드의 Vim 모드(<code>Esc</code>로 Normal 진입, 한글/CJK IME 조합 완벽 보호), 인라인 <code>```</code>·<code>`code`</code> 구문 강조, 입력창 바로 위의 모델·권한 전환, <code>Enter</code>/<code>Shift+Enter</code> 전송 설정, 모달 없는 새 대화 스레드, 드래그 앤 드롭 첨부 유지, 대화방별 메신저 테마 및 기본 테마 설정, 하단 Status Bar 총 사용량 요약, 4개 언어(번체중문/영어/일본어/한국어) UI를 지원합니다.',
+        '최대 높이를 설정할 수 있는 여러 줄 자동 확장 입력창, GNU Readline(<code>Ctrl+A/E/K/U/W/Y/P/N</code>), 기본 Insert 모드의 Vim 모드(<code>Esc</code>로 Normal 진입, 한글/CJK IME 조합 완벽 보호), 인라인 <code>```</code>·<code>`code`</code> 구문 강조, 입력창 바로 위의 모델·권한 전환, <code>Enter</code>/<code>Shift+Enter</code> 전송 설정, 모달 없는 새 대화 스레드, 드래그 앤 드롭 첨부 유지, 대화방별 메신저 테마 및 기본 테마 설정, 세션별 자동 아바타 및 이름(설정에서 사이드바·대화창 개별 켜기/끄기 지원), 하단 Status Bar 총 사용량 요약, 4개 언어(번체중문/영어/일본어/한국어) UI를 지원합니다.',
       'safety.5.h3': '멀티 툴 어댑터와 듀얼 모드 MCP',
       'safety.5.p':
         'Claude Code, Codex, Antigravity(<code>agy</code>), opencode 읽기 전용 어댑터를 내장하며, 로컬 MCP(stdio/HTTP)와 이 페이지의 WebMCP를 제공하되 AI 에이전트의 임의 답장이나 권한 승인은 엄격히 금지합니다.',

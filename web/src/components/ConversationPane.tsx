@@ -48,6 +48,8 @@ import {
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { AttentionBadge, DeliveryBadge, UnreadDot } from './StatusIndicators';
+import { SessionAvatar } from './SessionAvatar';
+import { getSessionPersona } from '@/lib/session-avatar';
 import { ResizeHandle } from './ResizeHandle';
 import { RichMessageContent } from './RichMessageContent';
 import { RejsonViewer } from './RejsonViewer';
@@ -124,6 +126,7 @@ interface ConversationPaneProps {
   sendShortcut?: SendShortcut;
   defaultChatTheme?: string;
   composerMaxHeight?: number;
+  showChatAvatars?: boolean;
   sidebarOpen: boolean;
   highlightMessageId: string | null;
   onToggleSidebar: () => void;
@@ -214,6 +217,7 @@ export function ConversationPane({
   sendShortcut = 'enter',
   defaultChatTheme = 'classic',
   composerMaxHeight,
+  showChatAvatars = true,
   sidebarOpen,
   highlightMessageId,
   onToggleSidebar,
@@ -996,6 +1000,10 @@ export function ConversationPane({
   const effectiveDefaultChatTheme = resolveChatThemeId(null, defaultChatTheme);
   const activeChatTheme = resolveChatThemeId(session?.chatTheme, effectiveDefaultChatTheme);
   const activeChatThemeDef = getChatThemeDef(activeChatTheme);
+  const sessionPersona = useMemo(
+    () => (session ? getSessionPersona(session.id) : null),
+    [session?.id],
+  );
 
   return (
     <div
@@ -1021,6 +1029,14 @@ export function ConversationPane({
             <>
               <Separator orientation="vertical" className="mx-1 h-5" />
               <div className="flex min-w-0 items-center gap-2">
+                {showChatAvatars && sessionPersona && (
+                  <SessionAvatar
+                    sessionId={session.id}
+                    size="sm"
+                    testId="chat-header-avatar"
+                    title={`${sessionPersona.name} · ${session.title}`}
+                  />
+                )}
                 <UnreadDot unread={session.unread} label={t.filterUnread} />
                 {renaming ? (
                   <div className="flex items-center gap-1">
@@ -1057,6 +1073,17 @@ export function ConversationPane({
                 )}
 
                 <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground md:inline-flex">
+                  {showChatAvatars && sessionPersona && (
+                    <>
+                      <span
+                        data-testid="chat-header-persona-name"
+                        className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80"
+                      >
+                        {sessionPersona.name}
+                      </span>
+                      <span>·</span>
+                    </>
+                  )}
                   <span>{session.projectName}</span>
                   {session.gitBranch && (
                     <>
@@ -1481,7 +1508,7 @@ export function ConversationPane({
                   </div>
                 )}
 
-                {visibleStream.map((entry) => {
+                {visibleStream.map((entry, entryIdx) => {
                   // Consecutive thinking / tool-only messages collapse into ONE subtle disclosure row (no timestamp clutter)
                   if (entry.kind === 'trace_group') {
                     const toolCount = entry.blocks.filter(
@@ -1527,6 +1554,9 @@ export function ConversationPane({
 
                   const msg = entry.message;
                   const isUser = msg.side === 'right';
+                  const prevEntry = entryIdx > 0 ? visibleStream[entryIdx - 1] : null;
+                  const prevWasAssistantMsg =
+                    prevEntry && prevEntry.kind === 'message' && prevEntry.message.side !== 'right';
                   const isPinned = session.pinnedMessageIds.includes(msg.id);
                   const isActiveSearchMatch =
                     activeSearchTarget !== null &&
@@ -1538,6 +1568,49 @@ export function ConversationPane({
                     (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'thinking',
                   );
 
+                  const bubbleNode = (
+                    <div
+                      className={cn(
+                        'relative max-w-[min(82%,72ch)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+                        isUser
+                          ? 'chat-user-bubble rounded-br-sm'
+                          : msg.isError
+                            ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive shadow-2xs'
+                            : 'chat-ai-bubble rounded-bl-sm border text-card-foreground shadow-2xs',
+                        isHighlighted
+                          ? 'ring-2 ring-primary ring-offset-2'
+                          : isSearchMatch && 'ring-1 ring-primary/45',
+                      )}
+                    >
+                      {msg.text && (
+                        <RichMessageContent
+                          text={msg.text}
+                          variant={isUser ? 'user' : 'assistant'}
+                          locale={locale}
+                          githubRepo={session.githubRepo}
+                        />
+                      )}
+
+                      {toolBlocks.length > 0 && (
+                        <Collapsible className={cn(msg.text && 'mt-2')}>
+                          <CollapsibleTrigger className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium opacity-75 hover:bg-muted/50 hover:opacity-100">
+                            <Wrench className="size-3" />
+                            <span>
+                              {toolBlocks.length}{' '}
+                              {locale === 'zh-TW' ? '項工具／思考紀錄' : 'tool/trace step(s)'}
+                            </span>
+                            <ChevronDown className="size-3" />
+                          </CollapsibleTrigger>
+                          <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5">
+                            {toolBlocks.map((b, idx) => (
+                              <TraceBlockRow key={`${msg.id}-b-${idx}`} block={b} />
+                            ))}
+                          </CollapsibleContent>
+                        </Collapsible>
+                      )}
+                    </div>
+                  );
+
                   return (
                     <div
                       key={msg.id}
@@ -1547,52 +1620,35 @@ export function ConversationPane({
                         isUser ? 'items-end' : 'items-start',
                       )}
                     >
-                      <div
-                        className={cn(
-                          'relative max-w-[min(82%,72ch)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
-                          isUser
-                            ? 'chat-user-bubble rounded-br-sm'
-                            : msg.isError
-                              ? 'rounded-bl-sm border border-destructive/30 bg-destructive/10 text-destructive shadow-2xs'
-                              : 'chat-ai-bubble rounded-bl-sm border text-card-foreground shadow-2xs',
-                          isHighlighted
-                            ? 'ring-2 ring-primary ring-offset-2'
-                            : isSearchMatch && 'ring-1 ring-primary/45',
-                        )}
-                      >
-                        {msg.text && (
-                          <RichMessageContent
-                            text={msg.text}
-                            variant={isUser ? 'user' : 'assistant'}
-                            locale={locale}
-                            githubRepo={session.githubRepo}
-                          />
-                        )}
+                      {!isUser && showChatAvatars && sessionPersona && !prevWasAssistantMsg && (
+                        <span
+                          data-testid={`chat-msg-persona-${msg.id}`}
+                          className="pl-9 text-[11px] font-medium text-muted-foreground"
+                        >
+                          {sessionPersona.name}
+                        </span>
+                      )}
 
-                        {toolBlocks.length > 0 && (
-                          <Collapsible className={cn(msg.text && 'mt-2')}>
-                            <CollapsibleTrigger className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium opacity-75 hover:bg-muted/50 hover:opacity-100">
-                              <Wrench className="size-3" />
-                              <span>
-                                {toolBlocks.length}{' '}
-                                {locale === 'zh-TW' ? '項工具／思考紀錄' : 'tool/trace step(s)'}
-                              </span>
-                              <ChevronDown className="size-3" />
-                            </CollapsibleTrigger>
-                            <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5">
-                              {toolBlocks.map((b, idx) => (
-                                <TraceBlockRow key={`${msg.id}-b-${idx}`} block={b} />
-                              ))}
-                            </CollapsibleContent>
-                          </Collapsible>
-                        )}
-                      </div>
+                      {!isUser && showChatAvatars && sessionPersona ? (
+                        <div className="flex w-full items-end gap-2">
+                          <SessionAvatar
+                            sessionId={session.id}
+                            size="sm"
+                            testId={`chat-msg-avatar-${msg.id}`}
+                            title={sessionPersona.name}
+                          />
+                          {bubbleNode}
+                        </div>
+                      ) : (
+                        bubbleNode
+                      )}
 
                       {/* Timestamp + quick quote/pin actions on actual conversational messages */}
                       <div
                         className={cn(
                           'flex items-center gap-2 px-1 text-[11px] text-muted-foreground tabular-nums',
                           isUser ? 'flex-row-reverse' : 'flex-row',
+                          !isUser && showChatAvatars && 'pl-9',
                         )}
                       >
                         <span>{formatRelativeTime(msg.timestamp, locale)}</span>
@@ -1623,7 +1679,21 @@ export function ConversationPane({
 
                 {/* Live real-time CLI-style AI thinking / tool actions / steps feed (chronologically BEFORE queued next-turn messages) */}
                 {(session.attention === 'running' || sending) && (
-                  <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
+                  showChatAvatars && sessionPersona ? (
+                    <div className="flex items-start gap-2">
+                      <SessionAvatar
+                        sessionId={session.id}
+                        size="sm"
+                        title={sessionPersona.name}
+                        className="mt-1"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
+                      </div>
+                    </div>
+                  ) : (
+                    <LiveActivityFeed liveActivity={session.liveActivity} locale={locale} />
+                  )
                 )}
 
                 {/* Bulk clear failed messages when >= 2 failed items exist */}
