@@ -62,23 +62,25 @@ export function SearchView({
   locale,
   isPhone = false,
   activeSessionId,
+  initialQuery = '',
   onToggleSidebar,
   onJumpToSession,
 }: {
   locale: Locale;
   isPhone?: boolean;
   activeSessionId: string | null;
+  initialQuery?: string;
   onToggleSidebar: () => void;
   onJumpToSession: (sessionId: string, messageId?: string) => void;
 }) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<'all' | 'current'>('all');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
 
-  const runSearch = async (q: string, nextScope: 'all' | 'current') => {
+  const runSearch = useCallback(async (q: string, nextScope: 'all' | 'current') => {
     if (!q.trim()) {
       setResults([]);
       return;
@@ -90,7 +92,14 @@ export function SearchView({
     } finally {
       setSearching(false);
     }
-  };
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    const trimmed = initialQuery.trim();
+    if (!trimmed) return;
+    setQuery(trimmed);
+    runSearch(trimmed, 'all');
+  }, [initialQuery, runSearch]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col bg-background">
