@@ -28,7 +28,9 @@
     "hooks:install": "git config core.hooksPath .githooks && chmod +x .githooks/pre-commit",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
-    "web:test": "npm --prefix web run test"
+    "web:test": "npm --prefix web run test",
+    "package:server": "node scripts/package-release.mjs",
+    "package:dmg": "./scripts/build-macos-dmg.sh --bundle-node"
   },
   "keywords": [
     "claude-code",

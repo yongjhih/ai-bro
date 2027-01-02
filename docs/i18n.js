@@ -43,11 +43,11 @@
       'install.th.who': '適合對象',
       'install.th.what': '包含內容',
       'install.th.start': '啟動方式',
-      'install.desktop.name': '<strong>桌面版（Desktop App）</strong>',
+      'install.desktop.name': '<strong>桌面版（macOS <code>.dmg</code>）</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">下載 Release</a>',
       'install.desktop.who': '一般使用者：不想開終端機指令，希望雙擊就啟動並開始回覆對話。',
-      'install.desktop.what': '內建零依賴本機 Server + 自動啟動視窗 + 驗證簽章（預留 macOS Developer ID codesign/notarize）。',
-      'install.desktop.start': '打開 App 即自動啟動本機 Server 與介面。',
-      'install.server.name': '<strong>伺服器套件（Server Package）</strong>',
+      'install.desktop.what': '原生 Swift + WKWebView 視窗＋選單列圖示＋內建獨立官方 Node.js 執行期與零依賴 Server＋codesign 簽章、SHA-256 與 GitHub Build Attestation 驗證。',
+      'install.desktop.start': '拖進 <code>Applications</code> 並雙擊 <code>ai-chat.app</code> 即自動啟動本機 Server（含區網 HTTPS）與介面。',
+      'install.server.name': '<strong>伺服器套件（<code>.tar.gz</code>）</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">下載 Release</a>',
       'install.server.who':
         '開發者與進階同事：想從本頁 <a href="./app/">/app</a> 經由 Passkey 連回本機，或搭配 CLI / MCP / Docker / <code>.devcontainer</code> 使用。',
       'install.server.what':
@@ -142,11 +142,11 @@
       'install.th.who': 'Best for',
       'install.th.what': 'Includes',
       'install.th.start': 'How to start',
-      'install.desktop.name': '<strong>Desktop App</strong>',
+      'install.desktop.name': '<strong>Desktop App (macOS <code>.dmg</code>)</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">Download Release</a>',
       'install.desktop.who': 'Everyday users who want a double-click app that starts the local server automatically without touching a CLI.',
-      'install.desktop.what': 'Bundled zero-dependency local server + auto-launch window + signed build support (macOS Developer ID codesign/notarize ready).',
-      'install.desktop.start': 'Launch the app—local server &amp; Messenger open automatically.',
-      'install.server.name': '<strong>Server Package</strong>',
+      'install.desktop.what': 'Native Swift + WKWebView window, menu bar icon, bundled standalone Node.js + zero-dep local server, codesign signature, SHA-256 &amp; GitHub Build Attestation.',
+      'install.desktop.start': 'Drag <code>ai-chat.app</code> to Applications and double-click—local server (with LAN HTTPS) &amp; Messenger open automatically.',
+      'install.server.name': '<strong>Server Package (<code>.tar.gz</code>)</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">Download Release</a>',
       'install.server.who':
         'Developers &amp; power users connecting from <a href="./app/">/app</a> via Passkey, or using CLI / MCP / Docker / <code>.devcontainer</code>.',
       'install.server.what':
@@ -241,11 +241,11 @@
       'install.th.who': 'おすすめの対象',
       'install.th.what': '含まれる内容',
       'install.th.start': '起動方法',
-      'install.desktop.name': '<strong>デスクトップ版（Desktop App）</strong>',
+      'install.desktop.name': '<strong>デスクトップ版（macOS <code>.dmg</code>）</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">Release をダウンロード</a>',
       'install.desktop.who': '一般ユーザー向け：コマンド不要でダブルクリック起動してすぐ返信したい方。',
-      'install.desktop.what': '依存ゼロのローカルサーバー内蔵＋自動ウィンドウ起動＋署名対応（macOS Developer ID codesign/notarize 準備済）。',
-      'install.desktop.start': 'アプリを開くだけでローカルサーバーと画面が自動起動。',
-      'install.server.name': '<strong>サーバーパッケージ（Server Package）</strong>',
+      'install.desktop.what': 'ネイティブ Swift + WKWebView ウィンドウ＋メニューバー＋独立 Node.js ランタイム＆依存ゼロサーバー内蔵＋codesign・SHA-256・GitHub Attestation 検証。',
+      'install.desktop.start': '<code>Applications</code> にドラッグして <code>ai-chat.app</code> を開くだけでローカルサーバー（LAN HTTPS 対応）と画面が自動起動。',
+      'install.server.name': '<strong>サーバーパッケージ（<code>.tar.gz</code>）</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">Release をダウンロード</a>',
       'install.server.who':
         '開発者向け：このサイトの <a href="./app/">/app</a> から Passkey 接続したり、CLI／MCP／Docker／<code>.devcontainer</code> で運用したい方。',
       'install.server.what':
@@ -340,11 +340,11 @@
       'install.th.who': '추천 대상',
       'install.th.what': '포함 내용',
       'install.th.start': '실행 방법',
-      'install.desktop.name': '<strong>데스크톱 앱 (Desktop App)</strong>',
+      'install.desktop.name': '<strong>데스크톱 앱 (macOS <code>.dmg</code>)</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">Release 다운로드</a>',
       'install.desktop.who': '일반 사용자: 터미널 명령 없이 더블클릭으로 바로 실행하고 답장하고 싶은 분.',
-      'install.desktop.what': '의존성 없는 로컬 서버 내장 + 자동 창 실행 + 서명 빌드 지원(macOS Developer ID codesign/notarize 대비).',
-      'install.desktop.start': '앱을 열면 로컬 서버와 메신저 화면이 자동으로 시작됩니다.',
-      'install.server.name': '<strong>서버 패키지 (Server Package)</strong>',
+      'install.desktop.what': '네이티브 Swift + WKWebView 창, 메뉴 막대 아이콘, 독립 Node.js 런타임 및 의존성 없는 로컬 서버 내장, codesign 서명·SHA-256·GitHub Attestation 검증.',
+      'install.desktop.start': '<code>Applications</code>로 드래그 후 <code>ai-chat.app</code>을 열면 로컬 서버(LAN HTTPS 포함)와 메신저가 자동 시작됩니다.',
+      'install.server.name': '<strong>서버 패키지 (<code>.tar.gz</code>)</strong> · <a href="https://github.com/yongjhih/ai-chat/releases/latest">Release 다운로드</a>',
       'install.server.who':
         '개발자 및 고급 사용자: 이 페이지의 <a href="./app/">/app</a>에서 Passkey로 접속하거나 CLI / MCP / Docker / <code>.devcontainer</code>와 함께 사용하려는 분.',
       'install.server.what':

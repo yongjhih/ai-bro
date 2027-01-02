@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Builds the zero-dependency Server Package tarball + SHA256SUMS.txt.
+ * Builds the zero-dependency Server Package tarball + unified SHA256SUMS.txt
+ * (covering both Server tarballs and any Desktop .dmg artifacts present in dist/).
  * Usage: node scripts/package-release.mjs
  */
 import crypto from 'node:crypto';
@@ -23,10 +24,21 @@ if (fs.existsSync(path.join(root, 'web', 'dist'))) {
 
 execFileSync('tar', ['-czf', archivePath, ...includes], { cwd: root, stdio: 'inherit' });
 
-const hash = crypto.createHash('sha256').update(fs.readFileSync(archivePath)).digest('hex');
+const artifacts = fs
+  .readdirSync(distDir)
+  .filter((f) => /\.(tar\.gz|dmg)$/.test(f))
+  .sort();
+
+const lines = artifacts.map((name) => {
+  const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(distDir, name))).digest('hex');
+  return `${digest}  ${name}`;
+});
+
 const sumsPath = path.join(distDir, 'SHA256SUMS.txt');
-fs.writeFileSync(sumsPath, `${hash}  ${archiveName}\n`, 'utf8');
+fs.writeFileSync(sumsPath, `${lines.join('\n')}\n`, 'utf8');
 
 console.log(`Packaged: ${archivePath}`);
-console.log(`SHA-256:  ${hash}`);
-console.log(`Verify:   shasum -a 256 -c dist/SHA256SUMS.txt`);
+for (const line of lines) {
+  console.log(`SHA-256:  ${line}`);
+}
+console.log(`Verify:   (cd dist && shasum -a 256 -c SHA256SUMS.txt)`);
