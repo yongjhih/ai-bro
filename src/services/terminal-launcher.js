@@ -37,12 +37,19 @@ async function isProcessRunning(name, runner = execFileAsync) {
  * Builds the exact shell command for starting a new interactive AI coding session.
  */
 export function buildNewSessionCommand({
+  adapter = null,
   adapterId = 'claude-code',
   cwd,
   prompt = '',
   model = '',
   permissionMode = '',
 }) {
+  if (adapter && typeof adapter.buildNewSessionCommand === 'function') {
+    const customCmd = adapter.buildNewSessionCommand({ cwd, prompt, model, permissionMode });
+    if (typeof customCmd === 'string' && customCmd.trim()) {
+      return customCmd;
+    }
+  }
   const safeCwd = cwd || process.cwd();
   const trimmedPrompt = String(prompt || '').trim();
   const trimmedModel = String(model || '').trim();

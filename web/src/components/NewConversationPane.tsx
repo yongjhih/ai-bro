@@ -31,16 +31,15 @@ import { resolveChatThemeId } from '@/lib/chat-themes';
 import { getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import {
-  ADAPTER_LIST,
+  getAdapterList,
   getModelOptions,
   getPermissionModeOptions,
+  subscribeRuntimeAdapters,
 } from '@/lib/model-options';
 import { applyReadlineKey, type ReadlineHistoryState } from '@/lib/readline';
 import { applyVimNormalKey, type VimMode, type VimPendingOp, type VimUndoEntry } from '@/lib/vim-mode';
 import type { AppSettings, ProjectNode, UploadedAttachment } from '@/lib/types';
 import { cn } from '@/lib/utils';
-
-const ADAPTER_OPTIONS = ADAPTER_LIST;
 
 function resolveInitialProjectPath(
   preset: NewSessionPreset | null,
@@ -90,6 +89,9 @@ export function NewConversationPane({
 }) {
   const t = getMessages(locale);
   const { isComposingEvent, compositionProps } = useImeGuard();
+  const [adapterOptions, setAdapterOptions] = useState(() => getAdapterList());
+  useEffect(() => subscribeRuntimeAdapters(() => setAdapterOptions(getAdapterList())), []);
+  const ADAPTER_OPTIONS = adapterOptions;
 
   const knownProjects = useMemo(
     () =>

@@ -101,10 +101,10 @@ export class DeliveryQueueService {
       }
     }
 
-    // Check if session is already busy or has earlier queued messages -> enqueue immediately
+    // Check if session is already busy or has earlier active (non-paused) queued messages -> enqueue immediately
     const existingQueued = this.store
       .listQueue(sessionId)
-      .some((q) => q.delivery === 'queued' || q.delivery === 'sending');
+      .some((q) => (q.delivery === 'queued' && !q.paused) || q.delivery === 'sending');
     const isBusy = detail.attention === 'running';
 
     const item = this.store.enqueueMessage({
@@ -124,6 +124,12 @@ export class DeliveryQueueService {
   }
 
   async _dispatchItem(session, item) {
+    // Re-check live state so an item paused for editing can NEVER race into delivery
+    const liveItem = this.store.listQueue(session.id).find((q) => q.id === item.id);
+    if (!liveItem || liveItem.paused) {
+      return { ok: true, item: liveItem || item };
+    }
+
     if (this._draining.has(session.id)) {
       this.store.updateQueueItem(item.id, { delivery: 'queued' });
       return { ok: true, item: this.store.listQueue(session.id).find((q) => q.id === item.id) };
@@ -196,7 +202,9 @@ export class DeliveryQueueService {
   }
 
   async drainAll() {
-    const queued = this.store.listQueue().filter((q) => q.delivery === 'queued');
+    // Skip paused items (e.g. currently being edited) so they are safely detached from auto-drain
+    // and never block non-paused messages behind them.
+    const queued = this.store.listQueue().filter((q) => q.delivery === 'queued' && !q.paused);
     if (queued.length === 0) return;
 
     // Pick oldest queued item per session

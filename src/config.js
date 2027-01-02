@@ -104,6 +104,8 @@ export function resolveConfig(overrides = {}) {
     authFile: path.join(dataDir, 'auth.json'),
     pidFile: path.join(dataDir, 'server.pid'),
     uploadsDir: path.join(dataDir, 'uploads'),
+    adaptersDir: path.join(dataDir, 'adapters'),
+    pluginsDir: path.join(dataDir, 'plugins'),
     tlsDir: path.join(dataDir, 'tls'),
     logDir: path.join(dataDir, 'logs'),
     logFile: path.join(dataDir, 'logs', 'server.log'),

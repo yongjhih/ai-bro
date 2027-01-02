@@ -170,6 +170,8 @@ export interface QueueItem {
   kind: 'reply' | 'choice' | 'approve' | 'deny' | 'interrupt' | 'model' | 'mode';
   payload: Record<string, unknown> | null;
   delivery: DeliveryState;
+  paused?: boolean;
+  pausedReason?: 'editing' | 'manual' | null;
   error: string | null;
   createdAt: string;
   updatedAt: string;
@@ -512,10 +514,28 @@ export interface AuthOriginsResponse {
 export type SendShortcut = 'enter' | 'shift_enter';
 export type LanAccessPolicy = 'ask' | 'allow';
 
+export interface AdapterManifest {
+  id: string;
+  displayName: string;
+  cliBinary: string;
+  cliInstalled?: boolean;
+  source: 'builtin' | 'json' | 'plugin' | string;
+  description?: string;
+  models: Array<{ value: string; label: string }>;
+  permissionModes: Array<{ value: string; label: string }>;
+  capabilities?: {
+    discover?: boolean;
+    reply?: boolean;
+    headlessNewSession?: boolean;
+    terminalNewSession?: boolean;
+    hibernate?: boolean;
+  };
+}
+
 export interface AppSettings {
   locale: 'zh-TW' | 'en' | 'ja' | 'ko';
   theme: 'light' | 'dark' | 'system';
-  defaultAdapter: 'agy' | 'claude-code' | 'codex' | 'opencode';
+  defaultAdapter: string;
   defaultWorkdirMode: 'last_used' | 'fixed';
   defaultWorkdirPath: string;
   lastUsedWorkdir: string;

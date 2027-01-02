@@ -140,6 +140,12 @@
             <td data-i18n-html="tools.opencode.live">有安裝自動偵測，未安裝零干擾優雅降級</td>
             <td data-i18n-html="tools.opencode.reply">透過 <code>opencode run --session</code> 送訊、統一專案樹整理與搜尋</td>
           </tr>
+          <tr>
+            <td><strong>Grok CLI &amp; 自訂外掛</strong></td>
+            <td><code>~/.grok/sessions</code>、<code>~/.ai-chat/adapters/*.json</code>、<code>~/.ai-chat/plugins/*.mjs</code></td>
+            <td data-i18n-html="tools.grok.live">內建 Grok CLI（未安裝零干擾），並支援免改核心的宣告式 JSON 與 ESM 外掛擴充任何新 Agent</td>
+            <td data-i18n-html="tools.grok.reply">透過 <code>GET /api/adapters</code> 自動同步模型與啟動指令，新對話與設定頁即插即用</td>
+          </tr>
         </tbody>
       </table>
       </div>
@@ -302,7 +308,7 @@
       <div class="two-col">
         <div class="panel">
           <h3 data-i18n="safety.1.h3">寧可不送，也不要送錯；休眠也能無頭續聊</h3>
-          <p data-i18n-html="safety.1.p">打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。</p>
+          <p data-i18n-html="safety.1.p">打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。編輯中的排隊訊息會立即暫緩並內部脫離送訊隊伍（避免誤送未改完的內容，也不阻塞後方訊息），並支援手動暫緩與一鍵恢復排隊；草稿文字、附件與排隊訊息重整與重啟後皆不遺失。</p>
         </div>
         <div class="panel">
           <h3 data-i18n-html="safety.2.h3">嚴格唯讀、Passkey 授權與手機區網自動掃描</h3>
@@ -317,8 +323,8 @@
           <p data-i18n-html="safety.4.p">輸入框支援多行自動增高（可在偏好設定調整最高高度）、輸入 <code>!指令</code> 直接於專案目錄本機執行 Shell 指令（即時串流輸出、隨時中止、重跑與一鍵引用給 AI，不經過 AI 代跑）、輸入 <code>/</code> 或點擊指令鈕即時彈出 <code>/model</code>、<code>/mode</code>、<code>/theme</code> 等互動式選單與內建／本機技能（Skills）自動補全、直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、個別聊天窗 Messenger 佈景與預設佈景切換、自動配置 Session 專屬頭像與角色名稱（可在偏好設定獨立開關側欄與對話窗顯示）、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。</p>
         </div>
         <div class="panel">
-          <h3 data-i18n-html="safety.5.h3">多工具轉接器與雙模式 MCP</h3>
-          <p data-i18n-html="safety.5.p">內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。</p>
+          <h3 data-i18n-html="safety.5.h3">多工具轉接器、外掛擴充與雙模式 MCP</h3>
+          <p data-i18n-html="safety.5.p">內建 Claude Code、Codex、Antigravity（<code>agy</code>）、opencode 與 <strong>Grok CLI</strong> 唯讀轉接器；支援在 <code>~/.ai-chat/adapters/*.json</code> 寫 15 行宣告式 JSON 或於 <code>~/.ai-chat/plugins/*.mjs</code> 放置外掛，免改核心即可接入任意 AI CLI Agent（並自動同步至 <code>GET /api/adapters</code>、新對話與偏好設定）；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。</p>
         </div>
       </div>
     </section>

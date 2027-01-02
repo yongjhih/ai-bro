@@ -1,18 +1,66 @@
 /**
  * Pluggable Adapter Contract
  *
- * Strictly separates four responsibilities so ai-chat can support Claude Code today
- * and Codex, opencode, or other AI coding tools without rewriting core server/UI logic:
+ * Strictly separates four responsibilities so ai-chat can support Claude Code,
+ * Antigravity (agy), Codex, opencode, Grok CLI, and any user-defined CLI agent
+ * without modifying core server or Web UI code:
  *
  * 1. discoverSessions() -> fast metadata & recency-ordered descriptors
  * 2. readSession(sessionId, opts) -> normalized messages, timeline events, usage stats
  * 3. classifyState(summary, runtime) -> canonical attention state + pending prompts
  * 4. deliverMessage(session, queueItem) / controlSession(session, action) -> safe I/O
+ *
+ * Each adapter also self-describes via `getManifest()` so `/api/adapters`,
+ * `/api/sessions/new`, model/permission pickers, and Settings update automatically.
  */
 export class BaseAdapter {
-  constructor(id, displayName) {
+  constructor(id, displayName, meta = {}) {
     this.id = id;
     this.displayName = displayName;
+    this.meta = meta;
+  }
+
+  /**
+   * Self-describing manifest exposed by `GET /api/adapters` so the Web UI,
+   * CLI, and third-party clients discover supported tools, models, and modes dynamically.
+   */
+  getManifest() {
+    return {
+      id: this.id,
+      displayName: this.displayName,
+      shortLabel: this.meta.shortLabel || this.displayName,
+      cliBinary: this.meta.cliBinary || this.id,
+      source: this.meta.source || 'builtin',
+      builtin: this.meta.builtin !== false,
+      capabilities: {
+        discover: true,
+        reply: true,
+        headlessNewSession: true,
+        terminalNewSession: true,
+        hibernate: Boolean(this.meta.capabilities?.hibernate),
+        ...(this.meta.capabilities || {}),
+      },
+      models: Array.isArray(this.meta.models) ? this.meta.models : [],
+      permissionModes: Array.isArray(this.meta.permissionModes) ? this.meta.permissionModes : [],
+    };
+  }
+
+  /**
+   * Optional override for interactive terminal launch command (`POST /api/sessions/new`).
+   * Returning null falls back to built-in `buildNewSessionCommand`.
+   * @returns {string|null}
+   */
+  buildNewSessionCommand(_opts) {
+    return null;
+  }
+
+  /**
+   * Optional override for headless CLI spawn (`POST /api/sessions/new` with `mode: 'headless'`).
+   * Returning null falls back to built-in `startHeadlessNewSession`.
+   * @returns {{ bin: string, args: string[], knownSessionId?: string|null }|null}
+   */
+  buildHeadlessSpawn(_opts) {
+    return null;
   }
 
   /** @returns {Promise<Array<object>>} */
@@ -48,7 +96,7 @@ export class BaseAdapter {
   detectBilling(_summary) {
     return {
       mode: 'subscription',
-      provider: 'unknown',
+      provider: this.meta.billingProvider || 'unknown',
       detail: '',
     };
   }

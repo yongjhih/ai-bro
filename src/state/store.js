@@ -278,6 +278,8 @@ export class StateStore extends EventEmitter {
       kind,
       payload,
       delivery,
+      paused: false,
+      pausedReason: null,
       error: null,
       screenBefore: null,
       screenAfter: null,
@@ -294,9 +296,18 @@ export class StateStore extends EventEmitter {
     const idx = this.state.queue.findIndex((q) => q.id === id);
     if (idx === -1) return null;
     const prev = this.state.queue[idx];
+    const normalizedPatch = { ...patch };
+    if ('paused' in normalizedPatch) {
+      normalizedPatch.paused = Boolean(normalizedPatch.paused);
+      if (!normalizedPatch.paused) {
+        normalizedPatch.pausedReason = null;
+      } else if (!('pausedReason' in normalizedPatch) && !prev.pausedReason) {
+        normalizedPatch.pausedReason = 'manual';
+      }
+    }
     const next = {
       ...prev,
-      ...patch,
+      ...normalizedPatch,
       updatedAt: new Date().toISOString(),
     };
     if (patch.delivery && !CANONICAL_DELIVERY_STATES.includes(patch.delivery)) {

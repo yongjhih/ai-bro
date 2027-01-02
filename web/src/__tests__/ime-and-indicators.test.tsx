@@ -558,14 +558,21 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       />,
     );
 
-    // Edit queued message and verify attachment line is preserved on save
+    // Edit queued message: pauses immediately to detach from queue, preserves attachment line, and resumes on save
     fireEvent.click(screen.getByTestId('queue-edit-q-edit'));
+    await waitFor(() => {
+      expect(onPatchQueue).toHaveBeenCalledWith('sess-q', 'q-edit', {
+        paused: true,
+        pausedReason: 'editing',
+      });
+    });
     const editBox = screen.getByDisplayValue('Original queued');
     fireEvent.change(editBox, { target: { value: 'Updated queued' } });
-    fireEvent.click(screen.getByText('儲存'));
+    fireEvent.click(screen.getByText('儲存並排隊'));
     await waitFor(() => {
       expect(onPatchQueue).toHaveBeenCalledWith('sess-q', 'q-edit', {
         text: 'Updated queued\n[Attachment: /Users/dev/.ai-chat/uploads/4d6d3c0c-1fe-pic.png]',
+        paused: false,
       });
     });
 

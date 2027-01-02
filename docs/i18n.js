@@ -38,6 +38,8 @@
       'tools.codex.reply': '透過 <code>codex exec resume</code> 無頭延續對話',
       'tools.opencode.live': '有安裝自動偵測，未安裝零干擾優雅降級',
       'tools.opencode.reply': '透過 <code>opencode run --session</code> 送訊、統一專案樹整理與搜尋',
+      'tools.grok.live': '內建 Grok CLI（未安裝零干擾），並支援免改核心的宣告式 JSON 與 ESM 外掛擴充任何新 Agent',
+      'tools.grok.reply': '透過 <code>GET /api/adapters</code> 自動同步模型與啟動指令，新對話與設定頁即插即用',
       'install.h2': '桌面版 vs 伺服器套件：我該裝哪一個？',
       'install.th.plan': '方案',
       'install.th.who': '適合對象',
@@ -73,7 +75,7 @@
       'safety.h2': '核心設計與不可妥協的安全底線',
       'safety.1.h3': '寧可不送，也不要送錯；休眠也能無頭續聊',
       'safety.1.p':
-        '打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。',
+        '打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。編輯中的排隊訊息會立即暫緩並內部脫離送訊隊伍（避免誤送未改完的內容，也不阻塞後方訊息），並支援手動暫緩與一鍵恢復排隊；草稿文字、附件與排隊訊息重整與重啟後皆不遺失。',
       'safety.2.h3': '嚴格唯讀、Passkey 授權與手機區網自動掃描',
       'safety.2.p':
         '對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 尚未連線前會呈現 Messenger 預覽介面與類似 Wi-Fi／藍牙的區網伺服器掃描清單，自動標示已發起連線請求與遠端裝置／IP；本機可設定「區網預設允許」或「每次詢問」，隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖。',
@@ -83,9 +85,9 @@
       'safety.4.h3': '為工程師打磨的即時通訊輸入體驗',
       'safety.4.p':
         '輸入框支援多行自動增高（可在偏好設定調整最高高度）、輸入 <code>!指令</code> 直接於專案目錄本機執行 Shell 指令（即時串流輸出、隨時中止、重跑與一鍵引用給 AI，不經過 AI 代跑）、輸入 <code>/</code> 或點擊指令鈕即時彈出 <code>/model</code>、<code>/mode</code>、<code>/theme</code> 等互動式選單與內建／本機技能（Skills）自動補全、直接整合 GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、預設 Insert 的 Vim 模式（<code>Esc</code> 進入 Normal，嚴格避開中文輸入法組字）、行內 <code>```</code> 與 <code>`inline`</code> 即時語法高亮、輸入框旁即時切換模型與權限、可自訂 <code>Enter</code>／<code>Shift+Enter</code> 送出、免彈窗直接開新對話串、拖曳／貼上上傳附件持久化、個別聊天窗 Messenger 佈景與預設佈景切換、自動配置 Session 專屬頭像與角色名稱（可在偏好設定獨立開關側欄與對話窗顯示）、底部 Status Bar 總用量總覽，以及中／英／日／韓四語系介面。',
-      'safety.5.h3': '多工具轉接器與雙模式 MCP',
+      'safety.5.h3': '多工具轉接器、外掛擴充與雙模式 MCP',
       'safety.5.p':
-        '內建 Claude Code、Codex、Antigravity（<code>agy</code>）與 opencode 唯讀轉接器；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。',
+        '內建 Claude Code、Codex、Antigravity（<code>agy</code>）、opencode 與 <strong>Grok CLI</strong> 唯讀轉接器；支援在 <code>~/.ai-chat/adapters/*.json</code> 寫 15 行宣告式 JSON 或於 <code>~/.ai-chat/plugins/*.mjs</code> 放置外掛，免改核心即可接入任意 AI CLI Agent（並自動同步至 <code>GET /api/adapters</code>、新對話與偏好設定）；提供本機 MCP（stdio/HTTP）與本頁 WebMCP，並嚴格禁止 AI 代理使用者回覆或批准權限。',
       'quickstart.h2': '快速啟動與啟動模式',
       'footer.cov': 'covpages 覆蓋率',
       'arch.h1': '技術架構',
@@ -137,6 +139,8 @@
       'tools.codex.reply': 'Headless continuation via <code>codex exec resume</code>',
       'tools.opencode.live': 'Auto-detected when installed; zero-noise graceful degradation when absent',
       'tools.opencode.reply': 'Reply via <code>opencode run --session</code>, unified project tree &amp; search',
+      'tools.grok.live': 'Built-in Grok CLI preset (zero-noise when absent) plus drop-in JSON &amp; ESM adapter plugins for any new CLI agent',
+      'tools.grok.reply': 'Exposed via <code>GET /api/adapters</code> so New Chat, Settings, and model pickers adapt automatically',
       'install.h2': 'Desktop App vs. Server Package: Which one should I install?',
       'install.th.plan': 'Package',
       'install.th.who': 'Best for',
@@ -172,7 +176,7 @@
       'safety.h2': 'Core Design &amp; Non-Negotiable Safety Guarantees',
       'safety.1.h3': 'Never send wrong—and keep chatting headlessly even when hibernated',
       'safety.1.p':
-        'Every iTerm2 injection inspects the live screen before and after typing; ambiguous states halt immediately. Hibernated or ended sessions deliver headlessly via <code>claude --resume -p</code> or <code>agy --conversation -p</code> without opening a terminal (falling back to terminal restore if needed). Draft text, draft attachments, and queued messages survive refreshes and server restarts.',
+        'Every iTerm2 injection inspects the live screen before and after typing; ambiguous states halt immediately. Hibernated or ended sessions deliver headlessly via <code>claude --resume -p</code> or <code>agy --conversation -p</code> without opening a terminal (falling back to terminal restore if needed). Editing a queued message immediately pauses and detaches it from auto-drain so unfinished edits never send prematurely and never block messages behind it, with one-click manual hold/resume. Draft text, draft attachments, and queued messages survive refreshes and server restarts.',
       'safety.2.h3': 'Read-only transcripts, Passkey auth &amp; LAN auto-discovery for phones',
       'safety.2.p':
         'Never writes to <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, or <code>~/.local/share/opencode</code>; all mutable state stays in <code>~/.ai-chat</code>. Before connecting, remote <code>/app</code> displays a Messenger preview shell with a Wi-Fi/Bluetooth-style nearby server scanner, live auto-requested status, and client device/IP identity; local owners can choose LAN auto-allow or ask-every-time, and revoke or block any client anytime.',
@@ -182,9 +186,9 @@
       'safety.4.h3': 'Engineer-grade Messenger composer',
       'safety.4.p':
         'Auto-growing multiline composer with configurable max height, <code>!command</code> local shell mode in the project directory (live streaming output, cancel, re-run, and one-click Quote to AI without sending to the agent), interactive <code>/</code> slash command &amp; skill popup (<code>/model</code>, <code>/mode</code>, <code>/theme</code> live sub-pickers + built-in &amp; discovered local skills), built-in GNU Readline (<code>Ctrl+A/E/K/U/W/Y/P/N</code>), Insert-by-default Vim mode (<code>Esc</code> enters Normal, strictly IME-safe), in-place <code>```</code> &amp; <code>`inline`</code> syntax highlighting, model &amp; permission pickers right beside the composer, configurable <code>Enter</code>/<code>Shift+Enter</code> send, modal-free inline new chats, persistent drag-and-drop uploads, per-conversation Messenger chat themes &amp; configurable default theme, deterministic session avatars &amp; persona names (independently toggleable for sidebar and chat window in Preferences), bottom Status Bar usage readout, and zh-TW/en/ja/ko localization.',
-      'safety.5.h3': 'Multi-tool adapters &amp; dual-mode MCP',
+      'safety.5.h3': 'Pluggable multi-tool adapters &amp; dual-mode MCP',
       'safety.5.p':
-        'Read-only adapters for Claude Code, Codex, Antigravity (<code>agy</code>), and opencode; exposes local MCP (stdio/HTTP) and WebMCP on this site while strictly forbidding AI agents from submitting replies or approving permissions.',
+        'Built-in read-only adapters for Claude Code, Codex, Antigravity (<code>agy</code>), opencode, and <strong>Grok CLI</strong>—plus drop-in declarative JSON adapters (<code>~/.ai-chat/adapters/*.json</code>) and ESM plugins (<code>~/.ai-chat/plugins/*.mjs</code>) exposed automatically via <code>GET /api/adapters</code>. Exposes local MCP (stdio/HTTP) and WebMCP while strictly forbidding AI agents from submitting replies or approving permissions.',
       'quickstart.h2': 'Quick Start &amp; Launch Modes',
       'footer.cov': 'covpages Coverage',
       'arch.h1': 'Technical Architecture',
@@ -236,6 +240,8 @@
       'tools.codex.reply': '<code>codex exec resume</code> によるヘッドレス継続',
       'tools.opencode.live': '導入済みなら自動検出、未導入時はエラーなく優雅にフォールバック',
       'tools.opencode.reply': '<code>opencode run --session</code> 送信、統一ツリー整理・検索',
+      'tools.grok.live': 'Grok CLI を標準搭載（未導入時は無影響）。さらに JSON／ESM プラグインで任意の新規 CLI エージェントを無改造追加可能',
+      'tools.grok.reply': '<code>GET /api/adapters</code> でモデルや起動コマンドを自動同期し、新規会話・設定画面に即反映',
       'install.h2': 'デスクトップ版 vs サーバーパッケージ：どちらを選ぶ？',
       'install.th.plan': 'パッケージ',
       'install.th.who': 'おすすめの対象',
@@ -271,7 +277,7 @@
       'safety.h2': 'コア設計と譲れない安全原則',
       'safety.1.h3': '誤送信するくらいなら送らない。休止中でもヘッドレスで継続',
       'safety.1.p':
-        'iTerm2 入力の前後で画面状態を必ず検証し、曖昧な場合は即座に停止して通知します。休止中・終了済みセッションでも <code>claude --resume -p</code>／<code>agy --conversation -p</code> でターミナルを開かず送信でき、失敗時は自動でターミナルを復元。下書き・添付ファイル・キューも再読み込みや再起動をまたいで保持されます。',
+        'iTerm2 入力の前後で画面状態を必ず検証し、曖昧な場合は即座に停止して通知します。休止中・終了済みセッションでも <code>claude --resume -p</code>／<code>agy --conversation -p</code> でターミナルを開かず送信でき、失敗時は自動でターミナルを復元。編集中のキューメッセージは自動的に送信キューから切り離して一時停止するため、編集途中の誤送信や後続メッセージの詰まりを防止します。下書き・添付ファイル・キューも再読み込みや再起動をまたいで保持されます。',
       'safety.2.h3': '完全読み取り専用・Passkey 認証・スマホ向け LAN 自動スキャン',
       'safety.2.p':
         '<code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code>、<code>~/.local/share/opencode</code> は完全読み取り専用。未接続時の外部 <code>/app</code> はメッセンジャーのプレビュー画面と Wi-Fi／Bluetooth 風のサーバー検索リストを表示し、自動接続リクエスト状態と端末名・IP を明示。ホスト側で「LAN 自動許可／都度確認」を切り替えられ、即時失効やクールダウン保護にも対応します。',
@@ -281,9 +287,9 @@
       'safety.4.h3': 'エンジニア向けに磨き上げた入力体験',
       'safety.4.p':
         '上限高さを設定できる複数行自動伸縮入力欄、<code>!コマンド</code> によるプロジェクトディレクトリ内ローカルシェル実行（リアルタイム出力・中断・再実行・AI へのワンクリック引用対応）、<code>/</code> 入力またはボタンで即開く <code>/model</code>・<code>/mode</code>・<code>/theme</code> インタラクティブポップアップ＆内蔵／ローカルスキル補完、GNU Readline（<code>Ctrl+A/E/K/U/W/Y/P/N</code>）、デフォルト Insert の Vim モード（<code>Esc</code> で Normal、日本語IME変換に完全対応）、インライン <code>```</code>・<code>`code`</code> シンタックスハイライト、入力欄すぐ横のモデル／権限切替、<code>Enter</code>／<code>Shift+Enter</code> 送信設定、モーダルなし新規会話、ドラッグ＆ドロップ添付永続化、会話別メッセンジャーテーマ＆デフォルトテーマ設定、セッションごとの自動アバターと名前（設定でサイドバー・チャット別個に切替可）、下部 Status Bar の総使用量、4言語UI（繁中／英／日／韓）を搭載。',
-      'safety.5.h3': 'マルチツール・アダプターとデュアル MCP',
+      'safety.5.h3': 'プラグイン式マルチツール・アダプターとデュアル MCP',
       'safety.5.p':
-        'Claude Code・Codex・Antigravity（<code>agy</code>）・opencode アダプターを内蔵。ローカル MCP（stdio/HTTP）と本ページの WebMCP を提供し、AIエージェントによる勝手な返信や権限承認は厳格に禁止しています。',
+        'Claude Code・Codex・Antigravity（<code>agy</code>）・opencode・<strong>Grok CLI</strong> アダプターを内蔵。さらに <code>~/.ai-chat/adapters/*.json</code> の宣言的 JSON や <code>~/.ai-chat/plugins/*.mjs</code> プラグインを置くだけで新しい AI CLI をコア改修なしに追加できます。ローカル MCP（stdio/HTTP）と本ページの WebMCP を提供し、AI による勝手な返信・権限承認は厳格に禁止しています。',
       'quickstart.h2': 'クイックスタートと起動モード',
       'footer.cov': 'covpages カバレッジ',
       'arch.h1': '技術アーキテクチャ',
@@ -335,6 +341,8 @@
       'tools.codex.reply': '<code>codex exec resume</code>으로 헤드리스 이어가기',
       'tools.opencode.live': '설치 시 자동 감지, 미설치 시 오류 없이 깔끔하게 비활성화',
       'tools.opencode.reply': '<code>opencode run --session</code> 전송, 통합 프로젝트 트리 및 검색',
+      'tools.grok.live': 'Grok CLI 기본 내장(미설치 시 무영향) 및 JSON/ESM 플러그인으로 코어 수정 없이 새 CLI 에이전트 즉시 확장',
+      'tools.grok.reply': '<code>GET /api/adapters</code>로 모델과 실행 명령을 자동 동기화하여 새 대화·설정 화면에 바로 반영',
       'install.h2': '데스크톱 앱 vs 서버 패키지: 무엇을 설치할까요?',
       'install.th.plan': '패키지',
       'install.th.who': '추천 대상',
@@ -370,7 +378,7 @@
       'safety.h2': '핵심 설계와 타협 없는 안전 원칙',
       'safety.1.h3': '잘못 보낼 바엔 보내지 않고, 절전 중에도 헤드리스로 대화 유지',
       'safety.1.p':
-        'iTerm2 입력 전후로 터미널 화면을 반드시 검증하며 상태가 불명확하면 즉시 중단하고 알립니다. 절전되거나 종료된 세션도 터미널을 새로 열지 않고 <code>claude --resume -p</code> / <code>agy --conversation -p</code>로 전송하며, 실패 시 자동으로 터미널을 복원합니다. 초안 텍스트, 첨부 파일, 대기열 메시지는 새로고침과 서버 재시작 후에도 보존됩니다.',
+        'iTerm2 입력 전후로 터미널 화면을 반드시 검증하며 상태가 불명확하면 즉시 중단하고 알립니다. 절전되거나 종료된 세션도 터미널을 새로 열지 않고 <code>claude --resume -p</code> / <code>agy --conversation -p</code>로 전송하며, 실패 시 자동으로 터미널을 복원합니다. 편집 중인 대기열 메시지는 즉시 자동 전송에서 분리·일시 중지되어 미완성 내용 오발송과 후속 메시지 차단을 막아 주며 수동 일시 중지/재개도 지원합니다. 초안 텍스트, 첨부 파일, 대기열 메시지는 새로고침과 서버 재시작 후에도 보존됩니다.',
       'safety.2.h3': '완전 읽기 전용 · Passkey 인증 · 모바일 LAN 자동 스캔',
       'safety.2.p':
         '<code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, <code>~/.local/share/opencode</code>는 철저히 읽기 전용입니다. 연결 전 외부 <code>/app</code>은 메신저 미리보기 화면과 Wi-Fi/Bluetooth 스타일의 주변 서버 스캔 목록, 자동 연결 요청 상태 및 클라이언트 기기/IP를 표시하며, 호스트에서 LAN 자동 허용 또는 매번 확인 정책과 즉시 철회·차단을 설정할 수 있습니다.',
@@ -380,9 +388,9 @@
       'safety.4.h3': '개발자를 위해 다듬은 메신저 입력 경험',
       'safety.4.p':
         '최대 높이를 설정할 수 있는 여러 줄 자동 확장 입력창, <code>!명령어</code> 로컬 셸 실행 모드(실시간 출력·중지·다시 실행·AI 원클릭 인용 지원), <code>/</code> 입력 또는 버튼으로 열리는 <code>/model</code>·<code>/mode</code>·<code>/theme</code> 인터랙티브 팝업 및 내장/로컬 스킬 자동 완성, GNU Readline(<code>Ctrl+A/E/K/U/W/Y/P/N</code>), 기본 Insert 모드의 Vim 모드(<code>Esc</code>로 Normal 진입, 한글/CJK IME 조합 완벽 보호), 인라인 <code>```</code>·<code>`code`</code> 구문 강조, 입력창 바로 위의 모델·권한 전환, <code>Enter</code>/<code>Shift+Enter</code> 전송 설정, 모달 없는 새 대화 스레드, 드래그 앤 드롭 첨부 유지, 대화방별 메신저 테마 및 기본 테마 설정, 세션별 자동 아바타 및 이름(설정에서 사이드바·대화창 개별 켜기/끄기 지원), 하단 Status Bar 총 사용량 요약, 4개 언어(번체중문/영어/일본어/한국어) UI를 지원합니다.',
-      'safety.5.h3': '멀티 툴 어댑터와 듀얼 모드 MCP',
+      'safety.5.h3': '플러그인형 멀티 툴 어댑터와 듀얼 모드 MCP',
       'safety.5.p':
-        'Claude Code, Codex, Antigravity(<code>agy</code>), opencode 읽기 전용 어댑터를 내장하며, 로컬 MCP(stdio/HTTP)와 이 페이지의 WebMCP를 제공하되 AI 에이전트의 임의 답장이나 권한 승인은 엄격히 금지합니다.',
+        'Claude Code·Codex·Antigravity(<code>agy</code>)·opencode·<strong>Grok CLI</strong> 읽기 전용 어댑터를 기본 내장하며, <code>~/.ai-chat/adapters/*.json</code> 선언형 JSON이나 <code>~/.ai-chat/plugins/*.mjs</code> 플러그인을 추가하면 코어 수정 없이 새 AI CLI 에이전트를 바로 연결할 수 있습니다. 로컬 MCP(stdio/HTTP)와 WebMCP를 제공하며 AI의 임의 답장·권한 승인은 엄격히 금지합니다.',
       'quickstart.h2': '빠른 시작 및 실행 모드',
       'footer.cov': 'covpages 커버리지',
       'arch.h1': '기술 아키텍처',

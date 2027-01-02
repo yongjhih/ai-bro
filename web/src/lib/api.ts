@@ -1,4 +1,5 @@
 import type {
+  AdapterManifest,
   AppSettings,
   AuthOriginsResponse,
   DiscoveredSkill,
@@ -186,6 +187,12 @@ export const api = {
       body: JSON.stringify(origin ? { origin } : {}),
     }),
   tree: () => request<WorkspaceTree>('/api/tree'),
+  adapters: () =>
+    request<{
+      adapters: AdapterManifest[];
+      pluginDirs: { json: string; plugins: string };
+      errors: Array<{ file: string; error: string }>;
+    }>('/api/adapters'),
   skills: (projectPath?: string | null) => {
     const qs = projectPath ? `?projectPath=${encodeURIComponent(projectPath)}` : '';
     return request<{ skills: DiscoveredSkill[] }>(`/api/skills${qs}`);
@@ -232,7 +239,15 @@ export const api = {
       `/api/sessions/${encodeURIComponent(id)}/control`,
       { method: 'POST', body: JSON.stringify(action) },
     ),
-  patchQueueItem: (id: string, patch: { text?: string; retry?: boolean }) =>
+  patchQueueItem: (
+    id: string,
+    patch: {
+      text?: string;
+      retry?: boolean;
+      paused?: boolean;
+      pausedReason?: 'editing' | 'manual' | null;
+    },
+  ) =>
     request<{ ok: boolean; item: unknown }>(`/api/queue/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -297,7 +312,7 @@ export const api = {
     }),
   createSession: (payload: {
     projectPath: string;
-    adapterId: 'claude-code' | 'agy' | 'codex' | 'opencode';
+    adapterId: string;
     prompt?: string;
     mode?: 'headless' | 'terminal';
     model?: string;
