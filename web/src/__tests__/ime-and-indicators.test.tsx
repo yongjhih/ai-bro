@@ -3322,9 +3322,14 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
   });
 
   it('assigns deterministic session avatars & persona names in sidebar and chat window, toggleable in Settings', async () => {
-    const p1 = getSessionPersona('agy:demo-avatar-1');
-    const p1Again = getSessionPersona('agy:demo-avatar-1');
-    expect(p1.name).toBe(p1Again.name);
+    const pUuid = getSessionPersona('agy:132fd3ed-62fc-4145-a6a7-9a69b066b5bf');
+    expect(pUuid.shortId).toBe('132fd3ed');
+    expect(pUuid.name).toBe('132fd3ed');
+
+    const p1 = getSessionPersona('agy:demo-avatar-1', null, 'Avatar Sidebar Test');
+    const p1Again = getSessionPersona('agy:demo-avatar-1', null, 'Avatar Sidebar Test');
+    expect(p1.name).toBe('Avatar Sidebar Test');
+    expect(p1.shortId).toBe('demo-avatar-1');
     expect(p1.palette.id).toBe(p1Again.palette.id);
     expect(p1.variant).toBe(p1Again.variant);
 
@@ -3471,9 +3476,26 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       />,
     );
     expect(screen.getByTestId('chat-header-avatar')).toBeTruthy();
-    expect(screen.getByTestId('chat-header-persona-name').textContent).toBe(p1.name);
+    expect(screen.getByTestId('chat-header-persona-name').textContent).toBe(`#${p1.shortId}`);
     expect(screen.getByTestId('chat-msg-avatar-m-ai-1')).toBeTruthy();
-    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe(p1.name);
+    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe('Avatar Sidebar Test');
+
+    rerenderChat(
+      <ConversationPane
+        session={{ ...sess, avatar: { name: 'Custom Nick' } }}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={true}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('chat-header-persona-name').textContent).toBe('Custom Nick');
+    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe('Custom Nick');
 
     rerenderChat(
       <ConversationPane

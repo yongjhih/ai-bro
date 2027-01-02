@@ -14,7 +14,6 @@ import { SessionAvatar } from '@/components/SessionAvatar';
 import {
   AVATAR_PALETTES,
   AVATAR_VARIANTS,
-  PERSONA_NAMES,
   QUICK_AVATAR_EMOJIS,
   getSessionPersona,
   type SessionAvatarVariant,
@@ -27,6 +26,7 @@ import { cn } from '@/lib/utils';
 interface AvatarPersonaDialogProps {
   open: boolean;
   sessionId: string;
+  sessionTitle?: string | null;
   avatar?: SessionAvatarOverride | null;
   locale: Locale;
   onOpenChange: (open: boolean) => void;
@@ -36,6 +36,7 @@ interface AvatarPersonaDialogProps {
 export function AvatarPersonaDialog({
   open,
   sessionId,
+  sessionTitle,
   avatar,
   locale,
   onOpenChange,
@@ -43,8 +44,8 @@ export function AvatarPersonaDialog({
 }: AvatarPersonaDialogProps) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
-  const basePersona = getSessionPersona(sessionId);
-  const currentPersona = getSessionPersona(sessionId, avatar);
+  const basePersona = getSessionPersona(sessionId, null, sessionTitle);
+  const currentPersona = getSessionPersona(sessionId, avatar, sessionTitle);
 
   const [name, setName] = useState(currentPersona.name);
   const [variant, setVariant] = useState<SessionAvatarVariant>(currentPersona.variant);
@@ -54,25 +55,23 @@ export function AvatarPersonaDialog({
 
   useEffect(() => {
     if (!open) return;
-    const cur = getSessionPersona(sessionId, avatar);
+    const cur = getSessionPersona(sessionId, avatar, sessionTitle);
     setName(cur.name);
     setVariant(cur.variant);
     setPaletteId(cur.palette.id);
     setEmoji(cur.emoji);
-  }, [open, sessionId, avatar]);
+  }, [open, sessionId, sessionTitle, avatar]);
 
   const previewOverride: SessionAvatarOverride = {
-    name: name.trim() || basePersona.name,
+    name: name.trim() || basePersona.defaultName,
     variant,
     palette: paletteId,
     emoji,
   };
 
   const handleRandomize = () => {
-    const nextName = PERSONA_NAMES[Math.floor(Math.random() * PERSONA_NAMES.length)];
     const nextPalette = AVATAR_PALETTES[Math.floor(Math.random() * AVATAR_PALETTES.length)].id;
     const nextVariant = AVATAR_VARIANTS[Math.floor(Math.random() * AVATAR_VARIANTS.length)];
-    setName(nextName);
     setPaletteId(nextPalette);
     setVariant(nextVariant);
     setEmoji(null);
@@ -82,8 +81,10 @@ export function AvatarPersonaDialog({
     setSaving(true);
     try {
       const trimmedName = name.trim().slice(0, 32);
+      const customName =
+        trimmedName && trimmedName !== basePersona.defaultName ? trimmedName : null;
       const isDefault =
-        (!trimmedName || trimmedName === basePersona.name) &&
+        !customName &&
         variant === basePersona.variant &&
         paletteId === basePersona.palette.id &&
         !emoji;
@@ -92,7 +93,7 @@ export function AvatarPersonaDialog({
         isDefault
           ? null
           : {
-              name: trimmedName || null,
+              name: customName,
               variant,
               palette: paletteId,
               emoji: emoji || null,

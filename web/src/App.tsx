@@ -609,6 +609,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
         <AvatarPersonaDialog
           open={Boolean(editingAvatarSession)}
           sessionId={editingAvatarSession.id}
+          sessionTitle={editingAvatarSession.title}
           avatar={editingAvatarSession.avatar}
           locale={locale}
           onOpenChange={(open) => {

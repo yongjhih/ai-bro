@@ -512,25 +512,27 @@ export function SidebarTree({
                                   e.stopPropagation();
                                   onEditSessionAvatar(s);
                                 }}
-                                title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                title={`${getSessionPersona(s.id, s.avatar, s.title).name} · ${t.avatarClickToEdit}`}
                                 aria-label={t.avatarClickToEdit}
                                 className="mt-0.5 shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                               >
                                 <SessionAvatar
                                   sessionId={s.id}
+                                  sessionTitle={s.title}
                                   override={s.avatar}
                                   size="md"
                                   testId={`sidebar-session-avatar-${s.id}`}
-                                  title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                  title={`${getSessionPersona(s.id, s.avatar, s.title).name} · ${t.avatarClickToEdit}`}
                                 />
                               </button>
                             ) : (
                               <SessionAvatar
                                 sessionId={s.id}
+                                sessionTitle={s.title}
                                 override={s.avatar}
                                 size="md"
                                 testId={`sidebar-session-avatar-${s.id}`}
-                                title={`${getSessionPersona(s.id, s.avatar).name} · ${s.title}`}
+                                title={`${getSessionPersona(s.id, s.avatar, s.title).name} · ${s.title}`}
                                 className="mt-0.5"
                               />
                             ))}
@@ -649,6 +651,7 @@ export function SidebarTree({
                                     {showAvatars && (
                                       <SessionAvatar
                                         sessionId={sub.id}
+                                        sessionTitle={sub.title}
                                         override={sub.avatar}
                                         size="xs"
                                         testId={`sidebar-subagent-avatar-${sub.id}`}
@@ -873,25 +876,27 @@ export function SidebarTree({
                                         e.stopPropagation();
                                         onEditSessionAvatar(s);
                                       }}
-                                      title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                      title={`${getSessionPersona(s.id, s.avatar, s.title).name} · ${t.avatarClickToEdit}`}
                                       aria-label={t.avatarClickToEdit}
                                       className="mt-0.5 shrink-0 rounded-full transition-transform hover:scale-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                     >
                                       <SessionAvatar
                                         sessionId={s.id}
+                                        sessionTitle={s.title}
                                         override={s.avatar}
                                         size="md"
                                         testId={`sidebar-session-avatar-${s.id}`}
-                                        title={`${getSessionPersona(s.id, s.avatar).name} · ${t.avatarClickToEdit}`}
+                                        title={`${getSessionPersona(s.id, s.avatar, s.title).name} · ${t.avatarClickToEdit}`}
                                       />
                                     </button>
                                   ) : (
                                     <SessionAvatar
                                       sessionId={s.id}
+                                      sessionTitle={s.title}
                                       override={s.avatar}
                                       size="md"
                                       testId={`sidebar-session-avatar-${s.id}`}
-                                      title={`${getSessionPersona(s.id, s.avatar).name} · ${s.title}`}
+                                      title={`${getSessionPersona(s.id, s.avatar, s.title).name} · ${s.title}`}
                                       className="mt-0.5"
                                     />
                                   ))}
