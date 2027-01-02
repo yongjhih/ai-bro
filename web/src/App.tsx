@@ -101,6 +101,7 @@ export default function App() {
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [pendingConsent, setPendingConsent] = useState<PendingOriginRequest | null>(null);
   const [newSessionPreset, setNewSessionPreset] = useState<NewSessionPreset | null>(null);
+  const [searchInitialQuery, setSearchInitialQuery] = useState('');
   const [authorizeRouteReq, setAuthorizeRouteReq] = useState<PendingOriginRequest | null>(() => {
     if (isRemoteHost()) return null;
     if (stripBase(window.location.pathname) === '/authorize') {
@@ -677,6 +678,11 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
               onEditSessionAvatar={(s) => setEditingAvatarSession(s)}
               onSelectSession={(id) => handleSelectSession(id)}
               onSelectView={handleSelectView}
+              onOpenAdvancedSearch={(q) => {
+                setSearchInitialQuery(q);
+                navigate('/search', 'search', activeSessionId);
+                if (viewport.isPhone) setSidebarOpen(false);
+              }}
               onChangeLocale={handleChangeLocale}
               onToggleTheme={() => setDark((d) => !d)}
               onOpenSettings={() => setSettingsDialogOpen(true)}
@@ -762,6 +768,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
               locale={locale}
               isPhone={viewport.isPhone}
               activeSessionId={activeSessionId}
+              initialQuery={searchInitialQuery}
               onToggleSidebar={() => setSidebarOpen((v) => !v)}
               onJumpToSession={(sid, mid) => handleSelectSession(sid, mid)}
             />

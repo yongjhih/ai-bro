@@ -944,14 +944,10 @@ export function RemoteConnectGate({
           </div>
 
           {/* Muted Messenger Navigation Strip */}
-          <div className="grid grid-cols-4 gap-1 border-b px-2 py-1.5 opacity-60">
+          <div className="grid grid-cols-3 gap-1 border-b px-2 py-1.5 opacity-60">
             <div className="flex flex-col items-center gap-0.5 rounded-md bg-accent/70 py-1.5 text-[10px] font-medium text-foreground">
               <MessageSquare className="size-3.5" />
               <span className="truncate">{t.navChats}</span>
-            </div>
-            <div className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px] text-muted-foreground">
-              <Search className="size-3.5" />
-              <span className="truncate">{t.navSearch}</span>
             </div>
             <div className="flex flex-col items-center gap-0.5 rounded-md py-1.5 text-[10px] text-muted-foreground">
               <BarChart3 className="size-3.5" />

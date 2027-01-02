@@ -4289,8 +4289,9 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     }
   });
 
-  it('renders floating translucent MobileBottomDock on mobile, hides top sidebar nav strip, and switches views cleanly', () => {
+  it('renders 3-tab floating MobileBottomDock without standalone Search, reveals Advanced button on search input, and separates Recent/Projects list grouping', () => {
     const selectedViews: string[] = [];
+    const advancedQueries: string[] = [];
     const { rerender } = render(
       <>
         <SidebarTree
@@ -4305,6 +4306,7 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
           dark={true}
           onSelectSession={() => {}}
           onSelectView={(v) => selectedViews.push(v)}
+          onOpenAdvancedSearch={(q) => advancedQueries.push(q)}
           onToggleTheme={() => {}}
           onAddTodo={async () => {}}
           onToggleTodo={async () => {}}
@@ -4321,15 +4323,29 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
 
     // Mobile full-width sidebar hides redundant top nav strip
     expect(screen.queryByTestId('sidebar-top-nav')).toBeNull();
-    // Floating bottom dock shows all 4 primary tabs + waiting badge
+    // Floating bottom dock has 3 primary tabs (no standalone Search tab)
     expect(screen.getByTestId('mobile-bottom-dock')).toBeTruthy();
+    expect(screen.queryByTestId('mobile-dock-tab-search')).toBeNull();
     expect(screen.getByTestId('mobile-dock-tab-chat').getAttribute('aria-current')).toBe('page');
     expect(screen.getByTestId('mobile-dock-waiting-badge').textContent).toBe('3');
+
+    // Advanced search button is hidden when search box is empty, appears as soon as user types
+    expect(screen.queryByTestId('sidebar-advanced-search-btn')).toBeNull();
+    const searchInput = screen.getByTestId('sidebar-search-input') as HTMLInputElement;
+    fireEvent.change(searchInput, { target: { value: 'passkey' } });
+    fireEvent.click(screen.getByTestId('sidebar-advanced-search-btn'));
+    expect(advancedQueries).toEqual(['passkey']);
+
+    // Recent / By-Project segmented control sits in its own list-controls row (decoupled from search)
+    expect(screen.getByTestId('sidebar-list-controls')).toBeTruthy();
+    const projectsBtn = screen.getByTestId('sidebar-group-projects');
+    fireEvent.click(projectsBtn);
+    expect(projectsBtn.getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(screen.getByTestId('mobile-dock-tab-usage'));
     expect(selectedViews).toEqual(['usage']);
 
-    // Desktop sidebar (mobileFullWidth=false) still renders top nav strip
+    // Desktop sidebar (mobileFullWidth=false) still renders 3-tab top nav strip
     rerender(
       <SidebarTree
         open={true}
@@ -4350,5 +4366,6 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       />,
     );
     expect(screen.getByTestId('sidebar-top-nav')).toBeTruthy();
+    window.localStorage.removeItem('ai-chat:sidebar-group-mode');
   });
 });

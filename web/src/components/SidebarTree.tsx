@@ -16,9 +16,11 @@ import {
   Plus,
   Search,
   Settings,
+  SlidersHorizontal,
   SquarePen,
   Sun,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -59,6 +61,7 @@ interface SidebarTreeProps {
   onEditSessionAvatar?: (session: SessionSummary) => void;
   onSelectSession: (id: string) => void;
   onSelectView: (view: AppView) => void;
+  onOpenAdvancedSearch?: (query: string) => void;
   onToggleLocale?: () => void;
   onChangeLocale?: (locale: Locale) => void;
   onToggleTheme: () => void;
@@ -97,6 +100,7 @@ export function SidebarTree({
   onEditSessionAvatar,
   onSelectSession,
   onSelectView,
+  onOpenAdvancedSearch,
   onToggleLocale,
   onChangeLocale,
   onToggleTheme,
@@ -194,7 +198,6 @@ export function SidebarTree({
 
   const navItems: Array<{ view: AppView; label: string; Icon: typeof MessageSquare }> = [
     { view: 'chat', label: t.navChats, Icon: MessageSquare },
-    { view: 'search', label: t.navSearch, Icon: Search },
     { view: 'usage', label: t.navUsage, Icon: BarChart3 },
     { view: 'ai-chat', label: t.navAiChat, Icon: Bot },
   ];
@@ -318,9 +321,11 @@ export function SidebarTree({
 
         {/* Navigation strip (desktop/foldable/tablet sidebar; phones use floating MobileBottomDock) */}
         {!mobileFullWidth && (
-          <div className="grid grid-cols-4 gap-1 px-2.5 pb-2" data-testid="sidebar-top-nav">
+          <div className="grid grid-cols-3 gap-1 px-2.5 pb-2" data-testid="sidebar-top-nav">
             {navItems.map(({ view, label, Icon }) => {
-              const active = activeView === view;
+              const active =
+                activeView === view ||
+                (view === 'chat' && (activeView === 'search' || activeView === 'hibernation'));
               return (
                 <button
                   key={view}
@@ -341,11 +346,12 @@ export function SidebarTree({
           </div>
         )}
 
-        {/* Quick filter input + Recent / By-Project switcher */}
-        <div className="flex items-center gap-1.5 px-2.5 pb-2">
-          <div className="relative flex-1">
+        {/* Dedicated full-width quick filter & on-demand Advanced Search escalation */}
+        <div className="px-2.5 pb-2">
+          <div className="relative flex items-center">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
+              data-testid="sidebar-search-input"
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
               {...compositionProps}
@@ -354,31 +360,46 @@ export function SidebarTree({
                 if (e.key === 'Escape' && quickQuery) {
                   e.stopPropagation();
                   setQuickQuery('');
+                } else if (e.key === 'Enter' && quickQuery.trim()) {
+                  e.preventDefault();
+                  if (onOpenAdvancedSearch) onOpenAdvancedSearch(quickQuery.trim());
+                  else onSelectView('search');
                 }
               }}
               placeholder={t.searchPlaceholder}
-              className="h-8 bg-background pl-8 text-xs"
+              className={cn(
+                'h-9 bg-background pl-8 text-xs sm:h-8',
+                quickQuery.trim() ? 'pr-[5.75rem]' : 'pr-3',
+              )}
             />
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 shrink-0 gap-1 px-2 text-[11px]"
-            onClick={() => setGroupMode((m) => (m === 'recent' ? 'projects' : 'recent'))}
-            title={groupMode === 'recent' ? t.sortByProject : t.sortRecent}
-          >
-            {groupMode === 'recent' ? (
-              <>
-                <ListOrdered className="size-3.5" />
-                <span>{t.sortRecent}</span>
-              </>
-            ) : (
-              <>
-                <FolderGit2 className="size-3.5" />
-                <span>{t.sortByProject}</span>
-              </>
+            {quickQuery.trim() && (
+              <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-1">
+                <button
+                  type="button"
+                  data-testid="sidebar-clear-search-btn"
+                  onClick={() => setQuickQuery('')}
+                  title={t.clearSearch}
+                  aria-label={t.clearSearch}
+                  className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-3" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="sidebar-advanced-search-btn"
+                  onClick={() => {
+                    if (onOpenAdvancedSearch) onOpenAdvancedSearch(quickQuery.trim());
+                    else onSelectView('search');
+                  }}
+                  title={t.advancedSearchTitle}
+                  className="inline-flex h-6 items-center gap-1 rounded-md bg-primary/12 px-2 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20"
+                >
+                  <SlidersHorizontal className="size-2.5 shrink-0" />
+                  <span>{t.advancedSearch}</span>
+                </button>
+              </div>
             )}
-          </Button>
+          </div>
         </div>
 
         {/* Filter pills */}
@@ -469,6 +490,54 @@ export function SidebarTree({
         )}
 
         <Separator />
+
+        {/* List-organization bar directly bound to the session list below (decoupled from Search!) */}
+        <div
+          data-testid="sidebar-list-controls"
+          className="flex items-center justify-between gap-2 px-3 pt-2 pb-1 text-[11px] text-muted-foreground"
+        >
+          <span className="truncate font-medium tabular-nums">
+            {groupMode === 'recent'
+              ? `${t.navChats} (${recentSessions.length})`
+              : `${t.projects} (${filteredProjects.length})`}
+          </span>
+          <div
+            role="group"
+            aria-label={locale === 'zh-TW' ? '對話排列方式' : locale === 'ja' ? '表示形式' : locale === 'ko' ? '목록 정렬' : 'List grouping'}
+            className="inline-flex shrink-0 items-center rounded-md border border-border/75 bg-background/70 p-0.5"
+          >
+            <button
+              type="button"
+              data-testid="sidebar-group-recent"
+              aria-pressed={groupMode === 'recent'}
+              onClick={() => setGroupMode('recent')}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-[5px] px-2 py-0.5 text-[11px] font-medium transition-colors',
+                groupMode === 'recent'
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <ListOrdered className="size-3 shrink-0" />
+              <span>{t.sortRecent}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="sidebar-group-projects"
+              aria-pressed={groupMode === 'projects'}
+              onClick={() => setGroupMode('projects')}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-[5px] px-2 py-0.5 text-[11px] font-medium transition-colors',
+                groupMode === 'projects'
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <FolderGit2 className="size-3 shrink-0" />
+              <span>{t.sortByProject}</span>
+            </button>
+          </div>
+        </div>
 
         {/* Project + Session + Todo Tree */}
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
