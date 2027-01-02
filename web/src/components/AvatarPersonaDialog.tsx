@@ -27,6 +27,7 @@ interface AvatarPersonaDialogProps {
   open: boolean;
   sessionId: string;
   sessionTitle?: string | null;
+  isRenamed?: boolean;
   avatar?: SessionAvatarOverride | null;
   locale: Locale;
   onOpenChange: (open: boolean) => void;
@@ -37,6 +38,7 @@ export function AvatarPersonaDialog({
   open,
   sessionId,
   sessionTitle,
+  isRenamed = false,
   avatar,
   locale,
   onOpenChange,
@@ -44,8 +46,8 @@ export function AvatarPersonaDialog({
 }: AvatarPersonaDialogProps) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
-  const basePersona = getSessionPersona(sessionId, null, sessionTitle);
-  const currentPersona = getSessionPersona(sessionId, avatar, sessionTitle);
+  const basePersona = getSessionPersona(sessionId, null, sessionTitle, isRenamed);
+  const currentPersona = getSessionPersona(sessionId, avatar, sessionTitle, isRenamed);
 
   const [name, setName] = useState(currentPersona.name);
   const [variant, setVariant] = useState<SessionAvatarVariant>(currentPersona.variant);
@@ -55,12 +57,12 @@ export function AvatarPersonaDialog({
 
   useEffect(() => {
     if (!open) return;
-    const cur = getSessionPersona(sessionId, avatar, sessionTitle);
+    const cur = getSessionPersona(sessionId, avatar, sessionTitle, isRenamed);
     setName(cur.name);
     setVariant(cur.variant);
     setPaletteId(cur.palette.id);
     setEmoji(cur.emoji);
-  }, [open, sessionId, sessionTitle, avatar]);
+  }, [open, sessionId, sessionTitle, isRenamed, avatar]);
 
   const previewOverride: SessionAvatarOverride = {
     name: name.trim() || basePersona.defaultName,
