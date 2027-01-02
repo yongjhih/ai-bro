@@ -151,6 +151,15 @@ export async function startDetachedDaemon(config, binPath) {
   if (config.openaiCompat) {
     daemonArgs.push('--openai-compat');
   }
+  if (Array.isArray(config.allowedRoots) && config.allowedRoots.length > 0) {
+    daemonArgs.push('--allow-root', config.allowedRoots.join(','));
+  }
+  if (Array.isArray(config.denyPatterns) && config.denyPatterns.length > 0) {
+    daemonArgs.push('--deny-pattern', config.denyPatterns.join(','));
+  }
+  if (config.allowLanShell) {
+    daemonArgs.push('--allow-lan-shell');
+  }
 
   const child = spawn(process.execPath, daemonArgs, {
     detached: true,

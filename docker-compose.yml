@@ -1,0 +1,58 @@
+# Hardened Docker Compose deployment for LAN / Phone access to ai-chat.
+#
+# Security posture:
+#   - Root filesystem is READ-ONLY (`read_only: true`) with no-exec `/tmp` tmpfs
+#   - All Linux capabilities dropped (`cap_drop: [ALL]`) + `no-new-privileges:true`
+#   - Non-root `node` user + strict memory/CPU/PID limits
+#   - AI agent transcripts mounted strictly READ-ONLY (`:ro`)
+#   - Host `~/.ssh`, `~/.aws`, `~/Library/Keychains`, and host `/` are NEVER mounted
+#   - `AI_CHAT_ALLOWED_ROOTS=/workspace` restricts workspace & preview access strictly to `/workspace`
+#   - Built-in sensitive file denylist blocks `.env`, `*.pem`, `*.key`, `auth.json`, etc. (with symlink check)
+#
+# Usage:
+#   AI_CHAT_WORKSPACE_DIR=~/works docker compose up -d --build
+#   # Optional: allow `!` shell inside the sandboxed container from LAN/phone:
+#   AI_CHAT_ALLOW_LAN_SHELL=1 AI_CHAT_WORKSPACE_DIR=~/works docker compose up -d
+
+services:
+  ai-chat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ai-chat:local
+    container_name: ai-chat
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: 2.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    ports:
+      - "3847:3847"
+    environment:
+      AI_CHAT_HOME: /data/ai-chat
+      AI_CHAT_CLAUDE_HOME: /data/claude
+      AI_CHAT_CODEX_HOME: /data/codex
+      AI_CHAT_AGY_HOME: /data/agy
+      AI_CHAT_OPENCODE_HOME: /data/opencode/storage/session
+      AI_CHAT_GROK_HOME: /data/grok/sessions
+      AI_CHAT_TLS: "1"
+      AI_CHAT_ALLOWED_ROOTS: /workspace
+      AI_CHAT_ALLOW_LAN_SHELL: ${AI_CHAT_ALLOW_LAN_SHELL:-0}
+      AI_CHAT_DENY_PATTERNS: ${AI_CHAT_DENY_PATTERNS:-}
+    volumes:
+      # Writable ONLY for ai-chat's own state, uploads, passkey auth, and local TLS CA
+      - ${AI_CHAT_DATA_DIR:-~/.ai-chat}:/data/ai-chat:rw
+      # Optional workspace directory (mount :ro if you only need read-only monitoring + preview)
+      - ${AI_CHAT_WORKSPACE_DIR:-.}:/workspace:${AI_CHAT_WORKSPACE_MODE:-ro}
+      # Strictly READ-ONLY AI tool transcript mounts
+      - ${AI_CHAT_CLAUDE_HOST_DIR:-~/.claude}:/data/claude:ro
+      - ${AI_CHAT_CODEX_HOST_DIR:-~/.codex}:/data/codex:ro
+      - ${AI_CHAT_AGY_HOST_DIR:-~/.gemini/antigravity-cli/brain}:/data/agy:ro
+      - ${AI_CHAT_OPENCODE_HOST_DIR:-~/.local/share/opencode}:/data/opencode:ro
+      - ${AI_CHAT_GROK_HOST_DIR:-~/.grok}:/data/grok:ro
