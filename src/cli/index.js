@@ -35,7 +35,7 @@ function parseArgs(argv) {
       } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
         const next = argv[i + 1];
         // Boolean flags that don't take values
-        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'idle', 'log', 'keep-terminal'].includes(key)) {
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'lan', 'idle', 'log', 'keep-terminal'].includes(key)) {
           flags[key] = true;
         } else {
           flags[key] = next;
@@ -79,7 +79,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
   const { command, args, flags } = parseArgs(argv);
   const serveWeb = !(flags['no-web'] || flags['api-only']);
   const config = resolveConfig({
-    host: flags.host,
+    host: flags.host || (flags.lan ? '0.0.0.0' : undefined),
     port: flags.port ? Number(flags.port) : undefined,
     webPort: flags['web-port'] !== undefined ? Number(flags['web-port']) : undefined,
     serveWeb,
@@ -106,7 +106,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     io.stdout.write(`ai-chat ${config.version} — Messenger for concurrent AI coding sessions
 
 Usage:
-  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--port 3847] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
+  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
   ai-chat list [--waiting] [--unread] [--json]
   ai-chat show <sessionId> [--tail 20] [--json]
   ai-chat search <query> [--session <id>] [--json]
@@ -169,6 +169,9 @@ Usage:
           ? `Restarted ai-chat serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
           : `Restarted ai-chat serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
       );
+      if (Array.isArray(res.lanUrls) && res.lanUrls.length > 0) {
+        io.stdout.write(`LAN URLs (phone/remote): ${res.lanUrls.join(', ')}\n`);
+      }
       return 0;
     }
 
@@ -190,6 +193,9 @@ Usage:
           ? `Started ai-chat serve (pid ${res.pid}) — API: ${res.url}, WebApp: ${res.webUrl}\n`
           : `Started ai-chat serve (pid ${res.pid}) at ${res.url}${res.mode === 'api-only' ? ' (api-only)' : ''}\n`,
       );
+      if (Array.isArray(res.lanUrls) && res.lanUrls.length > 0) {
+        io.stdout.write(`LAN URLs (phone/remote): ${res.lanUrls.join(', ')}\n`);
+      }
       if (shouldAutoOpen && res.webUrl) {
         openUrlCrossPlatform(res.webUrl);
       }
@@ -206,6 +212,9 @@ Usage:
       io.stdout.write(
         `ai-chat serve listening on ${addr.apiUrl}${addr.webUrl ? '' : ' (api-only, no webapp)'} (pid ${process.pid})\n`,
       );
+    }
+    if (Array.isArray(addr.lanUrls) && addr.lanUrls.length > 0) {
+      io.stdout.write(`LAN URLs (phone/remote): ${addr.lanUrls.join(', ')}\n`);
     }
     if (shouldAutoOpen && addr.webUrl) {
       openUrlCrossPlatform(addr.webUrl);

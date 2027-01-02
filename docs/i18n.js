@@ -53,9 +53,9 @@
       'safety.1.h3': '寧可不送，也不要送錯；休眠也能無頭續聊',
       'safety.1.p':
         '打字進 iTerm2 前後都會讀取並判定終端畫面；狀態不明確就立即停止並回報。休眠或已結束的對話可透過 <code>claude --resume -p</code>／<code>agy --conversation -p</code> 無頭掛上送訊（不需重開終端），若無頭失敗則自動恢復終端避免漏訊。草稿文字、附件與排隊訊息重整與重啟後皆不遺失。',
-      'safety.2.h3': '嚴格唯讀、Passkey 授權與可撤銷閉鎖保護',
+      'safety.2.h3': '嚴格唯讀、Passkey 授權與手機區網自動掃描',
       'safety.2.p':
-        '對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線會自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。',
+        '對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 與 <code>~/.local/share/opencode</code> 全程唯讀；所有可變狀態只寫入 <code>~/.ai-chat</code>。外部 <code>/app</code> 連線支援同 Wi-Fi 區網自動掃描（搭配 <code>ai-chat serve --lan</code> 與 Private Network Access），自動彈出本機授權視窗並啟用 Passkey；本機隨時可撤銷單一連線、Passkey 或整個網站，並設定防轟炸閉鎖期或永久封鎖與查閱請求紀錄。',
       'safety.3.h3': '獨立三軸標記、一鍵休眠與單對話增量搜尋',
       'safety.3.p':
         '「待處理狀態」、「未讀」、「已休眠」三者互相獨立不互蓋；一鍵休眠閒置終端可釋放數 GB 記憶體並保留完整叫回紀錄；支援單對話角色篩選（預設排除思考步驟）增量搜尋與點擊精準定位、通用跳至終端機（cmux／iTerm2／Terminal.app）與捲動鎖定新訊提示。',
@@ -131,9 +131,9 @@
       'safety.1.h3': 'Never send wrong—and keep chatting headlessly even when hibernated',
       'safety.1.p':
         'Every iTerm2 injection inspects the live screen before and after typing; ambiguous states halt immediately. Hibernated or ended sessions deliver headlessly via <code>claude --resume -p</code> or <code>agy --conversation -p</code> without opening a terminal (falling back to terminal restore if needed). Draft text, draft attachments, and queued messages survive refreshes and server restarts.',
-      'safety.2.h3': 'Strictly read-only transcripts, Passkey auth &amp; revocable lockouts',
+      'safety.2.h3': 'Read-only transcripts, Passkey auth &amp; LAN auto-discovery for phones',
       'safety.2.p':
-        'Never writes to <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, or <code>~/.local/share/opencode</code>; all mutable state stays in <code>~/.ai-chat</code>. Remote <code>/app</code> access triggers an automatic local approval prompt + WebAuthn Passkey login; revoke any session, Passkey, or origin anytime with anti-spam cooldowns or permanent blocks and full request history.',
+        'Never writes to <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, or <code>~/.local/share/opencode</code>; all mutable state stays in <code>~/.ai-chat</code>. Remote <code>/app</code> auto-scans the local Wi-Fi LAN (pair with <code>ai-chat serve --lan</code> &amp; Private Network Access) and triggers local approval + WebAuthn Passkey login; revoke any session, Passkey, or origin anytime with anti-spam cooldowns or permanent blocks.',
       'safety.3.h3': 'Orthogonal indicators, one-click hibernation &amp; incremental in-session search',
       'safety.3.p':
         'Attention state, unread, and hibernated are rendered independently without occluding one another. Hibernate idle terminals in one click to reclaim gigabytes of RAM with a full wake log; search within any conversation by role (excluding thinking by default) with click-to-jump, universal jump-to-terminal (cmux/iTerm2/Terminal.app), and scroll-lock new-message pills.',
@@ -209,9 +209,9 @@
       'safety.1.h3': '誤送信するくらいなら送らない。休止中でもヘッドレスで継続',
       'safety.1.p':
         'iTerm2 入力の前後で画面状態を必ず検証し、曖昧な場合は即座に停止して通知します。休止中・終了済みセッションでも <code>claude --resume -p</code>／<code>agy --conversation -p</code> でターミナルを開かず送信でき、失敗時は自動でターミナルを復元。下書き・添付ファイル・キューも再読み込みや再起動をまたいで保持されます。',
-      'safety.2.h3': '完全読み取り専用・Passkey 認証・即時失効とクールダウン保護',
+      'safety.2.h3': '完全読み取り専用・Passkey 認証・スマホ向け LAN 自動スキャン',
       'safety.2.p':
-        '<code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code>、<code>~/.local/share/opencode</code> は完全読み取り専用。可変状態は <code>~/.ai-chat</code> のみに保存します。外部 <code>/app</code> 接続時は自動でローカル承認と Passkey 認証を起動し、セッション／Passkey／サイト単位の即時失効とスパム防止クールダウン・永久ブロック・申請履歴に対応します。',
+        '<code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code>、<code>~/.local/share/opencode</code> は完全読み取り専用。外部 <code>/app</code> は同一 Wi-Fi 上のサーバーを自動スキャン（<code>ai-chat serve --lan</code>＋Private Network Access 対応）してローカル承認と Passkey 認証を起動し、セッション／Passkey／サイト単位の即時失効とクールダウン保護に対応します。',
       'safety.3.h3': '独立3軸インジケーター・ワンクリック休止・会話内増分検索',
       'safety.3.p':
         '「待機状態」「未読」「休止中」は互いに上書きせず独立表示。アイドル端末をワンクリックで休止して数GBのメモリを解放でき、復帰履歴も保持します。ロール絞り込み付き会話内検索、汎用ターミナルジャンプ（cmux／iTerm2／Terminal.app）、スクロールロック時の新着ピルも備えています。',
@@ -287,9 +287,9 @@
       'safety.1.h3': '잘못 보낼 바엔 보내지 않고, 절전 중에도 헤드리스로 대화 유지',
       'safety.1.p':
         'iTerm2 입력 전후로 터미널 화면을 반드시 검증하며 상태가 불명확하면 즉시 중단하고 알립니다. 절전되거나 종료된 세션도 터미널을 새로 열지 않고 <code>claude --resume -p</code> / <code>agy --conversation -p</code>로 전송하며, 실패 시 자동으로 터미널을 복원합니다. 초안 텍스트, 첨부 파일, 대기열 메시지는 새로고침과 서버 재시작 후에도 보존됩니다.',
-      'safety.2.h3': '완전 읽기 전용, Passkey 인증 및 즉시 철회·쿨다운 보호',
+      'safety.2.h3': '완전 읽기 전용 · Passkey 인증 · 모바일 LAN 자동 스캔',
       'safety.2.p':
-        '<code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, <code>~/.local/share/opencode</code>는 철저히 읽기 전용이며 모든 변경 상태는 <code>~/.ai-chat</code>에만 저장됩니다. 외부 <code>/app</code> 연결 시 로컬 승인 창과 Passkey 로그인이 자동 실행되며, 세션·Passkey·도메인별 즉시 철회와 스팸 방지 쿨다운/영구 차단 및 요청 기록 조회를 지원합니다.',
+        '<code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini/antigravity-cli/brain</code>, <code>~/.local/share/opencode</code>는 철저히 읽기 전용입니다. 외부 <code>/app</code>은 같은 Wi-Fi의 서버를 자동 스캔(<code>ai-chat serve --lan</code> 및 Private Network Access 지원)해 로컬 승인과 Passkey 로그인을 연결하며, 즉시 철회·쿨다운·영구 차단 보호를 제공합니다.',
       'safety.3.h3': '독립 3축 표시, 원클릭 절전 및 대화 내 증분 검색',
       'safety.3.p':
         '대기 상태·읽지 않음·절전 표시가 서로 덮어쓰지 않고 독립적으로 표시됩니다. 유휴 터미널을 한 번에 절전해 수 GB 메모리를 확보하고 복귀 기록을 유지하며, 역할 필터링 증분 검색, 범용 터미널 이동(cmux/iTerm2/Terminal.app), 스크롤 잠금 새 메시지 알림을 제공합니다.',

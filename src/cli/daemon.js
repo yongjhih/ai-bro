@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { ensureDataDirs } from '../config.js';
+import { getHealthProbeHost } from '../services/network.js';
 
 export function readPid(config) {
   try {
@@ -40,7 +41,8 @@ export function clearPid(config, expectedPid = process.pid) {
 
 export async function fetchServerHealth(config) {
   try {
-    const res = await fetch(`http://${config.host}:${config.port}/api/health`, {
+    const probeHost = getHealthProbeHost(config.host);
+    const res = await fetch(`http://${probeHost}:${config.port}/api/health`, {
       signal: AbortSignal.timeout(1500),
     });
     if (!res.ok) return null;
@@ -119,8 +121,9 @@ export async function startDetachedDaemon(config, binPath) {
       return {
         started: true,
         pid: health.pid,
-        url: health.apiUrl || `http://${config.host}:${config.port}`,
+        url: health.apiUrl || `http://${getHealthProbeHost(config.host)}:${config.port}`,
         webUrl: health.webUrl ?? null,
+        lanUrls: Array.isArray(health.lanUrls) ? health.lanUrls : [],
         mode: health.mode || 'combined',
       };
     }

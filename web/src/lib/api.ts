@@ -16,19 +16,21 @@ import type {
   WorkspaceTree,
 } from './types';
 
+import { isDirectLocalOrLanHostname } from './lan-discovery';
+
 function isRemoteBrowserHost(): boolean {
   if (typeof window === 'undefined') return false;
-  const h = window.location.hostname;
-  return h !== '127.0.0.1' && h !== 'localhost' && h !== '[::1]';
+  return !isDirectLocalOrLanHostname(window.location.hostname);
 }
 
 function getApiBase(): string {
   if (typeof window === 'undefined') return '';
+  if (!isRemoteBrowserHost()) return '';
   const stored =
     window.localStorage.getItem('ai-chat:server-url') ||
     window.localStorage.getItem('ai-bro:server-url');
   if (stored) return stored.replace(/\/+$/, '');
-  return isRemoteBrowserHost() ? 'http://127.0.0.1:3847' : '';
+  return 'http://127.0.0.1:3847';
 }
 
 let lastRevokeProbeAt = 0;

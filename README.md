@@ -33,6 +33,9 @@
 # 1. Default: start local server + WebApp on port 3847 and open browser automatically
 node bin/ai-chat.js serve --daemon
 
+# 1b. LAN mode: bind 0.0.0.0 so phones/tablets on the same Wi-Fi can auto-discover or connect directly
+node bin/ai-chat.js serve --lan --daemon
+
 # 2. Separate WebApp port (API on 3847, WebApp on 3848 with transparent API/SSE proxy)
 node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848
 
@@ -61,6 +64,7 @@ When connecting from `https://yongjhih.github.io/ai-chat/app/`, `ai-chat serve` 
 ## Highlights
 - **Inline New Conversation & Composer Controls**: Start new threads directly in the Messenger pane without modals (project `+` or global defaults configurable in Preferences), switch Model & Permission Mode right above the composer, and choose `Enter` or `Shift+Enter` to send.
 - **Power-User Editing & Zero Loss**: IME-safe GNU Readline & Vim mode (defaults to Insert; `Escape` enters Normal), in-place ` ``` ` & `` `inline` `` highlighting, reliable drag-and-drop & paste file uploads with persisted draft attachments, and instant optimistic outbound bubbles.
+- **LAN Auto-Discovery for Phones & Tablets**: Run `ai-chat serve --lan --daemon` to expose a lightweight `/api/discover` beacon with Private Network Access CORS headers; GitHub Pages `/app` automatically scans the local subnet when `localhost` is unreachable and provides a one-tap direct LAN launcher for mobile browsers.
 - **Messenger Chat Themes**: Choose from 8 curated Light & Dark chat window themes per conversation (FB Messenger style, with one-click reset to default) and configure your global default chat theme in Preferences.
 - **Bottom Status Bar & 4-Language i18n**: Live connection status, waiting/working/hibernated counts, total token & cost summary, Authorized Clients manager, and Preferences supporting `zh-TW`, `en`, `ja`, and `ko`.
 

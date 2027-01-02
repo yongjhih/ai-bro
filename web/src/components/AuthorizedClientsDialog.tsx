@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Ban,
+  Check,
   Clock,
+  Copy,
   Globe,
   History,
   KeyRound,
@@ -9,6 +11,7 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldOff,
+  Smartphone,
   Trash2,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -16,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
-import type { AuthAuditEvent, AuthOriginsResponse } from '@/lib/types';
+import type { AuthAuditEvent, AuthOriginsResponse, HealthInfo } from '@/lib/types';
 
 type CooldownPreset = '60' | '300' | '3600' | '86400' | 'forever';
 
@@ -102,11 +105,13 @@ function eventLabel(ev: AuthAuditEvent, locale: Locale): { text: string; variant
 export function AuthorizedClientsDialog({
   open,
   locale,
+  health,
   onOpenChange,
   onChanged,
 }: {
   open: boolean;
   locale: Locale;
+  health?: HealthInfo | null;
   onOpenChange: (open: boolean) => void;
   onChanged?: () => void;
 }) {
@@ -116,6 +121,7 @@ export function AuthorizedClientsDialog({
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [cooldownPreset, setCooldownPreset] = useState<CooldownPreset>('60');
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -220,6 +226,62 @@ export function AuthorizedClientsDialog({
         {error && (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {error}
+          </div>
+        )}
+
+        {/* Phone / LAN remote access status */}
+        {health && (
+          <div
+            data-testid="clients-lan-info"
+            className="flex flex-col gap-2 rounded-lg border bg-muted/25 px-3 py-2.5 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-medium text-foreground">
+                <Smartphone className="size-3.5 text-primary" />
+                <span>{zh ? '手機／區網遠端連線（LAN）' : 'Phone / LAN Access'}</span>
+              </span>
+              <Badge variant={health.lanBound ? 'secondary' : 'outline'} className="text-[10px]">
+                {health.lanBound ? (zh ? '已開放區網' : 'LAN Enabled') : zh ? '僅限本機' : 'Localhost Only'}
+              </Badge>
+            </div>
+            {health.lanBound && Array.isArray(health.lanUrls) && health.lanUrls.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {health.lanUrls.map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(u).catch(() => {});
+                      setCopiedUrl(u);
+                      window.setTimeout(() => setCopiedUrl((cur) => (cur === u ? null : cur)), 1500);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 font-mono text-[11px] text-foreground hover:bg-accent"
+                  >
+                    <span>{u}</span>
+                    {copiedUrl === u ? (
+                      <Check className="size-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="size-3 text-muted-foreground" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {zh ? (
+                  <>
+                    若要讓同 Wi-Fi 手機透過瀏覽器或 GitHub Pages <code>/app</code> 自動掃描連線，請以{' '}
+                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">ai-chat serve --lan --restart</code>{' '}
+                    啟動。
+                  </>
+                ) : (
+                  <>
+                    To allow phones on the same Wi-Fi to discover &amp; connect, restart with{' '}
+                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">ai-chat serve --lan --restart</code>.
+                  </>
+                )}
+              </p>
+            )}
           </div>
         )}
 

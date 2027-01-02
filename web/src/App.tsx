@@ -577,6 +577,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
       <AuthorizedClientsDialog
         open={clientsDialogOpen}
         locale={locale}
+        health={health}
         onOpenChange={setClientsDialogOpen}
         onChanged={refreshHealth}
       />
