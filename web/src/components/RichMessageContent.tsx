@@ -5,6 +5,7 @@ import hljs from 'highlight.js/lib/common';
 import { Braces, Check, Copy, FileCode2, FileText, Table as TableIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseCsvOrTsv, tryParseRejson } from '@/lib/rejson';
+import { normalizeTerminalOutput } from '@/lib/terminal-output';
 import { enrichMarkdownLinks, parseMessageAttachments } from '@/lib/attachments';
 import { api } from '@/lib/api';
 import { RejsonViewer } from './RejsonViewer';
@@ -37,7 +38,7 @@ function highlightCode(code: string, lang: string): { html: string; detectedLang
 }
 
 function CodeBlock({
-  code,
+  code: rawCode,
   language,
   locale,
 }: {
@@ -45,6 +46,7 @@ function CodeBlock({
   language: string;
   locale: Locale;
 }) {
+  const code = useMemo(() => normalizeTerminalOutput(rawCode), [rawCode]);
   const [copied, setCopied] = useState(false);
   const rejsonParsed = useMemo(() => tryParseRejson(code, language), [code, language]);
   const csvRows = useMemo(() => {

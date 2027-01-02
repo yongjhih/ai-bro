@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { estimateCostUSD } from './billing.js';
+import { normalizeTerminalOutput } from '../../services/terminal-output.js';
 
 const HEAD_BYTES = 16 * 1024;
 const TAIL_BYTES = 64 * 1024;
@@ -70,7 +71,7 @@ function extractBlocks(content) {
         type: 'tool_result',
         toolUseId: block.tool_use_id || null,
         isError: Boolean(block.is_error),
-        text: normalizeText(block.content),
+        text: normalizeTerminalOutput(normalizeText(block.content)),
       });
     }
   }
