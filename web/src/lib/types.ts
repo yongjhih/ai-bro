@@ -401,11 +401,16 @@ export interface AuthorizedOriginGrant {
   origin: string;
   approvedAt: string;
   approvedBy: string;
+  clientIp?: string;
+  deviceName?: string;
 }
 
 export interface PendingOriginGrant {
   origin: string;
   code: string;
+  clientIp?: string;
+  deviceName?: string;
+  isLanClient?: boolean;
   createdAt: string;
 }
 
@@ -423,6 +428,8 @@ export interface AuthorizedClientSession {
   credentialId: string;
   label: string;
   userAgent: string;
+  clientIp?: string;
+  deviceName?: string;
   createdAt: string;
   lastUsedAt: string;
   expiresAt: string;
@@ -441,6 +448,7 @@ export interface AuthAuditEvent {
   type:
     | 'origin_requested'
     | 'origin_approved'
+    | 'origin_auto_approved'
     | 'origin_denied'
     | 'origin_revoked'
     | 'revoked_all'
@@ -451,6 +459,8 @@ export interface AuthAuditEvent {
     | string;
   origin: string | null;
   userAgent: string;
+  clientIp?: string;
+  deviceName?: string;
   detail: string;
   code: string | null;
   at: string;
@@ -466,6 +476,7 @@ export interface AuthOriginsResponse {
 }
 
 export type SendShortcut = 'enter' | 'shift_enter';
+export type LanAccessPolicy = 'ask' | 'allow';
 
 export interface AppSettings {
   locale: 'zh-TW' | 'en' | 'ja' | 'ko';
@@ -478,6 +489,7 @@ export interface AppSettings {
   defaultPermissionMode: string;
   sendShortcut?: SendShortcut;
   defaultChatTheme?: string;
+  lanAccessPolicy?: LanAccessPolicy;
 }
 
 export interface HealthInfo {
@@ -489,6 +501,7 @@ export interface HealthInfo {
   port?: number;
   lanBound?: boolean;
   lanUrls?: string[];
+  lanAccessPolicy?: LanAccessPolicy;
   apiUrl?: string;
   webUrl?: string | null;
   pid: number;

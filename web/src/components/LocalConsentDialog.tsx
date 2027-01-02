@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Globe, ShieldAlert, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, Globe, ShieldAlert, ShieldCheck, Smartphone, XCircle } from 'lucide-react';
 import { AiChatLogo } from '@/components/AiChatLogo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +16,9 @@ import type { Locale } from '@/lib/i18n';
 export interface PendingOriginRequest {
   origin: string;
   code: string;
+  clientIp?: string;
+  deviceName?: string;
+  isLanClient?: boolean;
   createdAt?: string;
 }
 
@@ -82,6 +85,17 @@ export function LocalAuthorizePage({
               <Globe className="size-3.5 shrink-0" />
               <span className="truncate font-mono font-medium text-foreground">{request.origin}</span>
             </div>
+            {(request.deviceName || request.clientIp) && (
+              <div
+                data-testid="local-authorize-client-info"
+                className="flex items-center gap-2 text-xs text-muted-foreground"
+              >
+                <Smartphone className="size-3.5 shrink-0 text-primary" />
+                <span className="truncate font-mono text-foreground">
+                  {[request.deviceName, request.clientIp].filter(Boolean).join(' · ')}
+                </span>
+              </div>
+            )}
             {request.code && (
               <div className="flex items-baseline justify-between border-t pt-2">
                 <span className="text-xs text-muted-foreground">
@@ -193,6 +207,17 @@ export function LocalConsentDialog({
         </DialogHeader>
         <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3">
           <div className="truncate font-mono text-xs font-medium">{request.origin}</div>
+          {(request.deviceName || request.clientIp) && (
+            <div
+              data-testid="local-consent-client-info"
+              className="flex items-center gap-1.5 text-xs text-muted-foreground"
+            >
+              <Smartphone className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate font-mono text-foreground">
+                {[request.deviceName, request.clientIp].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          )}
           <div className="flex items-baseline justify-between border-t pt-2">
             <span className="text-xs text-muted-foreground">
               {locale === 'zh-TW' ? '核對碼' : 'Code'}

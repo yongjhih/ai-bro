@@ -83,6 +83,8 @@ function eventLabel(ev: AuthAuditEvent, locale: Locale): { text: string; variant
       return { text: zh ? '請求授權' : 'Requested', variant: 'outline' };
     case 'origin_approved':
       return { text: zh ? '已核准' : 'Approved', variant: 'secondary' };
+    case 'origin_auto_approved':
+      return { text: zh ? '區網自動核准' : 'LAN Auto-approved', variant: 'secondary' };
     case 'origin_denied':
       return { text: zh ? '已拒絕' : 'Denied', variant: 'destructive' };
     case 'origin_revoked':
@@ -240,9 +242,20 @@ export function AuthorizedClientsDialog({
                 <Smartphone className="size-3.5 text-primary" />
                 <span>{zh ? '手機／區網遠端連線（LAN）' : 'Phone / LAN Access'}</span>
               </span>
-              <Badge variant={health.lanBound ? 'secondary' : 'outline'} className="text-[10px]">
-                {health.lanBound ? (zh ? '已開放區網' : 'LAN Enabled') : zh ? '僅限本機' : 'Localhost Only'}
-              </Badge>
+              <div className="flex items-center gap-1.5">
+                <Badge variant="outline" className="text-[10px]">
+                  {health.lanAccessPolicy === 'allow'
+                    ? zh
+                      ? '區網自動允許'
+                      : 'LAN Auto-allow'
+                    : zh
+                      ? '區網需詢問'
+                      : 'LAN Ask'}
+                </Badge>
+                <Badge variant={health.lanBound ? 'secondary' : 'outline'} className="text-[10px]">
+                  {health.lanBound ? (zh ? '已開放區網' : 'LAN Enabled') : zh ? '僅限本機' : 'Localhost Only'}
+                </Badge>
+              </div>
             </div>
             {health.lanBound && Array.isArray(health.lanUrls) && health.lanUrls.length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
@@ -306,6 +319,14 @@ export function AuthorizedClientsDialog({
                 >
                   <div className="min-w-0">
                     <div className="truncate font-mono text-xs font-medium">{p.origin}</div>
+                    {(p.deviceName || p.clientIp) && (
+                      <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-foreground/90">
+                        <Smartphone className="size-3 shrink-0 text-primary" />
+                        <span className="truncate">
+                          {[p.deviceName, p.clientIp].filter(Boolean).join(' · ')}
+                        </span>
+                      </div>
+                    )}
                     <div className="mt-0.5 text-[11px] text-muted-foreground">
                       Code: <span className="font-mono font-semibold text-foreground">{p.code}</span> ·{' '}
                       {formatRelativeTime(p.createdAt, locale)}
@@ -369,6 +390,9 @@ export function AuthorizedClientsDialog({
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
                         {t.clientsApprovedAt}: {formatRelativeTime(grant.approvedAt, locale)} ({grant.approvedBy})
+                        {grant.deviceName || grant.clientIp
+                          ? ` · ${[grant.deviceName, grant.clientIp].filter(Boolean).join(' · ')}`
+                          : ''}
                       </div>
                     </div>
                     <Button
@@ -410,7 +434,14 @@ export function AuthorizedClientsDialog({
                 >
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium">{summarizeUserAgent(sess.userAgent)}</span>
+                      <span className="text-xs font-medium">
+                        {sess.deviceName || summarizeUserAgent(sess.userAgent)}
+                      </span>
+                      {sess.clientIp && (
+                        <Badge variant="outline" className="h-4 px-1.5 font-mono text-[10px]">
+                          {sess.clientIp}
+                        </Badge>
+                      )}
                       <span className="truncate font-mono text-[11px] text-muted-foreground">{sess.origin}</span>
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted-foreground">
@@ -585,7 +616,10 @@ export function AuthorizedClientsDialog({
                       </div>
                       <div className="mt-0.5 text-[10px] text-muted-foreground">
                         {formatRelativeTime(ev.at, locale)}
-                        {ev.userAgent ? ` · ${summarizeUserAgent(ev.userAgent)}` : ''}
+                        {ev.deviceName || ev.userAgent
+                          ? ` · ${ev.deviceName || summarizeUserAgent(ev.userAgent)}`
+                          : ''}
+                        {ev.clientIp ? ` · ${ev.clientIp}` : ''}
                       </div>
                     </div>
                     {ev.origin && (
