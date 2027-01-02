@@ -24,8 +24,8 @@ export function LiveActivityFeed({
 
   if (!hasRichFeed) {
     return (
-      <div className="flex flex-col items-start gap-1" role="status" aria-live="polite">
-        <div className="inline-flex max-w-[min(82%,72ch)] items-center gap-2.5 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
+      <div className="flex w-full min-w-0 flex-col items-start gap-1" role="status" aria-live="polite">
+        <div className="inline-flex min-w-0 max-w-full items-center gap-2.5 overflow-hidden rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 text-xs text-muted-foreground sm:max-w-[min(82%,72ch)]">
           <span className="inline-flex items-center gap-1" aria-hidden="true">
             <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
             <span className="ai-chat-typing-dot size-1.5 rounded-full bg-[var(--status-running)]" />
@@ -55,9 +55,9 @@ export function LiveActivityFeed({
       data-testid="live-activity-feed"
       role="status"
       aria-live="polite"
-      className="flex flex-col items-start gap-1"
+      className="flex w-full min-w-0 flex-col items-start gap-1"
     >
-      <div className="flex w-full max-w-[min(88%,78ch)] flex-col gap-1.5 rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 font-mono text-xs text-card-foreground shadow-2xs">
+      <div className="flex w-full min-w-0 max-w-full flex-col gap-1.5 overflow-hidden rounded-2xl rounded-bl-sm border bg-card px-3.5 py-2.5 font-mono text-xs text-card-foreground shadow-2xs sm:max-w-[min(88%,78ch)]">
         {/* Live status header */}
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <span className="inline-flex items-center gap-1" aria-hidden="true">

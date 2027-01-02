@@ -180,7 +180,7 @@ function TraceBlockRow({ block }: { block: MessageBlock }) {
   );
 
   return (
-    <div className="rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[11px] text-foreground">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-md bg-muted/60 px-2.5 py-1.5 font-mono text-[11px] text-foreground">
       <div className="flex items-center justify-between gap-2">
         <div className="font-semibold">
           {block.type === 'tool_use'
@@ -1024,7 +1024,7 @@ export function ConversationPane({
     <div
       data-testid="conversation-pane"
       data-chat-theme={activeChatTheme}
-      className="flex min-w-0 flex-1 flex-col bg-background"
+      className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-background"
     >
       {/* Messenger Top Bar */}
       <header className="safe-top flex min-h-13 shrink-0 items-center justify-between gap-1 border-b px-2 py-1 sm:gap-2 sm:px-3">
@@ -1479,7 +1479,7 @@ export function ConversationPane({
           <div
             data-testid="conversation-body"
             onMouseDown={handleExplicitReadClick}
-            className="relative flex min-w-0 flex-1 flex-col"
+            className="relative flex min-w-0 flex-1 flex-col overflow-x-hidden"
             onDragEnter={(e) => {
               if (!isFileDrag(e.dataTransfer)) return;
               e.preventDefault();
@@ -1574,9 +1574,9 @@ export function ConversationPane({
               ref={messageScrollRef}
               data-testid="message-scroll-container"
               onScroll={handleMessageListScroll}
-              className="chat-themed-canvas flex-1 overflow-y-auto px-5 py-4 transition-colors duration-200"
+              className="chat-themed-canvas flex-1 overflow-x-hidden overflow-y-auto overscroll-x-none px-3 py-3 transition-colors duration-200 sm:px-5 sm:py-4"
             >
-              <div className="flex w-full flex-col gap-3">
+              <div className="flex w-full min-w-0 flex-col gap-3">
                 {totalHiddenOlder > 0 && (
                   <div ref={topSentinelRef} className="flex items-center justify-center py-1">
                     <Button
@@ -1616,23 +1616,23 @@ export function ConversationPane({
                     const isTraceMatch = matchedIdSet.has(entry.id);
 
                     return (
-                      <div key={entry.id} id={`trace-${entry.id}`} className="flex items-start">
+                      <div key={entry.id} id={`trace-${entry.id}`} className="flex w-full min-w-0 items-start">
                         <Collapsible
                           defaultOpen={isTraceActiveMatch}
                           open={isTraceActiveMatch ? true : undefined}
                           className={cn(
-                            'max-w-[min(82%,72ch)] rounded-xl',
+                            'min-w-0 max-w-full rounded-xl sm:max-w-[min(82%,72ch)]',
                             isTraceActiveMatch
                               ? 'ring-2 ring-primary ring-offset-2'
                               : isTraceMatch && 'ring-1 ring-primary/45',
                           )}
                         >
-                          <CollapsibleTrigger className="inline-flex items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                          <CollapsibleTrigger className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
                             <Wrench className="size-3 shrink-0" />
-                            <span>{summaryLabel}</span>
+                            <span className="truncate">{summaryLabel}</span>
                             <ChevronDown className="size-3 shrink-0" />
                           </CollapsibleTrigger>
-                          <CollapsibleContent className="mt-1.5 flex flex-col gap-1.5 rounded-xl border bg-card/80 p-2.5">
+                          <CollapsibleContent className="mt-1.5 flex min-w-0 max-w-full flex-col gap-1.5 overflow-hidden rounded-xl border bg-card/80 p-2.5">
                             {entry.blocks.map((b, idx) => (
                               <TraceBlockRow key={`${entry.id}-b-${idx}`} block={b} />
                             ))}
@@ -1658,10 +1658,14 @@ export function ConversationPane({
                     (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'thinking',
                   );
 
+                  const hasLeftAvatar = !isUser && showChatAvatars && Boolean(sessionPersona);
                   const bubbleNode = (
                     <div
                       className={cn(
-                        'relative max-w-[min(82%,72ch)] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+                        'relative min-w-0 overflow-hidden rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed',
+                        hasLeftAvatar
+                          ? 'max-w-[min(calc(100%-2.5rem),72ch)] sm:max-w-[min(82%,72ch)]'
+                          : 'max-w-[min(88%,72ch)] sm:max-w-[min(82%,72ch)]',
                         isUser
                           ? 'chat-user-bubble rounded-br-sm'
                           : msg.isError
@@ -1706,7 +1710,7 @@ export function ConversationPane({
                       key={msg.id}
                       id={`msg-${msg.id}`}
                       className={cn(
-                        'group flex flex-col gap-1',
+                        'group flex w-full min-w-0 flex-col gap-1',
                         isUser ? 'items-end' : 'items-start',
                       )}
                     >
@@ -1723,7 +1727,7 @@ export function ConversationPane({
                       )}
 
                       {!isUser && showChatAvatars && sessionPersona ? (
-                        <div className="flex w-full items-end gap-2">
+                        <div className="flex w-full min-w-0 items-end gap-2">
                           <button
                             type="button"
                             onClick={() => setAvatarEditorOpen(true)}
@@ -1933,11 +1937,11 @@ export function ConversationPane({
                     <div
                       key={q.id}
                       data-testid={`queue-item-${q.id}`}
-                      className="flex flex-col items-end gap-1"
+                      className="flex w-full min-w-0 flex-col items-end gap-1"
                     >
-                      <div className="chat-user-bubble max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs">
+                      <div className="chat-user-bubble min-w-0 max-w-[min(88%,72ch)] overflow-hidden rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs sm:max-w-[min(82%,72ch)]">
                         {isEditing ? (
-                          <div className="flex min-w-64 flex-col gap-2">
+                          <div className="flex w-full min-w-0 flex-col gap-2 sm:min-w-64">
                             <Textarea
                               value={editingQueueText}
                               onChange={(e) => setEditingQueueText(e.target.value)}
@@ -2064,9 +2068,9 @@ export function ConversationPane({
                     <div
                       key={opt.id}
                       data-testid={`optimistic-msg-${opt.id}`}
-                      className="flex flex-col items-end gap-1"
+                      className="flex w-full min-w-0 flex-col items-end gap-1"
                     >
-                      <div className="chat-user-bubble max-w-[min(82%,72ch)] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs">
+                      <div className="chat-user-bubble min-w-0 max-w-[min(88%,72ch)] overflow-hidden rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs sm:max-w-[min(82%,72ch)]">
                         <RichMessageContent
                           text={opt.text}
                           variant="user"
@@ -2250,7 +2254,7 @@ export function ConversationPane({
                 )}
 
                 {/* Compact inline Model & Permission Mode controls right next to the composer */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] text-muted-foreground sm:flex-wrap sm:gap-2 sm:pb-0">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground sm:gap-2">
                   <label className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border/75 bg-muted/35 px-2 py-0.5 transition-colors hover:border-foreground/25">
                     <Cpu className="size-3 shrink-0 text-muted-foreground" />
                     <select

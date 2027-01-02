@@ -4082,4 +4082,88 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(ta).toBeTruthy();
     expect(screen.getByTestId('composer-stop-btn')).toBeTruthy();
   });
+
+  it('prevents horizontal scrolling on mobile conversation pane even with long inline code URLs and file:// paths', () => {
+    const sess: SessionDetail = {
+      id: 'agy:mobile-no-x-scroll',
+      adapterId: 'agy',
+      projectId: '/tmp/devsandbox',
+      projectPath: '/tmp/devsandbox',
+      projectName: 'devsandbox',
+      gitBranch: 'main',
+      title: 'Long inline URLs test',
+      defaultTitle: 'Long inline URLs test',
+      isRenamed: false,
+      lastPreview: 'Done',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'gemini-4-neon-high',
+      permissionMode: 'default',
+      usage: { inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'background',
+      runtime: { pid: 1234 },
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      hasDraft: false,
+      pendingQueueCount: 0,
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [
+        {
+          id: 'm-long-url',
+          parentId: null,
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-02T01:00:00Z',
+          text:
+            'Badge URL: `https://yongjhih.github.io/devsandbox/covpages/badge.svg`\n\n' +
+            'File chip: `file:///Users/yongjhih/works/ai-bro/web/src/components/RichMessageContent.tsx`',
+          blocks: [],
+        },
+      ],
+    };
+
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        isPhone={true}
+        sidebarOpen={false}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    const scroller = screen.getByTestId('message-scroll-container');
+    expect(scroller.className).toContain('overflow-x-hidden');
+    expect(scroller.className).toContain('overscroll-x-none');
+
+    const urlLink = screen.getByRole('link', {
+      name: 'https://yongjhih.github.io/devsandbox/covpages/badge.svg',
+    });
+    expect(urlLink.className).toContain('break-all');
+    expect(urlLink.className).not.toContain('inline-block');
+
+    const fileBtn = screen.getByRole('button', {
+      name: 'file:///Users/yongjhih/works/ai-bro/web/src/components/RichMessageContent.tsx',
+    });
+    expect(fileBtn.className).toContain('max-w-full');
+    expect(fileBtn.className).toContain('break-all');
+  });
 });

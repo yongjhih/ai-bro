@@ -135,7 +135,7 @@ export function RejsonViewer({
   };
 
   return (
-    <div className={cn('rounded-lg border bg-background/80 text-foreground', compact ? 'p-2' : 'p-3')}>
+    <div className={cn('min-w-0 max-w-full overflow-hidden rounded-lg border bg-background/80 text-foreground', compact ? 'p-2' : 'p-3')}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b pb-1.5 text-[10px]">
         <div className="flex items-center gap-1.5">
           <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono font-semibold text-primary">

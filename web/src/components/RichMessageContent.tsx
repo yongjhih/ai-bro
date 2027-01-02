@@ -70,7 +70,7 @@ function CodeBlock({
   };
 
   return (
-    <div className="my-2 overflow-hidden rounded-lg border bg-background text-foreground">
+    <div className="my-2 w-full max-w-full overflow-hidden rounded-lg border bg-background text-foreground">
       <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-3 py-1.5 text-[11px]">
         <span className="font-mono font-medium text-muted-foreground">
           {language || highlighted.detectedLang}
@@ -128,7 +128,7 @@ function CodeBlock({
           <RejsonViewer result={rejsonParsed} compact />
         </div>
       ) : mode === 'table' && csvRows ? (
-        <div className="max-h-80 overflow-auto p-2">
+        <div className="max-h-80 w-full max-w-full overflow-auto p-2">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b bg-muted/40">
@@ -153,7 +153,7 @@ function CodeBlock({
           </table>
         </div>
       ) : (
-        <pre className="max-h-[420px] overflow-auto p-3 font-mono text-xs leading-relaxed">
+        <pre className="max-h-[420px] max-w-full overflow-auto p-3 font-mono text-xs leading-relaxed">
           <code
             className="hljs"
             dangerouslySetInnerHTML={{ __html: highlighted.html }}
@@ -218,7 +218,7 @@ export const RichMessageContent = memo(function RichMessageContent({
       ),
       hr: () => <hr className="my-2.5 border-border/70" />,
       table: ({ children }) => (
-        <div className="my-2 overflow-x-auto rounded-md border bg-background text-foreground">
+        <div className="my-2 w-full max-w-full overflow-x-auto rounded-md border bg-background text-foreground">
           <table className="w-full border-collapse text-left text-xs">{children}</table>
         </div>
       ),
@@ -235,14 +235,14 @@ export const RichMessageContent = memo(function RichMessageContent({
               onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
               title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
               className={cn(
-                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[12px] align-baseline transition-colors',
+                'inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-left font-mono text-[12px] align-baseline break-all [overflow-wrap:anywhere] transition-colors',
                 isUser
                   ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
                   : 'bg-muted text-foreground hover:bg-accent',
               )}
             >
               <FileCode2 className="size-3 shrink-0 opacity-75" />
-              <span>{children}</span>
+              <span className="min-w-0 break-all">{children}</span>
             </button>
           );
         }
@@ -252,7 +252,7 @@ export const RichMessageContent = memo(function RichMessageContent({
               href={url}
               locale={locale}
               className={cn(
-                'underline underline-offset-2',
+                'break-words [overflow-wrap:anywhere] underline underline-offset-2',
                 isUser ? 'text-primary-foreground' : 'text-primary',
               )}
             >
@@ -266,7 +266,7 @@ export const RichMessageContent = memo(function RichMessageContent({
             target="_blank"
             rel="noreferrer"
             className={cn(
-              'underline underline-offset-2',
+              'break-words [overflow-wrap:anywhere] underline underline-offset-2',
               isUser ? 'text-primary-foreground' : 'text-primary',
             )}
           >
@@ -289,7 +289,7 @@ export const RichMessageContent = memo(function RichMessageContent({
               href={trimmed}
               locale={locale}
               className={cn(
-                'inline-block rounded px-1.5 py-0.5 font-mono text-[0.86em] underline underline-offset-2 transition-colors',
+                'inline max-w-full rounded px-1.5 py-0.5 font-mono text-[0.86em] break-all [overflow-wrap:anywhere] underline underline-offset-2 transition-colors',
                 isUser
                   ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
                   : 'bg-muted text-primary hover:bg-accent',
@@ -307,21 +307,21 @@ export const RichMessageContent = memo(function RichMessageContent({
               onClick={() => navigator.clipboard?.writeText(cleanPath).catch(() => {})}
               title={`${cleanPath} (${locale === 'zh-TW' ? '點擊複製路徑' : 'Click to copy path'})`}
               className={cn(
-                'inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[0.86em] align-baseline transition-colors',
+                'inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-left font-mono text-[0.86em] align-baseline break-all [overflow-wrap:anywhere] transition-colors',
                 isUser
                   ? 'bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
                   : 'bg-muted text-foreground hover:bg-accent',
               )}
             >
               <FileCode2 className="size-3 shrink-0 opacity-75" />
-              <span>{trimmed}</span>
+              <span className="min-w-0 break-all">{trimmed}</span>
             </button>
           );
         }
         return (
           <code
             className={cn(
-              'rounded px-1.5 py-0.5 font-mono text-[0.86em]',
+              'rounded px-1.5 py-0.5 font-mono text-[0.86em] break-words [overflow-wrap:anywhere]',
               isUser
                 ? 'bg-primary-foreground/15 text-primary-foreground'
                 : 'bg-muted text-foreground',
@@ -354,7 +354,7 @@ export const RichMessageContent = memo(function RichMessageContent({
                   src={resolvedUrl}
                   alt={att.filename}
                   data-testid="attachment-image-preview"
-                  className="max-h-48 max-w-64 rounded-lg object-cover transition-opacity group-hover:opacity-90"
+                  className="max-h-48 max-w-full rounded-lg object-cover transition-opacity group-hover:opacity-90 sm:max-w-64"
                 />
                 <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-black/55 px-2 py-0.5 text-[10px] text-white">
                   {att.filename}
@@ -372,7 +372,7 @@ export const RichMessageContent = memo(function RichMessageContent({
               }}
               title={att.localPath}
               className={cn(
-                'inline-flex max-w-64 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors',
+                'inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors sm:max-w-64',
                 variant === 'user'
                   ? 'border-primary-foreground/25 bg-primary-foreground/15 text-primary-foreground hover:bg-primary-foreground/25'
                   : 'border-border bg-muted/60 text-foreground hover:bg-accent',
@@ -388,7 +388,7 @@ export const RichMessageContent = memo(function RichMessageContent({
 
   if (standaloneRejson && !showRawStandalone) {
     return (
-      <div className="flex flex-col gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-col gap-1.5 overflow-hidden">
         <RejsonViewer result={standaloneRejson} compact />
         <div className="flex justify-end">
           <button
@@ -405,7 +405,7 @@ export const RichMessageContent = memo(function RichMessageContent({
   }
 
   return (
-    <div className={cn('ai-chat-md text-sm leading-relaxed break-words', isUser && 'ai-chat-md-user')}>
+    <div className={cn('ai-chat-md min-w-0 max-w-full text-sm leading-relaxed break-words [overflow-wrap:anywhere]', isUser && 'ai-chat-md-user')}>
       {enrichedMarkdown && (
         <ReactMarkdown
           remarkPlugins={REMARK_PLUGINS}
