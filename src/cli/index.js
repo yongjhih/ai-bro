@@ -84,6 +84,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     host: flags.host || (flags.lan ? '0.0.0.0' : undefined),
     port: flags.port ? Number(flags.port) : undefined,
     webPort: flags['web-port'] !== undefined ? Number(flags['web-port']) : undefined,
+    webDir: flags['web-dir'],
     serveWeb,
     tls: flags.tls || flags['tls-cert'] || flags['tls-key'] ? true : undefined,
     tlsCert: flags['tls-cert'],
@@ -111,7 +112,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     io.stdout.write(`ai-chat ${config.version} — Messenger for concurrent AI coding sessions
 
 Usage:
-  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--tls] [--tls-cert <file> --tls-key <file>] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
+  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--tls] [--tls-cert <file> --tls-key <file>] [--web-port <port>] [--web-dir <dir>] [--no-web | --api-only] [--no-open] [--force]
   ai-chat list [--waiting] [--unread] [--json]
   ai-chat show <sessionId> [--tail 20] [--json]
   ai-chat search <query> [--session <id>] [--json]
@@ -131,6 +132,13 @@ Usage:
   }
 
   if (command === 'serve') {
+    if (flags['web-dir']) {
+      const resolvedWebDir = path.resolve(String(flags['web-dir']));
+      if (!fs.existsSync(resolvedWebDir) || !fs.statSync(resolvedWebDir).isDirectory()) {
+        io.stderr.write(`Custom --web-dir does not exist or is not a directory: ${resolvedWebDir}\n`);
+        return 1;
+      }
+    }
     if (flags.status) {
       const pid = readPid(config);
       const health = await fetchServerHealth(config);

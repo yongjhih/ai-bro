@@ -133,6 +133,9 @@ export async function startDetachedDaemon(config, binPath) {
   if (config.webPort !== null && config.webPort !== undefined) {
     daemonArgs.push('--web-port', String(config.webPort));
   }
+  if (config.customWebDir && config.webDistDir) {
+    daemonArgs.push('--web-dir', config.webDistDir);
+  }
   if (!config.serveWeb) {
     daemonArgs.push('--no-web');
   }

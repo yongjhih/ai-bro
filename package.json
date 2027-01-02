@@ -11,9 +11,16 @@
     "ai-chat": "./bin/ai-chat.js",
     "ai-bro": "./bin/ai-chat.js"
   },
+  "exports": {
+    "./client": {
+      "types": "./sdk/ai-chat-client.d.ts",
+      "import": "./sdk/ai-chat-client.js"
+    }
+  },
   "files": [
     "bin/",
     "src/",
+    "sdk/",
     "skills/",
     "web/dist/",
     "README.md",

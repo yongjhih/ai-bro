@@ -61,7 +61,12 @@ src/
 ├── auth/passkey.js               # 跨站本機同意 + WebAuthn ES256 Passkey + 連線細粒度撤銷、閉鎖期與稽核紀錄
 ├── mcp/server.js                 # 雙模式零依賴 MCP（stdio / HTTP + Web 導航）
 ├── state/store.js                # 原子寫入 ~/.ai-chat/state.json（草稿／附件／偏好設定，永不寫入 ~/.claude）
-└── server/http.js                # HTTP REST + SSE + /mcp + /api/settings + /authorize + 靜態 Web UI</code></pre>
+├── server/
+│   ├── http.js                   # HTTP REST (/api/v1/* + /api/*) + 統一 SSE Envelope (Last-Event-ID) + /mcp + 靜態 Web UI
+│   └── openapi.js                # 零依賴 OpenAPI 3.1.0 規格產生器（/api/v1/openapi.json）
+sdk/
+├── ai-chat-client.js             # 零依賴通用 ESM Client SDK（瀏覽器與 Node.js 皆可用）
+└── ai-chat-client.d.ts           # TypeScript 型別定義</code></pre>
     </section>
 
     <section class="section">
@@ -92,6 +97,7 @@ src/
         <li><strong>整合模式（預設）</strong>：單一埠號（預設 <code>3847</code>）同時提供 API、SSE、MCP 與本機 WebApp，並在啟動時自動開啟瀏覽器（可加 <code>--no-open</code> 關閉）。</li>
         <li><strong>獨立 WebApp 埠號（<code>--web-port &lt;port&gt;</code>）</strong>：API 服務監聽 <code>--port</code>，獨立靜態 WebApp 伺服器監聽 <code>--web-port</code> 並以零依賴 <code>node:http</code> 透明代理 <code>/api/*</code>（含 SSE）與 <code>/mcp</code>。</li>
         <li><strong>純服務模式（<code>--no-web</code> / <code>--api-only</code>）</strong>：不提供靜態前端且不自動開啟網頁，但保留輕量零依賴 <code>/authorize</code> 授權確認頁，讓 GitHub Pages <code>/app</code> 的全自動本機授權與 Passkey 登入依然開箱即用。</li>
+        <li><strong>自訂前端模式（<code>--web-dir &lt;dir&gt;</code> / <code>AI_CHAT_WEB_DIR</code>）</strong>：直接掛載第三方自製的靜態 Web UI，與官方前端完全共用 <code>/api/v1/*</code>、<code>/openapi.json</code>、統一 SSE Envelope（含 <code>Last-Event-ID</code> 斷線補發）、雙協定 TLS 與 Passkey 授權，並可直接使用零依賴 <code>ai-chat/client</code> SDK（<code>sdk/ai-chat-client.js</code>）。</li>
       </ul>
     </section>
   </main>
