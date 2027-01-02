@@ -40,3 +40,20 @@ test('macOS Swift desktop launcher typechecks cleanly on darwin', { skip: proces
     stdio: 'pipe',
   });
 });
+
+test('GitHub Pages docs/app bundle uses /ai-chat/app/ base path and all referenced assets exist', () => {
+  const appDir = path.join(root, 'docs', 'app');
+  for (const htmlFile of ['index.html', '404.html']) {
+    const html = fs.readFileSync(path.join(appDir, htmlFile), 'utf8');
+    assert.ok(
+      !/(?:src|href)="\/assets\//.test(html),
+      `${htmlFile} must not reference root /assets/ (would 404 on GitHub Pages subpath)`,
+    );
+    const assetMatches = [...html.matchAll(/(?:src|href)="\/ai-chat\/app\/(assets\/[^"]+)"/g)];
+    assert.ok(assetMatches.length >= 2, `${htmlFile} must reference /ai-chat/app/assets/* JS & CSS`);
+    for (const m of assetMatches) {
+      const assetPath = path.join(appDir, m[1]);
+      assert.ok(fs.existsSync(assetPath), `Missing referenced GitHub Pages asset: ${m[1]}`);
+    }
+  }
+});

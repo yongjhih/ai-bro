@@ -28,6 +28,7 @@
     "hooks:install": "git config core.hooksPath .githooks && chmod +x .githooks/pre-commit",
     "web:dev": "npm --prefix web run dev",
     "web:build": "npm --prefix web run build",
+    "web:build:pages": "VITE_BASE=/ai-chat/app/ npm --prefix web run build -- --base /ai-chat/app/ --outDir ../docs/app --emptyOutDir && cp docs/app/index.html docs/app/404.html",
     "web:test": "npm --prefix web run test",
     "package:server": "node scripts/package-release.mjs",
     "package:dmg": "./scripts/build-macos-dmg.sh --bundle-node"
