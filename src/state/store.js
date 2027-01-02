@@ -28,6 +28,7 @@ function createDefaultState() {
       sendShortcut: 'enter', // 'enter' | 'shift_enter'
       defaultChatTheme: 'classic',
       lanAccessPolicy: 'ask', // 'ask' | 'allow'
+      composerMaxHeight: 220, // px (100..500)
     },
   };
 }

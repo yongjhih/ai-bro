@@ -490,6 +490,7 @@ export interface AppSettings {
   sendShortcut?: SendShortcut;
   defaultChatTheme?: string;
   lanAccessPolicy?: LanAccessPolicy;
+  composerMaxHeight?: number;
 }
 
 export interface HealthInfo {

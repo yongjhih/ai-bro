@@ -648,6 +648,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             locale={locale}
             sendShortcut={settings.sendShortcut || 'enter'}
             defaultChatTheme={settings.defaultChatTheme || 'classic'}
+            composerMaxHeight={settings.composerMaxHeight}
             sidebarOpen={sidebarOpen}
             highlightMessageId={highlightMessageId}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}
