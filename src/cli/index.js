@@ -37,7 +37,7 @@ function parseArgs(argv) {
       } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
         const next = argv[i + 1];
         // Boolean flags that don't take values
-        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'lan', 'tls', 'idle', 'log', 'keep-terminal', 'openai-compat'].includes(key)) {
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'lan', 'tls', 'idle', 'log', 'keep-terminal', 'openai-compat', 'allow-lan-shell'].includes(key)) {
           flags[key] = true;
         } else {
           flags[key] = next;
@@ -90,6 +90,9 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     tlsCert: flags['tls-cert'],
     tlsKey: flags['tls-key'],
     openaiCompat: flags['openai-compat'] ? true : undefined,
+    allowedRoots: flags['allow-root'] ? String(flags['allow-root']) : undefined,
+    denyPatterns: flags['deny-pattern'] ? String(flags['deny-pattern']) : undefined,
+    allowLanShell: flags['allow-lan-shell'] ? true : undefined,
     dataDir: flags['data-dir'],
     claudeDir: flags['claude-dir'],
   });
@@ -113,7 +116,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     io.stdout.write(`ai-chat ${config.version} — Messenger for concurrent AI coding sessions
 
 Usage:
-  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--tls] [--tls-cert <file> --tls-key <file>] [--web-port <port>] [--web-dir <dir>] [--openai-compat] [--no-web | --api-only] [--no-open] [--force]
+  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--tls] [--tls-cert <file> --tls-key <file>] [--web-port <port>] [--web-dir <dir>] [--allow-root <dirs>] [--deny-pattern <globs>] [--allow-lan-shell] [--openai-compat] [--no-web | --api-only] [--no-open] [--force]
   ai-chat list [--waiting] [--unread] [--json]
   ai-chat show <sessionId> [--tail 20] [--json]
   ai-chat search <query> [--session <id>] [--json]

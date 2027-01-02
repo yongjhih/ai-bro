@@ -39,6 +39,11 @@ import {
 import { buildAppleMobileConfig, ensureTlsCredentials } from '../services/tls.js';
 import { discoverLocalSkills } from '../services/skills.js';
 import { ShellRunnerService } from '../services/shell-runner.js';
+import {
+  checkPathAccess,
+  getSecuritySummary,
+  isDirectLoopbackRequest,
+} from '../services/security-policy.js';
 import { ExtensionManager } from '../plugins/extensions.js';
 import { API_VERSION, buildOpenApiSpec } from './openapi.js';
 import { handleOpenAiCompatRequest } from './openai-compat.js';
@@ -1041,6 +1046,7 @@ export async function createApp(overrides = {}) {
             },
             adapters: registry.listManifests ? registry.listManifests() : [],
             extensions: extensionManager.listManifests(),
+            security: getSecuritySummary(config),
             system: capabilities,
           },
           corsHeaders,
@@ -1174,6 +1180,15 @@ export async function createApp(overrides = {}) {
         const adapterId = selectedAdapter ? selectedAdapter.id : requestedAdapterId;
         const rawPath = String(body.projectPath || '').trim() || process.cwd();
         const projectPath = path.resolve(rawPath);
+        const pathGuard = checkPathAccess(projectPath, { config });
+        if (!pathGuard.ok) {
+          return sendJson(
+            res,
+            403,
+            { error: pathGuard.error, code: pathGuard.code },
+            corsHeaders,
+          );
+        }
         if (!fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
           return sendJson(
             res,
@@ -1560,6 +1575,18 @@ export async function createApp(overrides = {}) {
           return sendJson(res, 200, { runs: store.listShellRuns(sessionId) }, corsHeaders);
         }
         if (req.method === 'POST') {
+          if (!isDirectLoopbackRequest(req) && !config.allowLanShell) {
+            return sendJson(
+              res,
+              403,
+              {
+                error:
+                  'Shell execution from LAN or remote browser clients is disabled by default for host safety. Run inside Docker or pass --allow-lan-shell to opt in.',
+                code: 'LAN_SHELL_DISABLED',
+              },
+              corsHeaders,
+            );
+          }
           const summary = index.getSessionSummary(sessionId);
           if (!summary) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
           const body = await readJsonBody(req);
@@ -1568,10 +1595,22 @@ export async function createApp(overrides = {}) {
             return sendJson(res, 400, { error: 'Command cannot be empty' }, corsHeaders);
           }
           const settings = store.getSettings();
+          const targetCwd = body.cwd || summary.projectPath;
+          if (targetCwd && path.isAbsolute(targetCwd)) {
+            const cwdGuard = checkPathAccess(targetCwd, { config });
+            if (!cwdGuard.ok) {
+              return sendJson(
+                res,
+                403,
+                { error: cwdGuard.error, code: cwdGuard.code },
+                corsHeaders,
+              );
+            }
+          }
           const run = shellRunner.runCommand({
             sessionId,
             command,
-            cwd: body.cwd || summary.projectPath,
+            cwd: targetCwd,
             fallbackCwd: settings.defaultWorkdirPath || settings.lastUsedWorkdir || null,
             timeoutMs: body.timeoutMs,
           });
@@ -1820,9 +1859,26 @@ export async function createApp(overrides = {}) {
         const normalizedUploads = config.uploadsDir ? path.resolve(config.uploadsDir) : null;
         const legacyUploads = path.resolve(os.homedir(), '.ai-bro', 'uploads');
 
-        let allowed =
+        const isUploadedFile =
           Boolean(normalizedUploads && resolved.startsWith(normalizedUploads + path.sep)) ||
           resolved.startsWith(legacyUploads + path.sep);
+
+        // Always enforce sensitive-file denylist (with symlink realpath resolution) before any read!
+        // Uploaded attachments in ~/.ai-chat/uploads bypass allowedRoots, while session file links obey allowedRoots.
+        const pathGuard = checkPathAccess(resolved, {
+          config,
+          bypassAllowedRoots: isUploadedFile,
+        });
+        if (!pathGuard.ok) {
+          return sendJson(
+            res,
+            403,
+            { error: pathGuard.error, code: pathGuard.code },
+            corsHeaders,
+          );
+        }
+
+        let allowed = isUploadedFile;
 
         if (!allowed && sessionId) {
           const detail = await index.getSessionDetail(sessionId);

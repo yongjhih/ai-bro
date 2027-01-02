@@ -101,6 +101,30 @@ export function resolveConfig(overrides = {}) {
   const openaiCompat =
     rawOpenAiCompat === true || rawOpenAiCompat === '1' || rawOpenAiCompat === 'true';
 
+  const rawAllowedRoots = overrides.allowedRoots ?? process.env.AI_CHAT_ALLOWED_ROOTS ?? '';
+  const allowedRoots = (
+    Array.isArray(rawAllowedRoots)
+      ? rawAllowedRoots
+      : String(rawAllowedRoots || '')
+          .split(',')
+          .map((s) => s.trim())
+  )
+    .filter(Boolean)
+    .map((p) => path.resolve(p.startsWith('~/') ? path.join(home, p.slice(2)) : p));
+
+  const rawDenyPatterns = overrides.denyPatterns ?? process.env.AI_CHAT_DENY_PATTERNS ?? '';
+  const denyPatterns = (
+    Array.isArray(rawDenyPatterns)
+      ? rawDenyPatterns
+      : String(rawDenyPatterns || '')
+          .split(',')
+          .map((s) => s.trim())
+  ).filter(Boolean);
+
+  const rawAllowLanShell = overrides.allowLanShell ?? process.env.AI_CHAT_ALLOW_LAN_SHELL;
+  const allowLanShell =
+    rawAllowLanShell === true || rawAllowLanShell === '1' || rawAllowLanShell === 'true';
+
   return Object.freeze({
     dataDir,
     legacyDataDir: dataDir === path.resolve(defaultDir) ? path.resolve(legacyDir) : null,
@@ -126,6 +150,9 @@ export function resolveConfig(overrides = {}) {
     tlsCert,
     tlsKey,
     openaiCompat,
+    allowedRoots: Object.freeze(allowedRoots),
+    denyPatterns: Object.freeze(denyPatterns),
+    allowLanShell,
     version: '0.1.0',
   });
 }
