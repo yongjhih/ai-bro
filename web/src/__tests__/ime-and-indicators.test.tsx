@@ -3332,13 +3332,16 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
   });
 
   it('assigns deterministic session avatars & persona names in sidebar and chat window, toggleable in Settings', async () => {
-    const pUuid = getSessionPersona('agy:132fd3ed-62fc-4145-a6a7-9a69b066b5bf');
+    const pUuid = getSessionPersona('agy:132fd3ed-62fc-4145-a6a7-9a69b066b5bf', null, 'Raw first prompt text', false);
     expect(pUuid.shortId).toBe('132fd3ed');
     expect(pUuid.name).toBe('132fd3ed');
 
-    const p1 = getSessionPersona('agy:demo-avatar-1', null, 'Avatar Sidebar Test');
-    const p1Again = getSessionPersona('agy:demo-avatar-1', null, 'Avatar Sidebar Test');
-    expect(p1.name).toBe('Avatar Sidebar Test');
+    const pRenamed = getSessionPersona('agy:132fd3ed-62fc-4145-a6a7-9a69b066b5bf', null, 'ReVox iOS', true);
+    expect(pRenamed.name).toBe('ReVox iOS');
+
+    const p1 = getSessionPersona('agy:demo-avatar-1', null, 'Avatar Sidebar Test', false);
+    const p1Again = getSessionPersona('agy:demo-avatar-1', null, 'Avatar Sidebar Test', false);
+    expect(p1.name).toBe('demo-avatar-1');
     expect(p1.shortId).toBe('demo-avatar-1');
     expect(p1.palette.id).toBe(p1Again.palette.id);
     expect(p1.variant).toBe(p1Again.variant);
@@ -3488,7 +3491,24 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(screen.getByTestId('chat-header-avatar')).toBeTruthy();
     expect(screen.getByTestId('chat-header-persona-name').textContent).toBe(`#${p1.shortId}`);
     expect(screen.getByTestId('chat-msg-avatar-m-ai-1')).toBeTruthy();
-    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe('Avatar Sidebar Test');
+    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe('demo-avatar-1');
+
+    // When session is explicitly renamed by user, default avatar nickname uses the renamed title
+    rerenderChat(
+      <ConversationPane
+        session={{ ...sess, isRenamed: true, title: 'Renamed Session' }}
+        loading={false}
+        locale="zh-TW"
+        showChatAvatars={true}
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('chat-msg-persona-m-ai-1').textContent).toBe('Renamed Session');
 
     rerenderChat(
       <ConversationPane

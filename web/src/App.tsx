@@ -610,6 +610,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           open={Boolean(editingAvatarSession)}
           sessionId={editingAvatarSession.id}
           sessionTitle={editingAvatarSession.title}
+          isRenamed={editingAvatarSession.isRenamed}
           avatar={editingAvatarSession.avatar}
           locale={locale}
           onOpenChange={(open) => {

@@ -1003,8 +1003,8 @@ export function ConversationPane({
   const activeChatTheme = resolveChatThemeId(session?.chatTheme, effectiveDefaultChatTheme);
   const activeChatThemeDef = getChatThemeDef(activeChatTheme);
   const sessionPersona = useMemo(
-    () => (session ? getSessionPersona(session.id, session.avatar, session.title) : null),
-    [session?.id, session?.avatar, session?.title],
+    () => (session ? getSessionPersona(session.id, session.avatar, session.title, session.isRenamed) : null),
+    [session?.id, session?.avatar, session?.title, session?.isRenamed],
   );
 
   return (
@@ -1043,6 +1043,7 @@ export function ConversationPane({
                     <SessionAvatar
                       sessionId={session.id}
                       sessionTitle={session.title}
+                      isRenamed={session.isRenamed}
                       override={session.avatar}
                       size="sm"
                       testId="chat-header-avatar"
@@ -1660,6 +1661,7 @@ export function ConversationPane({
                             <SessionAvatar
                               sessionId={session.id}
                               sessionTitle={session.title}
+                              isRenamed={session.isRenamed}
                               override={session.avatar}
                               size="sm"
                               testId={`chat-msg-avatar-${msg.id}`}
@@ -2595,6 +2597,7 @@ export function ConversationPane({
           open={avatarEditorOpen}
           sessionId={session.id}
           sessionTitle={session.title}
+          isRenamed={session.isRenamed}
           avatar={session.avatar}
           locale={locale}
           onOpenChange={setAvatarEditorOpen}

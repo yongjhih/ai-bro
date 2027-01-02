@@ -84,16 +84,19 @@ export function formatShortSessionId(sessionId: string): string {
 }
 
 /**
- * Default nickname corresponds directly to the session's name/title (compactly capped)
- * or falls back to its short session ID when untitled — never an unrelated random word.
+ * Default nickname uses the user-renamed session title ONLY when `isRenamed` is true;
+ * otherwise falls back directly to the concise short session ID (never raw first-prompt text).
  */
 export function formatDefaultSessionNickname(
   sessionId: string,
   sessionTitle?: string | null,
+  isRenamed = false,
 ): string {
-  const title = typeof sessionTitle === 'string' ? sessionTitle.replace(/\s+/g, ' ').trim() : '';
-  if (title) {
-    return title.length > 28 ? `${title.slice(0, 27)}…` : title;
+  if (isRenamed) {
+    const title = typeof sessionTitle === 'string' ? sessionTitle.replace(/\s+/g, ' ').trim() : '';
+    if (title) {
+      return title.length > 28 ? `${title.slice(0, 27)}…` : title;
+    }
   }
   return formatShortSessionId(sessionId);
 }
@@ -102,6 +105,7 @@ export function getSessionPersona(
   sessionId: string,
   override?: SessionAvatarOverride | null,
   sessionTitle?: string | null,
+  isRenamed = false,
 ): SessionPersona {
   const seed = String(sessionId || 'ai-chat');
   const hash = hashSessionSeed(seed);
@@ -109,7 +113,7 @@ export function getSessionPersona(
   const hash3 = hashSessionSeed(`${seed}:palette`);
 
   const shortId = formatShortSessionId(seed);
-  const defaultName = formatDefaultSessionNickname(seed, sessionTitle);
+  const defaultName = formatDefaultSessionNickname(seed, sessionTitle, isRenamed);
   const defaultPalette = AVATAR_PALETTES[hash3 % AVATAR_PALETTES.length];
   const defaultVariant = (hash2 % 8) as SessionAvatarVariant;
 

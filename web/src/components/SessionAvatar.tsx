@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 interface SessionAvatarProps {
   sessionId: string;
   sessionTitle?: string | null;
+  isRenamed?: boolean;
   override?: SessionAvatarOverride | null;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
@@ -28,13 +29,14 @@ const SIZE_CLASSES: Record<NonNullable<SessionAvatarProps['size']>, string> = {
 export const SessionAvatar = memo(function SessionAvatar({
   sessionId,
   sessionTitle,
+  isRenamed = false,
   override,
   size = 'md',
   className,
   testId,
   title,
 }: SessionAvatarProps) {
-  const persona = getSessionPersona(sessionId, override, sessionTitle);
+  const persona = getSessionPersona(sessionId, override, sessionTitle, isRenamed);
   const gradId = `sa-g-${persona.hash.toString(36)}-${persona.palette.id}-${persona.variant}-${size}`;
   const { bgFrom, bgTo, accent, ink } = persona.palette;
 
