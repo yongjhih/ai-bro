@@ -18,9 +18,10 @@ import {
 } from '@/components/InlineCodeComposer';
 import { getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import {
-  ADAPTER_LIST,
+  getAdapterList,
   getModelOptions,
   getPermissionModeOptions,
+  subscribeRuntimeAdapters,
   type SupportedAdapterId,
 } from '@/lib/model-options';
 import type { AppSettings, LanAccessPolicy, ProjectNode, SendShortcut } from '@/lib/types';
@@ -55,6 +56,8 @@ export function SettingsDialog({
 }) {
   const t = getMessages(locale);
   const [defaultAdapter, setDefaultAdapter] = useState<SupportedAdapterId>(settings.defaultAdapter);
+  const [adapterList, setAdapterList] = useState(() => getAdapterList());
+  useEffect(() => subscribeRuntimeAdapters(() => setAdapterList(getAdapterList())), []);
   const [workdirMode, setWorkdirMode] = useState<'last_used' | 'fixed'>(settings.defaultWorkdirMode);
   const [workdirPath, setWorkdirPath] = useState(settings.defaultWorkdirPath);
   const [defaultModel, setDefaultModel] = useState(settings.defaultModel);
@@ -222,7 +225,7 @@ export function SettingsDialog({
           <div className="space-y-1.5">
             <label className="font-medium text-foreground">{t.settingsDefaultAdapter}</label>
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-              {ADAPTER_LIST.map((opt) => (
+              {adapterList.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"

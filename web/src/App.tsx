@@ -18,6 +18,7 @@ import {
   type PendingOriginRequest,
 } from '@/components/LocalConsentDialog';
 import { api } from '@/lib/api';
+import { registerRuntimeAdapters } from '@/lib/model-options';
 import { isImeEvent } from '@/lib/ime';
 import { detectInitialLocale, isSupportedLocale, type Locale } from '@/lib/i18n';
 import { computeEffectiveSidebarWidth, useViewportLayout } from '@/lib/use-viewport';
@@ -297,6 +298,12 @@ export default function App() {
     refreshTree();
     refreshHealth();
     refreshSettings();
+    api
+      .adapters?.()
+      ?.then((res) => {
+        if (Array.isArray(res?.adapters)) registerRuntimeAdapters(res.adapters);
+      })
+      .catch(() => {});
     const onAuthRevoked = () => {
       if (!isRemoteHost()) return;
       window.sessionStorage.removeItem('ai-chat:auth-token');
@@ -565,7 +572,12 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
   const handlePatchQueueItem = async (
     sessionId: string,
     queueId: string,
-    patch: { text?: string; retry?: boolean },
+    patch: {
+      text?: string;
+      retry?: boolean;
+      paused?: boolean;
+      pausedReason?: 'editing' | 'manual' | null;
+    },
   ) => {
     await api.patchQueueItem(queueId, patch);
     await Promise.all([refreshTree(), refreshSession(sessionId)]);

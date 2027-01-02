@@ -88,6 +88,7 @@ export function resolveCliBinary(name, { env = process.env, platform = process.p
  * Returns `{ ok, sessionId, output?, background?, error?, code? }`.
  */
 export async function startHeadlessNewSession({
+  adapter = null,
   adapterId,
   projectPath,
   prompt,
@@ -105,7 +106,16 @@ export async function startHeadlessNewSession({
   let args = [];
   let knownSessionId = null;
 
-  if (adapterId === 'claude-code') {
+  const customSpawn =
+    adapter && typeof adapter.buildHeadlessSpawn === 'function'
+      ? adapter.buildHeadlessSpawn({ cwd, prompt, model, permissionMode })
+      : null;
+
+  if (customSpawn && customSpawn.bin) {
+    binName = customSpawn.bin;
+    args = Array.isArray(customSpawn.args) ? customSpawn.args : [];
+    knownSessionId = customSpawn.knownSessionId || null;
+  } else if (adapterId === 'claude-code') {
     binName = 'claude';
     knownSessionId = crypto.randomUUID();
     args = ['--session-id', knownSessionId, '-p', prompt, '--output-format', 'json'];

@@ -16,8 +16,10 @@ import {
   MoreHorizontal,
   PanelLeft,
   Paperclip,
+  Pause,
   Pencil,
   Pin,
+  Play,
   Quote,
   RotateCcw,
   Search,
@@ -167,7 +169,12 @@ interface ConversationPaneProps {
   onPatchQueueItem?: (
     sessionId: string,
     queueId: string,
-    patch: { text?: string; retry?: boolean },
+    patch: {
+      text?: string;
+      retry?: boolean;
+      paused?: boolean;
+      pausedReason?: 'editing' | 'manual' | null;
+    },
   ) => Promise<void>;
   onDeleteQueueItem?: (sessionId: string, queueId: string) => Promise<void>;
   onClearFailedQueue?: (sessionId: string) => Promise<void>;
@@ -302,6 +309,7 @@ export function ConversationPane({
   const [editingQueueText, setEditingQueueText] = useState('');
   const [editingQueueSuffix, setEditingQueueSuffix] = useState('');
   const [busyQueueId, setBusyQueueId] = useState<string | null>(null);
+  const editingQueueWasPausedRef = useRef(false);
   const [attachments, setAttachments] = useState<UploadedAttachment[]>([]);
   const [optimisticMessages, setOptimisticMessages] = useState<
     Array<{
@@ -2244,12 +2252,41 @@ export function ConversationPane({
                   const isEditing = editingQueueId === q.id;
                   const isBusy = busyQueueId === q.id;
 
-                  const startEditQueue = () => {
+                  const startEditQueue = async () => {
                     const parsed = parseMessageAttachments(q.text, explicitAtts);
                     const suffixLines = parsed.attachments.map((a) => `[Attachment: ${a.localPath}]`);
+                    const wasManuallyPaused = Boolean(q.paused && q.pausedReason !== 'editing');
+                    editingQueueWasPausedRef.current = wasManuallyPaused;
                     setEditingQueueId(q.id);
                     setEditingQueueText(parsed.cleanText);
                     setEditingQueueSuffix(suffixLines.join('\n'));
+                    // Immediately detach queued item from auto-drain so it can NEVER fire while editing
+                    if (q.delivery === 'queued' && !q.paused && onPatchQueueItem) {
+                      try {
+                        await onPatchQueueItem(session.id, q.id, {
+                          paused: true,
+                          pausedReason: 'editing',
+                        });
+                      } catch (err) {
+                        setEditingQueueId(null);
+                        setActionNotice(err instanceof Error ? err.message : String(err));
+                      }
+                    }
+                  };
+
+                  const cancelEditQueue = async () => {
+                    setEditingQueueId(null);
+                    if (
+                      q.delivery === 'queued' &&
+                      !editingQueueWasPausedRef.current &&
+                      onPatchQueueItem
+                    ) {
+                      try {
+                        await onPatchQueueItem(session.id, q.id, { paused: false });
+                      } catch {
+                        // ignore if already removed/sent
+                      }
+                    }
                   };
 
                   const saveEditQueue = async (retryAfter = false) => {
@@ -2260,11 +2297,29 @@ export function ConversationPane({
                     if (!combined) return;
                     setBusyQueueId(q.id);
                     try {
+                      const resumeAfterSave =
+                        q.delivery === 'queued' && !editingQueueWasPausedRef.current;
                       await onPatchQueueItem(session.id, q.id, {
                         text: combined,
+                        ...(resumeAfterSave ? { paused: false } : {}),
                         ...(retryAfter ? { retry: true } : {}),
                       });
                       setEditingQueueId(null);
+                    } catch (err) {
+                      setActionNotice(err instanceof Error ? err.message : String(err));
+                    } finally {
+                      setBusyQueueId(null);
+                    }
+                  };
+
+                  const handleTogglePauseQueue = async () => {
+                    if (!onPatchQueueItem || q.delivery !== 'queued') return;
+                    setBusyQueueId(q.id);
+                    try {
+                      await onPatchQueueItem(session.id, q.id, {
+                        paused: !q.paused,
+                        pausedReason: !q.paused ? 'manual' : null,
+                      });
                     } catch (err) {
                       setActionNotice(err instanceof Error ? err.message : String(err));
                     } finally {
@@ -2306,6 +2361,15 @@ export function ConversationPane({
                       <div className="chat-user-bubble min-w-0 max-w-[min(88%,72ch)] overflow-hidden rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm leading-relaxed shadow-2xs sm:max-w-[min(82%,72ch)]">
                         {isEditing ? (
                           <div className="flex w-full min-w-0 flex-col gap-2 sm:min-w-64">
+                            {q.delivery === 'queued' && (
+                              <div
+                                data-testid="queue-editing-paused-hint"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-black/20 px-2 py-1 text-[11px] font-medium text-white/95"
+                              >
+                                <Pause className="size-3 shrink-0" />
+                                <span>{t.editingDetachedHint}</span>
+                              </div>
+                            )}
                             <Textarea
                               value={editingQueueText}
                               onChange={(e) => setEditingQueueText(e.target.value)}
@@ -2314,7 +2378,7 @@ export function ConversationPane({
                                 if (isComposingEvent(e)) return;
                                 if (e.key === 'Escape') {
                                   e.stopPropagation();
-                                  setEditingQueueId(null);
+                                  cancelEditQueue();
                                 } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                                   e.preventDefault();
                                   saveEditQueue(false);
@@ -2330,7 +2394,7 @@ export function ConversationPane({
                                 size="sm"
                                 variant="secondary"
                                 className="h-7 px-2.5 text-xs"
-                                onClick={() => setEditingQueueId(null)}
+                                onClick={cancelEditQueue}
                                 disabled={isBusy}
                               >
                                 {t.cancel}
@@ -2343,7 +2407,9 @@ export function ConversationPane({
                                 onClick={() => saveEditQueue(false)}
                                 disabled={isBusy || (!editingQueueText.trim() && !editingQueueSuffix)}
                               >
-                                {t.save}
+                                {q.delivery === 'queued' && !editingQueueWasPausedRef.current
+                                  ? t.saveAndResume
+                                  : t.save}
                               </Button>
                             </div>
                           </div>
@@ -2358,8 +2424,39 @@ export function ConversationPane({
                         )}
                         <div className="mt-1.5 flex flex-wrap items-center justify-end gap-2">
                           <DeliveryBadge delivery={q.delivery} locale={locale} error={q.error} />
+                          {q.delivery === 'queued' && q.paused && (
+                            <span
+                              data-testid={`queue-paused-badge-${q.id}`}
+                              className="inline-flex items-center gap-1 rounded-full bg-black/25 px-2 py-0.5 text-[10px] font-semibold text-white"
+                            >
+                              <Pause className="size-2.5" />
+                              <span>
+                                {q.pausedReason === 'editing'
+                                  ? t.pausedEditingBadge
+                                  : t.pausedQueuedBadge}
+                              </span>
+                            </span>
+                          )}
                           {canManage && !isEditing && (
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {q.delivery === 'queued' && onPatchQueueItem && (
+                                <button
+                                  type="button"
+                                  data-testid={
+                                    q.paused ? `queue-resume-${q.id}` : `queue-pause-${q.id}`
+                                  }
+                                  onClick={handleTogglePauseQueue}
+                                  disabled={isBusy}
+                                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
+                                >
+                                  {q.paused ? (
+                                    <Play className="size-2.5" />
+                                  ) : (
+                                    <Pause className="size-2.5" />
+                                  )}
+                                  <span>{q.paused ? t.resumeQueued : t.pauseQueued}</span>
+                                </button>
+                              )}
                               {onPatchQueueItem && (
                                 <button
                                   type="button"

@@ -252,6 +252,9 @@ export async function createApp(overrides = {}) {
   const store = new StateStore(config);
   const auth = new PasskeyAuthManager(config);
   const registry = overrides.registry || createDefaultRegistry(config, overrides);
+  if (typeof registry.loadPlugins === 'function') {
+    await registry.loadPlugins(config);
+  }
   const autoOpenAuth =
     overrides.autoOpenAuth ??
     (process.env.AI_CHAT_AUTO_OPEN_AUTH !== '0' && !process.env.NODE_TEST_CONTEXT);
@@ -981,9 +984,13 @@ export async function createApp(overrides = {}) {
 
       if (pathname === '/api/sessions/new' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        const adapterId = ['claude-code', 'agy', 'codex', 'opencode'].includes(body.adapterId)
-          ? body.adapterId
-          : 'claude-code';
+        const requestedAdapterId =
+          typeof body.adapterId === 'string' && body.adapterId.trim()
+            ? body.adapterId.trim()
+            : 'claude-code';
+        const selectedAdapter =
+          registry.get(requestedAdapterId) || registry.get('claude-code') || registry.list()[0] || null;
+        const adapterId = selectedAdapter ? selectedAdapter.id : requestedAdapterId;
         const rawPath = String(body.projectPath || '').trim() || process.cwd();
         const projectPath = path.resolve(rawPath);
         if (!fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
@@ -1002,6 +1009,7 @@ export async function createApp(overrides = {}) {
             : '';
         const mode = body.mode === 'headless' ? 'headless' : 'terminal';
         const command = buildNewSessionCommand({
+          adapter: selectedAdapter,
           adapterId,
           cwd: projectPath,
           prompt,
@@ -1016,6 +1024,7 @@ export async function createApp(overrides = {}) {
         // Direct-in-Messenger headless new conversation (no terminal window required!)
         if (mode === 'headless' && prompt) {
           const started = await headlessStarter({
+            adapter: selectedAdapter,
             adapterId,
             projectPath,
             prompt,
@@ -1109,6 +1118,24 @@ export async function createApp(overrides = {}) {
             launchedIn: launch.launchedIn,
             command,
             error: launch.error || null,
+          },
+          corsHeaders,
+        );
+      }
+
+      if (pathname === '/api/adapters' && req.method === 'GET') {
+        return sendJson(
+          res,
+          200,
+          {
+            adapters: registry.listManifests
+              ? registry.listManifests()
+              : registry.list().map((a) => ({ id: a.id, displayName: a.displayName })),
+            pluginDirs: {
+              json: config.adaptersDir,
+              plugins: config.pluginsDir,
+            },
+            errors: Array.isArray(registry.pluginErrors) ? registry.pluginErrors : [],
           },
           corsHeaders,
         );
@@ -1385,12 +1412,25 @@ export async function createApp(overrides = {}) {
             }
             patch.text = nextText;
           }
+          if (typeof body.paused === 'boolean') {
+            patch.paused = body.paused;
+            if (body.paused) {
+              patch.pausedReason =
+                body.pausedReason === 'editing' || body.pausedReason === 'manual'
+                  ? body.pausedReason
+                  : 'manual';
+            } else {
+              patch.pausedReason = null;
+            }
+          }
           if (body.retry === true) {
             patch.delivery = 'queued';
             patch.error = null;
+            patch.paused = false;
+            patch.pausedReason = null;
           }
           const item = store.updateQueueItem(queueId, patch);
-          if (body.retry === true) {
+          if (body.retry === true || (body.paused === false && existing.paused)) {
             deliveryQueue.drainAll().catch(() => {});
           }
           return sendJson(res, 200, { ok: true, item }, corsHeaders);
@@ -1438,8 +1478,8 @@ export async function createApp(overrides = {}) {
         if (body.sendShortcut === 'enter' || body.sendShortcut === 'shift_enter') {
           allowed.sendShortcut = body.sendShortcut;
         }
-        if (['agy', 'claude-code', 'codex', 'opencode'].includes(body.defaultAdapter)) {
-          allowed.defaultAdapter = body.defaultAdapter;
+        if (typeof body.defaultAdapter === 'string' && registry.get(body.defaultAdapter.trim())) {
+          allowed.defaultAdapter = body.defaultAdapter.trim();
         }
         if (body.defaultWorkdirMode === 'last_used' || body.defaultWorkdirMode === 'fixed') {
           allowed.defaultWorkdirMode = body.defaultWorkdirMode;

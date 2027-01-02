@@ -16,9 +16,10 @@ import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
+import { getAdapterList, subscribeRuntimeAdapters } from '@/lib/model-options';
 import type { ProjectNode } from '@/lib/types';
 
-export type LaunchableAdapterId = 'claude-code' | 'agy' | 'codex' | 'opencode';
+export type LaunchableAdapterId = string;
 
 export interface NewSessionPreset {
   projectPath?: string;
@@ -26,13 +27,6 @@ export interface NewSessionPreset {
   adapterId?: LaunchableAdapterId;
   source?: 'global' | 'project';
 }
-
-const ADAPTER_OPTIONS: Array<{ id: LaunchableAdapterId; label: string }> = [
-  { id: 'agy', label: 'Antigravity' },
-  { id: 'claude-code', label: 'Claude Code' },
-  { id: 'codex', label: 'Codex' },
-  { id: 'opencode', label: 'opencode' },
-];
 
 export function NewSessionDialog({
   open,
@@ -51,6 +45,9 @@ export function NewSessionDialog({
 }) {
   const t = getMessages(locale);
   const { compositionProps, isComposingEvent } = useImeGuard();
+  const [adapterOptions, setAdapterOptions] = useState(() => getAdapterList());
+  useEffect(() => subscribeRuntimeAdapters(() => setAdapterOptions(getAdapterList())), []);
+  const ADAPTER_OPTIONS = adapterOptions;
   const [projectPath, setProjectPath] = useState('');
   const [adapterId, setAdapterId] = useState<LaunchableAdapterId>('claude-code');
   const [prompt, setPrompt] = useState('');
@@ -77,7 +74,7 @@ export function NewSessionDialog({
     } else {
       const matched = projects.find((p) => p.path === defaultProj);
       const topAdapter = matched?.sessions[0]?.adapterId;
-      if (topAdapter === 'agy' || topAdapter === 'claude-code' || topAdapter === 'codex' || topAdapter === 'opencode') {
+      if (topAdapter && ADAPTER_OPTIONS.some((a) => a.id === topAdapter)) {
         setAdapterId(topAdapter);
       } else {
         setAdapterId('claude-code');
@@ -137,7 +134,7 @@ export function NewSessionDialog({
                       onClick={() => {
                         setProjectPath(p.path);
                         const a = p.sessions[0]?.adapterId;
-                        if (a === 'agy' || a === 'claude-code' || a === 'codex' || a === 'opencode') {
+                        if (a && ADAPTER_OPTIONS.some((opt) => opt.id === a)) {
                           setAdapterId(a);
                         }
                       }}
