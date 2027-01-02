@@ -35,6 +35,16 @@ export const RECENT_SERVERS_STORAGE_KEY = 'ai-chat:recent-servers';
 export const DEFAULT_SERVER_PORT = 3847;
 export const COMMON_SUBNET_PREFIXES = ['192.168.86.', '192.168.1.', '192.168.0.', '10.0.0.', '172.20.10.'];
 
+export function detectIsIosBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) return true;
+  if (navigator.platform === 'MacIntel' && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1) {
+    return true;
+  }
+  return false;
+}
+
 export function isLoopbackHostname(hostname: string): boolean {
   const h = String(hostname || '').trim().toLowerCase();
   return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]';
@@ -398,6 +408,7 @@ export interface ScanLanOptions {
   timeoutMs?: number;
   pageProtocol?: string;
   localNetworkAccessSupported?: boolean;
+  iosCompat?: boolean;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
   detectSubnetImpl?: () => Promise<string | null>;
@@ -415,8 +426,12 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
     options.pageProtocol ??
     (typeof window !== 'undefined' ? window.location.protocol : 'http:');
   const isHttpsPage = pageProtocol === 'https:';
-  const concurrency = Math.max(1, options.concurrency ?? 40);
-  const timeoutMs = options.timeoutMs ?? 500;
+  const isIos = options.iosCompat ?? detectIsIosBrowser();
+  // iOS Safari / WebKit CFNetwork caps simultaneous outbound TCP/TLS sockets (~10-12).
+  // Over-subscribing with 40 parallel fetches queues probes inside CFNetwork while their
+  // AbortController timers tick, aborting live LAN servers before TLS handshake finishes!
+  const concurrency = Math.max(1, options.concurrency ?? (isIos ? 10 : 32));
+  const timeoutMs = options.timeoutMs ?? (isIos ? 1100 : 650);
 
   let detectedSubnet = options.subnetPrefix ? normalizeSubnetPrefix(options.subnetPrefix) : null;
   if (!detectedSubnet && options.currentUrl) {

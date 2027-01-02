@@ -36,7 +36,7 @@ import {
   getMdnsHostname,
   isLoopbackHost,
 } from '../services/network.js';
-import { ensureTlsCredentials } from '../services/tls.js';
+import { buildAppleMobileConfig, ensureTlsCredentials } from '../services/tls.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -299,6 +299,8 @@ export async function createApp(overrides = {}) {
     const isAuthHandshakeRoute =
       pathname === '/api/discover' ||
       pathname === '/api/tls/ca.pem' ||
+      pathname === '/api/tls/ca.crt' ||
+      pathname === '/api/tls/ca.mobileconfig' ||
       pathname === '/api/auth/origin-request' ||
       pathname === '/api/auth/origin-status' ||
       pathname.startsWith('/api/auth/passkey/');
@@ -700,19 +702,38 @@ export async function createApp(overrides = {}) {
         const jql = reqUrl.searchParams.get('jql') || undefined;
         return sendJson(res, 200, await listJiraIssues({ jql }), corsHeaders);
       }
-      // --- Public TLS CA / Self-signed certificate download for mobile trust setup ---
-      if (pathname === '/api/tls/ca.pem' && req.method === 'GET') {
+      // --- Public TLS CA certificate & Apple .mobileconfig profile for mobile trust setup ---
+      if ((pathname === '/api/tls/ca.pem' || pathname === '/api/tls/ca.crt') && req.method === 'GET') {
         if (!tlsCredentials?.caCertPath || !fs.existsSync(tlsCredentials.caCertPath)) {
           return sendJson(res, 404, { error: 'TLS CA certificate is not available.' }, corsHeaders);
         }
         const pem = fs.readFileSync(tlsCredentials.caCertPath);
+        const forceDownload = reqUrl.searchParams.get('download') === '1';
         res.writeHead(200, {
           'Content-Type': 'application/x-x509-ca-cert',
-          'Content-Disposition': 'attachment; filename="ai-chat-ca.pem"',
+          'Content-Disposition': forceDownload
+            ? 'attachment; filename="ai-chat-ca.pem"'
+            : 'inline; filename="ai-chat-ca.crt"',
           'Cache-Control': 'no-store',
           ...corsHeaders,
         });
         res.end(pem);
+        return;
+      }
+
+      if (pathname === '/api/tls/ca.mobileconfig' && req.method === 'GET') {
+        if (!tlsCredentials?.caCertPath || !fs.existsSync(tlsCredentials.caCertPath)) {
+          return sendJson(res, 404, { error: 'TLS CA certificate is not available.' }, corsHeaders);
+        }
+        const pem = fs.readFileSync(tlsCredentials.caCertPath, 'utf8');
+        const profileXml = buildAppleMobileConfig(pem, getMdnsHostname() || os.hostname());
+        res.writeHead(200, {
+          'Content-Type': 'application/x-apple-aspen-config; charset=utf-8',
+          'Content-Disposition': 'inline; filename="ai-chat-ca.mobileconfig"',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        });
+        res.end(profileXml);
         return;
       }
 
@@ -750,6 +771,7 @@ export async function createApp(overrides = {}) {
             tls: Boolean(tlsCredentials),
             tlsSource: tlsCredentials?.source || null,
             caCertUrl: tlsCredentials?.caCertAvailable ? '/api/tls/ca.pem' : null,
+            mobileConfigUrl: tlsCredentials?.caCertAvailable ? '/api/tls/ca.mobileconfig' : null,
             lanBound,
             lanUrls,
             httpLanUrls,

@@ -148,7 +148,9 @@ export function AuthorizedClientsDialog({
     (dualProtocol && activeLanUrl.startsWith('https://')
       ? activeLanUrl.replace(/^https:\/\//i, 'http://')
       : activeLanUrl);
-  const caCertPhoneUrl = activeHttpLanUrl ? `${activeHttpLanUrl}/api/tls/ca.pem` : '/api/tls/ca.pem';
+  const caCertPhoneUrl = activeHttpLanUrl
+    ? `${activeHttpLanUrl}/api/tls/ca.mobileconfig`
+    : '/api/tls/ca.mobileconfig';
   const qrTargetUrl = activeLanUrl
     ? qrMode === 'pages'
       ? `${GITHUB_PAGES_APP_URL}?server=${encodeURIComponent(activeLanUrl)}`
@@ -348,8 +350,8 @@ export function AuthorizedClientsDialog({
                         : 'Scan for /app + Passkey'
                       : qrMode === 'ca'
                         ? zh
-                          ? '掃碼下載 CA 憑證 (.pem)'
-                          : 'Scan to Download CA Cert'
+                          ? '掃碼安裝 iPhone 描述檔 (.mobileconfig)'
+                          : 'Scan to Install iPhone Profile'
                         : zh
                           ? '掃碼直接開啟區網'
                           : 'Scan Direct LAN URL'}
@@ -454,7 +456,7 @@ export function AuthorizedClientsDialog({
                     {tlsEnabled && health.tls?.caCertAvailable && (
                       <a
                         data-testid="tls-ca-download-link"
-                        href="/api/tls/ca.pem"
+                        href="/api/tls/ca.pem?download=1"
                         download="ai-chat-ca.pem"
                         className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-accent"
                       >
