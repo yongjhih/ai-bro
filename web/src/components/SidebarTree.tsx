@@ -47,6 +47,7 @@ export type AppView = 'chat' | 'new-chat' | 'search' | 'timeline' | 'usage' | 'a
 interface SidebarTreeProps {
   open: boolean;
   width: number;
+  mobileFullWidth?: boolean;
   resizing?: boolean;
   tree: WorkspaceTree | null;
   loading: boolean;
@@ -84,6 +85,7 @@ function matchesFilter(s: SessionSummary, filter: SidebarFilter): boolean {
 export function SidebarTree({
   open,
   width,
+  mobileFullWidth = false,
   resizing = false,
   tree,
   loading,
@@ -207,18 +209,30 @@ export function SidebarTree({
   ];
 
   return (
-    /* Clean width-clipping rail with fixed-width inner container: ZERO text squishing during collapse */
+    /* Clean width-clipping rail with fixed-width inner container (or full-width on phone): ZERO text squishing */
     <aside
       aria-label="Workspace sidebar"
       aria-hidden={!open}
-      style={{ width: open ? `${width}px` : '0px' }}
+      data-testid="workspace-sidebar"
+      data-sidebar-open={open ? 'true' : 'false'}
+      data-mobile-full={mobileFullWidth ? 'true' : 'false'}
+      style={mobileFullWidth ? undefined : { width: open ? `${width}px` : '0px' }}
       className={cn(
-        'h-full shrink-0 overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground motion-reduce:transition-none',
-        !resizing && 'transition-[width] duration-200 ease-out',
-        !open && 'border-r-0',
+        'ai-chat-foldable-sidebar safe-top h-full shrink-0 overflow-hidden bg-sidebar text-sidebar-foreground motion-reduce:transition-none',
+        mobileFullWidth
+          ? 'w-full flex-1 border-r-0'
+          : 'border-r border-sidebar-border',
+        !mobileFullWidth && !resizing && 'transition-[width] duration-200 ease-out',
+        !mobileFullWidth && !open && 'border-r-0',
       )}
     >
-      <div className="flex h-full shrink-0 flex-col" style={{ width: `${width}px` }}>
+      <div
+        className={cn(
+          'ai-chat-foldable-sidebar-inner flex h-full shrink-0 flex-col',
+          mobileFullWidth && 'w-full',
+        )}
+        style={mobileFullWidth ? undefined : { width: `${width}px` }}
+      >
         {/* Top Brand + Controls */}
         <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
           <div className="flex min-w-0 items-center gap-2">

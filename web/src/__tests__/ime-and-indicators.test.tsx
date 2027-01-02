@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { isImeEvent } from '@/lib/ime';
 import { AttentionBadge, HibernatedTag, UnreadDot } from '@/components/StatusIndicators';
 import { getMessages } from '@/lib/i18n';
+import { classifyFormFactor, computeEffectiveSidebarWidth } from '@/lib/use-viewport';
 import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
 import { RichMessageContent } from '@/components/RichMessageContent';
@@ -3879,5 +3880,109 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       globalThis.fetch = origFetch;
       window.localStorage.removeItem('ai-chat:server-url');
     }
+  });
+
+  it('adapts layout cleanly across phone, unfolded foldable, tablet, and desktop viewports with mobile slide-over inspector', () => {
+    // 1. Viewport form factor classification & sidebar width clamping
+    expect(classifyFormFactor(390)).toBe('phone');
+    expect(classifyFormFactor(412)).toBe('phone');
+    expect(classifyFormFactor(717)).toBe('foldable');
+    expect(classifyFormFactor(820)).toBe('tablet');
+    expect(classifyFormFactor(1280)).toBe('desktop');
+
+    expect(computeEffectiveSidebarWidth(312, 390, 'phone')).toBe(390);
+    expect(computeEffectiveSidebarWidth(380, 717, 'foldable')).toBe(265);
+    expect(computeEffectiveSidebarWidth(380, 820, 'tablet')).toBe(295);
+    expect(computeEffectiveSidebarWidth(312, 1280, 'desktop')).toBe(312);
+
+    // 2. SidebarTree renders full-width on phones (zero squished split)
+    const { unmount: unmountSidebar } = render(
+      <SidebarTree
+        open={true}
+        width={390}
+        mobileFullWidth={true}
+        tree={null}
+        loading={false}
+        activeSessionId={null}
+        activeView="chat"
+        locale="zh-TW"
+        dark={true}
+        onSelectSession={() => {}}
+        onSelectView={() => {}}
+        onToggleTheme={() => {}}
+        onAddTodo={async () => {}}
+        onToggleTodo={async () => {}}
+        onDeleteTodo={async () => {}}
+      />,
+    );
+    const aside = screen.getByTestId('workspace-sidebar');
+    expect(aside.getAttribute('data-mobile-full')).toBe('true');
+    expect(aside.style.width).toBe('');
+    unmountSidebar();
+
+    // 3. ConversationPane shows mobile back button and slide-over inspector drawer on phones
+    let toggled = 0;
+    const sess: SessionDetail = {
+      id: 'sess-mobile-1',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'ai-bro',
+      gitBranch: 'main',
+      title: 'Mobile & Foldable Test',
+      defaultTitle: 'Mobile & Foldable Test',
+      isRenamed: false,
+      lastPreview: 'hello',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-6',
+      permissionMode: 'default',
+      usage: { inputTokens: 100, outputTokens: 200, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0.01 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+    render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        isPhone={true}
+        sidebarOpen={false}
+        highlightMessageId={null}
+        onToggleSidebar={() => {
+          toggled += 1;
+        }}
+        onPatchSession={async () => {}}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('mobile-back-to-list-btn'));
+    expect(toggled).toBe(1);
+
+    fireEvent.click(screen.getByTestId('inspector-toggle-btn'));
+    expect(screen.getByTestId('session-inspector-pane')).toBeTruthy();
+    expect(screen.getByTestId('mobile-inspector-backdrop')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('inspector-close-btn'));
+    expect(screen.queryByTestId('session-inspector-pane')).toBeNull();
   });
 });

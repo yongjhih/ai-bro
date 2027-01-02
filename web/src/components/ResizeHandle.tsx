@@ -10,6 +10,7 @@ interface ResizeHandleProps {
   onWidthChange: (next: number) => void;
   onResizingChange?: (active: boolean) => void;
   label: string;
+  className?: string;
 }
 
 /**
@@ -24,6 +25,7 @@ export function ResizeHandle({
   onWidthChange,
   onResizingChange,
   label,
+  className,
 }: ResizeHandleProps) {
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -76,6 +78,7 @@ export function ResizeHandle({
       }}
       className={cn(
         'group relative z-10 w-1 shrink-0 cursor-col-resize select-none bg-transparent transition-colors hover:bg-primary/40 active:bg-primary/60',
+        className,
       )}
     >
       <div className="absolute inset-y-0 -left-1 -right-1" />

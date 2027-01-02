@@ -19,6 +19,7 @@ import {
 import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import { detectInitialLocale, isSupportedLocale, type Locale } from '@/lib/i18n';
+import { computeEffectiveSidebarWidth, useViewportLayout } from '@/lib/use-viewport';
 import type { AppSettings, HealthInfo, SessionDetail, SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -67,6 +68,8 @@ function parseRoute(pathname: string): { view: AppView; sessionId: string | null
 
 export default function App() {
   const initialRoute = parseRoute(window.location.pathname);
+  const viewport = useViewportLayout();
+  const prevFormFactorRef = useRef(viewport.formFactor);
   const [view, setView] = useState<AppView>(initialRoute.view);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(initialRoute.sessionId);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
@@ -83,7 +86,13 @@ export default function App() {
   const [activeSession, setActiveSession] = useState<SessionDetail | null>(null);
   const [loadingTree, setLoadingTree] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // On phone (<640px): start on full-width chat list unless user opened a direct session/sub-view URL
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      return initialRoute.view === 'chat' && !initialRoute.sessionId;
+    }
+    return true;
+  });
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem('ai-chat:sidebar-width'));
     return Number.isFinite(saved) && saved >= 240 && saved <= 480 ? saved : 312;
@@ -132,6 +141,20 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem('ai-chat:sidebar-width', String(sidebarWidth));
   }, [sidebarWidth]);
+
+  // Smooth fold/unfold & orientation adaptation:
+  // - Unfolding phone -> foldable/tablet/desktop automatically reveals the side-by-side sidebar.
+  // - Folding foldable/tablet/desktop -> phone keeps active chat full-width (or chat list if none active).
+  useEffect(() => {
+    const prev = prevFormFactorRef.current;
+    if (prev === viewport.formFactor) return;
+    prevFormFactorRef.current = viewport.formFactor;
+    if (prev === 'phone' && viewport.formFactor !== 'phone') {
+      setSidebarOpen(true);
+    } else if (prev !== 'phone' && viewport.formFactor === 'phone') {
+      setSidebarOpen(view === 'chat' && !activeSessionIdRef.current);
+    }
+  }, [viewport.formFactor, view]);
 
   const navigate = useCallback((nextPath: string, nextView: AppView, nextSessionId: string | null) => {
     const full = withBase(nextPath);
@@ -368,6 +391,9 @@ export default function App() {
   const handleSelectSession = (id: string, messageId?: string) => {
     setHighlightMessageId(messageId || null);
     navigate(`/s/${encodeURIComponent(id)}`, 'chat', id);
+    if (viewport.isPhone) {
+      setSidebarOpen(false);
+    }
     // Mark as read on explicit user click (without altering attention state!)
     api
       .patchSession(id, { unread: false })
@@ -388,8 +414,14 @@ export default function App() {
   const handleSelectView = (nextView: AppView) => {
     if (nextView === 'chat') {
       navigate(activeSessionId ? `/s/${encodeURIComponent(activeSessionId)}` : '/', 'chat', activeSessionId);
+      if (viewport.isPhone) {
+        setSidebarOpen(true);
+      }
     } else {
       navigate(`/${nextView}`, nextView, activeSessionId);
+      if (viewport.isPhone) {
+        setSidebarOpen(false);
+      }
     }
   };
 
@@ -622,131 +654,155 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           }}
         />
       )}
-      <div className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground">
+      <div
+        data-form-factor={viewport.formFactor}
+        data-dual-screen={viewport.isDualScreen ? 'true' : 'false'}
+        className="flex h-full w-full flex-col overflow-hidden bg-background text-foreground"
+      >
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <SidebarTree
-          open={sidebarOpen}
-          width={sidebarWidth}
-          resizing={sidebarResizing}
-          tree={tree}
-          loading={loadingTree}
-          activeSessionId={view === 'new-chat' ? null : activeSessionId}
-          activeView={view}
-          locale={locale}
-          dark={dark}
-          showAvatars={settings.showSidebarAvatars !== false}
-          onEditSessionAvatar={(s) => setEditingAvatarSession(s)}
-          onSelectSession={(id) => handleSelectSession(id)}
-          onSelectView={handleSelectView}
-          onChangeLocale={handleChangeLocale}
-          onToggleTheme={() => setDark((d) => !d)}
-          onOpenSettings={() => setSettingsDialogOpen(true)}
-          onNewSession={(preset) => {
-            setNewSessionPreset(preset || { source: 'global' });
-            navigate('/new', 'new-chat', null);
-          }}
-          onAddTodo={handleAddTodo}
-          onToggleTodo={handleToggleTodo}
-          onDeleteTodo={handleDeleteTodo}
-          onHibernateIdleAll={handleHibernateIdleAll}
-        />
+          {(!viewport.isPhone || sidebarOpen) && (
+            <SidebarTree
+              open={viewport.isPhone ? true : sidebarOpen}
+              width={computeEffectiveSidebarWidth(sidebarWidth, viewport.width, viewport.formFactor)}
+              mobileFullWidth={viewport.isPhone}
+              resizing={sidebarResizing}
+              tree={tree}
+              loading={loadingTree}
+              activeSessionId={view === 'new-chat' ? null : activeSessionId}
+              activeView={view}
+              locale={locale}
+              dark={dark}
+              showAvatars={settings.showSidebarAvatars !== false}
+              onEditSessionAvatar={(s) => setEditingAvatarSession(s)}
+              onSelectSession={(id) => handleSelectSession(id)}
+              onSelectView={handleSelectView}
+              onChangeLocale={handleChangeLocale}
+              onToggleTheme={() => setDark((d) => !d)}
+              onOpenSettings={() => setSettingsDialogOpen(true)}
+              onNewSession={(preset) => {
+                setNewSessionPreset(preset || { source: 'global' });
+                navigate('/new', 'new-chat', null);
+                if (viewport.isPhone) setSidebarOpen(false);
+              }}
+              onAddTodo={handleAddTodo}
+              onToggleTodo={handleToggleTodo}
+              onDeleteTodo={handleDeleteTodo}
+              onHibernateIdleAll={handleHibernateIdleAll}
+            />
+          )}
 
-        {sidebarOpen && (
-          <ResizeHandle
-            side="left"
-            width={sidebarWidth}
-            min={240}
-            max={480}
-            defaultWidth={312}
-            onWidthChange={setSidebarWidth}
-            onResizingChange={setSidebarResizing}
-            label="Resize sidebar"
-          />
-        )}
+          {/* Dual-screen foldable hinge spacer (active under @media (horizontal-viewport-segments: 2)) */}
+          {!viewport.isPhone && sidebarOpen && (
+            <div className="ai-chat-foldable-hinge-spacer" aria-hidden="true" />
+          )}
 
-        {view === 'chat' && (
-          <ConversationPane
-            session={activeSession}
-            loading={loadingSession}
-            locale={locale}
-            sendShortcut={settings.sendShortcut || 'enter'}
-            defaultChatTheme={settings.defaultChatTheme || 'classic'}
-            composerMaxHeight={settings.composerMaxHeight}
-            showChatAvatars={settings.showChatAvatars !== false}
-            sidebarOpen={sidebarOpen}
-            highlightMessageId={highlightMessageId}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onPatchSession={handlePatchSession}
-            onSendMessage={handleSendMessage}
-            onControlSession={handleControlSession}
-            onPatchQueueItem={handlePatchQueueItem}
-            onDeleteQueueItem={handleDeleteQueueItem}
-            onClearFailedQueue={handleClearFailedQueue}
-            loadingOlder={loadingOlder}
-            onLoadOlderMessages={handleLoadOlderMessages}
-            onEnsureMessageLoaded={handleEnsureMessageLoaded}
-          />
-        )}
+          {!viewport.isPhone && sidebarOpen && (
+            <ResizeHandle
+              side="left"
+              width={computeEffectiveSidebarWidth(sidebarWidth, viewport.width, viewport.formFactor)}
+              min={viewport.isFoldable ? 220 : 240}
+              max={viewport.isDesktop ? 480 : Math.max(260, Math.floor(viewport.width * 0.45))}
+              defaultWidth={312}
+              onWidthChange={setSidebarWidth}
+              onResizingChange={setSidebarResizing}
+              label="Resize sidebar"
+            />
+          )}
 
-        {view === 'new-chat' && (
-          <NewConversationPane
-            preset={newSessionPreset}
-            settings={settings}
-            projects={tree?.projects || []}
-            locale={locale}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onSessionStarted={(sessionId) => {
-              refreshTree();
-              refreshSettings();
-              if (sessionId) {
-                navigate(`/s/${encodeURIComponent(sessionId)}`, 'chat', sessionId);
-              } else {
-                window.setTimeout(() => refreshTree(), 1800);
-              }
-            }}
-          />
-        )}
+          {(!viewport.isPhone || !sidebarOpen) && view === 'chat' && (
+            <ConversationPane
+              session={activeSession}
+              loading={loadingSession}
+              locale={locale}
+              isPhone={viewport.isPhone}
+              sendShortcut={settings.sendShortcut || 'enter'}
+              defaultChatTheme={settings.defaultChatTheme || 'classic'}
+              composerMaxHeight={settings.composerMaxHeight}
+              showChatAvatars={settings.showChatAvatars !== false}
+              sidebarOpen={sidebarOpen}
+              highlightMessageId={highlightMessageId}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onPatchSession={handlePatchSession}
+              onSendMessage={handleSendMessage}
+              onControlSession={handleControlSession}
+              onPatchQueueItem={handlePatchQueueItem}
+              onDeleteQueueItem={handleDeleteQueueItem}
+              onClearFailedQueue={handleClearFailedQueue}
+              loadingOlder={loadingOlder}
+              onLoadOlderMessages={handleLoadOlderMessages}
+              onEnsureMessageLoaded={handleEnsureMessageLoaded}
+            />
+          )}
 
-        {view === 'search' && (
-          <SearchView
-            locale={locale}
-            activeSessionId={activeSessionId}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onJumpToSession={(sid, mid) => handleSelectSession(sid, mid)}
-          />
-        )}
+          {(!viewport.isPhone || !sidebarOpen) && view === 'new-chat' && (
+            <NewConversationPane
+              preset={newSessionPreset}
+              settings={settings}
+              projects={tree?.projects || []}
+              locale={locale}
+              isPhone={viewport.isPhone}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onSessionStarted={(sessionId) => {
+                refreshTree();
+                refreshSettings();
+                if (sessionId) {
+                  navigate(`/s/${encodeURIComponent(sessionId)}`, 'chat', sessionId);
+                  if (viewport.isPhone) setSidebarOpen(false);
+                } else {
+                  window.setTimeout(() => refreshTree(), 1800);
+                }
+              }}
+            />
+          )}
 
-        {view === 'timeline' && (
-          <TimelineView
-            locale={locale}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onJumpToSession={(sid) => handleSelectSession(sid)}
-          />
-        )}
+          {(!viewport.isPhone || !sidebarOpen) && view === 'search' && (
+            <SearchView
+              locale={locale}
+              isPhone={viewport.isPhone}
+              activeSessionId={activeSessionId}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onJumpToSession={(sid, mid) => handleSelectSession(sid, mid)}
+            />
+          )}
 
-        {view === 'usage' && (
-          <UsageView locale={locale} onToggleSidebar={() => setSidebarOpen((v) => !v)} />
-        )}
+          {(!viewport.isPhone || !sidebarOpen) && view === 'timeline' && (
+            <TimelineView
+              locale={locale}
+              isPhone={viewport.isPhone}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onJumpToSession={(sid) => handleSelectSession(sid)}
+            />
+          )}
 
-        {view === 'ai-chat' && (
-          <AiChatView
-            locale={locale}
-            tree={tree}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onJumpToSession={(sid) => handleSelectSession(sid)}
-            onAddTodo={handleAddTodo}
-          />
-        )}
+          {(!viewport.isPhone || !sidebarOpen) && view === 'usage' && (
+            <UsageView
+              locale={locale}
+              isPhone={viewport.isPhone}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            />
+          )}
 
-        {view === 'hibernation' && (
-          <HibernationView
-            locale={locale}
-            onToggleSidebar={() => setSidebarOpen((v) => !v)}
-            onJumpToSession={(sid) => handleSelectSession(sid)}
-            onControlSession={handleControlSession}
-          />
-        )}
+          {(!viewport.isPhone || !sidebarOpen) && view === 'ai-chat' && (
+            <AiChatView
+              locale={locale}
+              isPhone={viewport.isPhone}
+              tree={tree}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onJumpToSession={(sid) => handleSelectSession(sid)}
+              onAddTodo={handleAddTodo}
+            />
+          )}
+
+          {(!viewport.isPhone || !sidebarOpen) && view === 'hibernation' && (
+            <HibernationView
+              locale={locale}
+              isPhone={viewport.isPhone}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+              onJumpToSession={(sid) => handleSelectSession(sid)}
+              onControlSession={handleControlSession}
+            />
+          )}
         </div>
         <StatusBar
           tree={tree}
