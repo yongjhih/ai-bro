@@ -2646,4 +2646,147 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       window.localStorage.removeItem('ai-chat:server-url');
     }
   });
+
+  it('quotes attached files, PRs, issues, repos, links, and pinned messages from inspector into the composer', async () => {
+    const sess: SessionDetail = {
+      id: 'sess-quote-res',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Resource quoting test',
+      defaultTitle: 'Resource quoting test',
+      isRenamed: false,
+      lastPreview: 'Check attachments',
+      startedAt: '2027-01-02T00:00:00Z',
+      lastActivityAt: '2027-01-02T01:00:00Z',
+      model: 'claude-sonnet-4-6',
+      permissionMode: 'default',
+      usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0.01 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'anthropic' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: ['m-pin-1'],
+      queue: [],
+      timeline: [],
+      resources: {
+        attachments: [
+          {
+            path: '/Users/dev/.ai-chat/uploads/spec.md',
+            name: 'spec.md',
+            kind: 'file',
+            source: 'attachment',
+            previewUrl: null,
+            timestamp: '2027-01-02T00:05:00Z',
+          },
+        ],
+        prs: [
+          {
+            repo: 'yongjhih/ai-chat',
+            number: 48,
+            url: 'https://github.com/yongjhih/ai-chat/pull/48',
+          },
+        ],
+        issues: [
+          {
+            kind: 'jira',
+            key: 'PROJ-42',
+            repo: null,
+            number: null,
+            url: 'https://jira.example.com/browse/PROJ-42',
+          },
+        ],
+        repos: [
+          {
+            provider: 'github',
+            repo: 'yongjhih/ai-chat',
+            url: 'https://github.com/yongjhih/ai-chat',
+            isProjectRepo: true,
+          },
+        ],
+        links: [
+          {
+            url: 'https://docs.example.com/guide',
+            host: 'docs.example.com',
+          },
+        ],
+        totalCount: 5,
+      },
+      messages: [
+        {
+          id: 'm-pin-1',
+          parentId: null,
+          role: 'assistant',
+          side: 'left',
+          timestamp: '2027-01-02T00:05:00Z',
+          text: 'Important architectural decision to keep in mind.',
+          blocks: [{ type: 'text', text: 'Important architectural decision to keep in mind.' }],
+        },
+      ],
+    };
+
+    const ghPrSpy = vi.spyOn(api, 'githubPr').mockResolvedValue({ available: false, pr: null });
+    try {
+      render(
+        <ConversationPane
+          session={sess}
+          loading={false}
+          locale="zh-TW"
+          sidebarOpen={true}
+          highlightMessageId={null}
+          onToggleSidebar={() => {}}
+          onBack={() => {}}
+          onForward={() => {}}
+          onPatchSession={async () => {}}
+          onSendMessage={async () => {}}
+          onControlSession={async () => {}}
+        />,
+      );
+
+      // Open right-side inspector
+      const toggleBtn = screen.getByTestId('inspector-toggle-btn');
+      fireEvent.click(toggleBtn);
+
+      // Click Quote on attachment, PR, issue, repo, and external link
+      fireEvent.click(screen.getByTestId('quote-attachment-btn-spec.md'));
+      fireEvent.click(screen.getByTestId('quote-pr-btn-yongjhih/ai-chat#48'));
+      fireEvent.click(screen.getByTestId('quote-issue-btn-PROJ-42'));
+      fireEvent.click(screen.getByTestId('quote-repo-btn-yongjhih/ai-chat'));
+      fireEvent.click(screen.getByTestId('quote-link-btn-0'));
+
+      const composer = screen.getByRole('textbox') as HTMLTextAreaElement;
+      expect(composer.value).toContain('`/Users/dev/.ai-chat/uploads/spec.md`');
+      expect(composer.value).toContain('yongjhih/ai-chat#48 (https://github.com/yongjhih/ai-chat/pull/48)');
+      expect(composer.value).toContain('PROJ-42 (https://jira.example.com/browse/PROJ-42)');
+      expect(composer.value).toContain('yongjhih/ai-chat (https://github.com/yongjhih/ai-chat)');
+      expect(composer.value).toContain('https://docs.example.com/guide');
+
+      // Switch to Pinned tab in right-side inspector and click Quote to attach native quote-reply
+      const pinnedTab = screen.getByRole('tab', { name: '釘選' });
+      fireEvent.mouseDown(pinnedTab, { button: 0 });
+      fireEvent.click(pinnedTab);
+      await waitFor(() => expect(screen.getByTestId('quote-pinned-btn-m-pin-1')).toBeTruthy());
+      fireEvent.click(screen.getByTestId('quote-pinned-btn-m-pin-1'));
+      await waitFor(() => {
+        expect(screen.getByText(/引用訊息/)).toBeTruthy();
+      });
+    } finally {
+      ghPrSpy.mockRestore();
+    }
+  });
 });
