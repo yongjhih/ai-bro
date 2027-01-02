@@ -45,6 +45,7 @@ import {
   isDirectLoopbackRequest,
 } from '../services/security-policy.js';
 import { ExtensionManager } from '../plugins/extensions.js';
+import { buildAssistantBootstrapPrompt, buildAssistantInfo } from '../services/assistant.js';
 import { API_VERSION, buildOpenApiSpec } from './openapi.js';
 import { handleOpenAiCompatRequest } from './openai-compat.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
@@ -1167,6 +1168,156 @@ export async function createApp(overrides = {}) {
           await index.scan({ progressive: false }).catch(() => {});
         }
         return sendJson(res, 200, { hibernated, skipped }, corsHeaders);
+      }
+
+      // --- Dedicated AI Assistant Session & built-in MCP info (works on desktop & remote clients without ai-proxy) ---
+      if (pathname === '/api/assistant' && req.method === 'GET') {
+        const activePort = server?.address?.()?.port || config.port;
+        const info = buildAssistantInfo({
+          config,
+          store,
+          index,
+          extensionManager,
+          actualPort: activePort,
+        });
+        return sendJson(res, 200, info, corsHeaders);
+      }
+
+      if (pathname === '/api/assistant/session' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const activePort = server?.address?.()?.port || config.port;
+
+        // 1. Unbind dedicated assistant session
+        if (body.action === 'unbind' || ('sessionId' in body && !body.sessionId)) {
+          store.updateSettings({ assistantSessionId: null });
+          const info = buildAssistantInfo({ config, store, index, extensionManager, actualPort: activePort });
+          return sendJson(res, 200, { ok: true, mode: 'unbound', ...info }, corsHeaders);
+        }
+
+        // 2. Bind an existing session as the dedicated AI Assistant session
+        if (typeof body.sessionId === 'string' && body.sessionId.trim()) {
+          const targetId = body.sessionId.trim();
+          const summary = index.getSessionSummary(targetId);
+          if (!summary) {
+            return sendJson(res, 404, { ok: false, error: `Session not found: ${targetId}` }, corsHeaders);
+          }
+          store.updateSettings({ assistantSessionId: summary.id });
+          const info = buildAssistantInfo({ config, store, index, extensionManager, actualPort: activePort });
+          return sendJson(res, 200, { ok: true, mode: 'bound', ...info }, corsHeaders);
+        }
+
+        // 3. Start a dedicated new AI Assistant session wired directly to ai-chat's built-in MCP server
+        const currentSettings = store.getSettings();
+        const requestedAdapterId =
+          typeof body.adapterId === 'string' && body.adapterId.trim()
+            ? body.adapterId.trim()
+            : currentSettings.defaultAdapter || 'claude-code';
+        const selectedAdapter =
+          registry.get(requestedAdapterId) || registry.get('claude-code') || registry.list()[0] || null;
+        const adapterId = selectedAdapter ? selectedAdapter.id : requestedAdapterId;
+        const rawPath =
+          String(body.projectPath || '').trim() ||
+          currentSettings.lastUsedWorkdir ||
+          currentSettings.defaultWorkdirPath ||
+          process.cwd();
+        const projectPath = path.resolve(rawPath);
+        const pathGuard = checkPathAccess(projectPath, { config });
+        if (!pathGuard.ok) {
+          return sendJson(res, 403, { ok: false, error: pathGuard.error, code: pathGuard.code }, corsHeaders);
+        }
+        if (!fs.existsSync(projectPath) || !fs.statSync(projectPath).isDirectory()) {
+          return sendJson(
+            res,
+            400,
+            { ok: false, error: `Project directory does not exist: ${projectPath}` },
+            corsHeaders,
+          );
+        }
+
+        const assistantMeta = buildAssistantInfo({
+          config,
+          store,
+          index,
+          extensionManager,
+          actualPort: activePort,
+        });
+        const bootstrapPrompt = buildAssistantBootstrapPrompt({
+          userPrompt: body.prompt,
+          mcpUrl: assistantMeta.mcpUrl,
+          mcpTools: assistantMeta.mcpTools.map((t) => t.name),
+        });
+        const model = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : '';
+        const permissionMode =
+          typeof body.permissionMode === 'string' && body.permissionMode.trim()
+            ? body.permissionMode.trim()
+            : '';
+
+        let started = null;
+        if (typeof selectedAdapter?.startNewSession === 'function') {
+          started = await selectedAdapter.startNewSession({
+            projectPath,
+            prompt: bootstrapPrompt,
+            model: model || null,
+            permissionMode: permissionMode || null,
+          });
+        } else {
+          started = await headlessStarter({
+            adapter: selectedAdapter,
+            adapterId,
+            projectPath,
+            prompt: bootstrapPrompt,
+            model: model || null,
+            permissionMode: permissionMode || null,
+            mcpConfigPath: assistantMeta.mcpConfigPath,
+            index,
+            onComplete: () => {
+              index.scan({ progressive: false }).catch(() => {});
+            },
+          });
+        }
+
+        if (!started?.ok || !started.sessionId) {
+          const code = started?.code === 'ENOENT' ? 'CLI_NOT_AVAILABLE' : started?.code || 'LAUNCH_FAILED';
+          return sendJson(
+            res,
+            code === 'CLI_NOT_AVAILABLE' ? 422 : 500,
+            {
+              ok: false,
+              code,
+              error:
+                started?.error ||
+                `Could not start dedicated AI Assistant session with adapter "${adapterId}". You can bind an existing session instead.`,
+            },
+            corsHeaders,
+          );
+        }
+
+        await index.scan({ progressive: false }).catch(() => {});
+        const resolvedSession = index.getSessionSummary(started.sessionId);
+        const finalSessionId = resolvedSession ? resolvedSession.id : started.sessionId;
+        store.updateSettings({ assistantSessionId: finalSessionId });
+        if (!store.getSessionMeta(finalSessionId).title) {
+          store.updateSessionMeta(finalSessionId, { title: 'AI 助理 · Workspace Assistant' });
+        }
+        const updatedInfo = buildAssistantInfo({
+          config,
+          store,
+          index,
+          extensionManager,
+          actualPort: activePort,
+        });
+        return sendJson(
+          res,
+          200,
+          {
+            ok: true,
+            mode: 'headless',
+            adapterId,
+            projectPath,
+            ...updatedInfo,
+          },
+          corsHeaders,
+        );
       }
 
       if (pathname === '/api/sessions/new' && req.method === 'POST') {

@@ -1,6 +1,7 @@
 import type {
   AdapterManifest,
   AppSettings,
+  AssistantInfo,
   AuthOriginsResponse,
   DiscoveredSkill,
   GithubPrDetail,
@@ -309,6 +310,27 @@ export const api = {
     }>('/api/sessions/hibernate-idle', {
       method: 'POST',
       body: JSON.stringify(payload || { closeTerminal: true }),
+    }),
+  getAssistant: () => request<AssistantInfo>('/api/assistant'),
+  configureAssistantSession: (payload: {
+    sessionId?: string | null;
+    action?: 'unbind';
+    adapterId?: string;
+    projectPath?: string;
+    model?: string;
+    permissionMode?: string;
+    prompt?: string;
+  }) =>
+    request<
+      AssistantInfo & {
+        ok: boolean;
+        mode?: string;
+        error?: string;
+        code?: string;
+      }
+    >('/api/assistant/session', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   createSession: (payload: {
     projectPath: string;

@@ -19,11 +19,13 @@ import {
 } from '@/components/LocalConsentDialog';
 import { api } from '@/lib/api';
 import { registerRuntimeAdapters } from '@/lib/model-options';
+import { registerWebUiMcpTools } from '@/lib/webmcp';
 import { isImeEvent } from '@/lib/ime';
 import { detectInitialLocale, isSupportedLocale, type Locale } from '@/lib/i18n';
 import { computeEffectiveSidebarWidth, useViewportLayout } from '@/lib/use-viewport';
 import type {
   AppSettings,
+  AssistantInfo,
   HealthInfo,
   SessionDetail,
   SessionSummary,
@@ -111,6 +113,12 @@ export default function App() {
   const [pendingConsent, setPendingConsent] = useState<PendingOriginRequest | null>(null);
   const [newSessionPreset, setNewSessionPreset] = useState<NewSessionPreset | null>(null);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
+  const [assistantInfo, setAssistantInfo] = useState<AssistantInfo | null>(null);
+  const [managingAssistant, setManagingAssistant] = useState(false);
+  const [webmcpState, setWebmcpState] = useState<{
+    nativeModelContextSupported: boolean;
+    tools: Array<{ name: string; description: string; readOnly: boolean }>;
+  }>({ nativeModelContextSupported: false, tools: [] });
   const [authorizeRouteReq, setAuthorizeRouteReq] = useState<PendingOriginRequest | null>(() => {
     if (isRemoteHost()) return null;
     if (stripBase(window.location.pathname) === '/authorize') {
@@ -210,6 +218,15 @@ export default function App() {
     }
   }, []);
 
+  const refreshAssistant = useCallback(async () => {
+    try {
+      const info = await api.getAssistant();
+      setAssistantInfo(info);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const handleUpdateSettings = useCallback(async (patch: Partial<AppSettings>) => {
     const res = await api.patchSettings(patch);
     if (res?.settings) {
@@ -298,6 +315,7 @@ export default function App() {
     refreshTree();
     refreshHealth();
     refreshSettings();
+    refreshAssistant();
     api
       .adapters?.()
       ?.then((res) => {
@@ -321,6 +339,7 @@ export default function App() {
       }
       if (eventType === 'settings.updated') {
         refreshSettings();
+        refreshAssistant();
         return;
       }
       if (eventType === 'auth.clients_updated') {
@@ -384,7 +403,33 @@ export default function App() {
       window.removeEventListener('ai-chat:auth-revoked', onAuthRevoked);
       close();
     };
-  }, [remoteConnected, refreshTree, refreshHealth, refreshSettings, refreshSession, navigate]);
+  }, [remoteConnected, refreshTree, refreshHealth, refreshSettings, refreshAssistant, refreshSession, navigate]);
+
+  // Keep dedicated AI Assistant session loaded when viewing the AI Assistant tab
+  useEffect(() => {
+    if (view === 'ai-chat' && assistantInfo?.sessionId && assistantInfo.sessionExists && !managingAssistant) {
+      if (activeSessionId !== assistantInfo.sessionId) {
+        setActiveSessionId(assistantInfo.sessionId);
+      }
+    }
+  }, [view, assistantInfo, managingAssistant, activeSessionId]);
+
+  const liveUiRefs = useRef({
+    tree,
+    view,
+    activeSessionId,
+    locale,
+    isPhone: viewport.isPhone,
+    assistantSessionId: assistantInfo?.sessionId || null,
+  });
+  liveUiRefs.current = {
+    tree,
+    view,
+    activeSessionId,
+    locale,
+    isPhone: viewport.isPhone,
+    assistantSessionId: assistantInfo?.sessionId || null,
+  };
 
   // Select first session automatically on root load when available
   useEffect(() => {
@@ -639,6 +684,40 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
     await refreshTree();
   };
 
+  const handleAddTodoRef = useRef(handleAddTodo);
+  handleAddTodoRef.current = handleAddTodo;
+
+  // Register safe WebMCP tools directly in the Web UI (navigator.modelContext) — zero ai-proxy required!
+  useEffect(() => {
+    const reg = registerWebUiMcpTools({
+      getTree: () => liveUiRefs.current.tree,
+      getUiState: () => ({
+        view: liveUiRefs.current.view,
+        activeSessionId: liveUiRefs.current.activeSessionId,
+        locale: liveUiRefs.current.locale,
+        isPhone: liveUiRefs.current.isPhone,
+        assistantSessionId: liveUiRefs.current.assistantSessionId,
+      }),
+      onOpenView: (target) => {
+        if (target.sessionId) {
+          setHighlightMessageId(target.messageId || null);
+          navigate(`/s/${encodeURIComponent(target.sessionId)}`, 'chat', target.sessionId);
+          if (liveUiRefs.current.isPhone) setSidebarOpen(false);
+        } else if (target.view && ['chat', 'usage', 'ai-chat', 'hibernation'].includes(target.view)) {
+          const nextView = target.view as AppView;
+          navigate(nextView === 'chat' ? '/' : `/${nextView}`, nextView, liveUiRefs.current.activeSessionId);
+          if (liveUiRefs.current.isPhone) setSidebarOpen(false);
+        }
+      },
+      onAddTodo: (payload) => handleAddTodoRef.current(payload),
+    });
+    setWebmcpState({
+      nativeModelContextSupported: reg.nativeModelContextSupported,
+      tools: reg.tools,
+    });
+    return () => reg.unregister();
+  }, [navigate]);
+
   const handleToggleTodo = async (todo: WorkspaceTodo) => {
     await api.patchTodo(todo.id, { done: !todo.done });
     await refreshTree();
@@ -748,6 +827,16 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
               locale={locale}
               dark={dark}
               showAvatars={settings.showSidebarAvatars !== false}
+              assistantInfo={assistantInfo}
+              onOpenAssistant={(manage) => {
+                setManagingAssistant(Boolean(manage));
+                if (!manage && assistantInfo?.sessionId && assistantInfo.sessionExists) {
+                  navigate('/ai-chat', 'ai-chat', assistantInfo.sessionId);
+                } else {
+                  navigate('/ai-chat', 'ai-chat', activeSessionId);
+                }
+                if (viewport.isPhone) setSidebarOpen(false);
+              }}
               onEditSessionAvatar={(s) => setEditingAvatarSession(s)}
               onSelectSession={(id) => handleSelectSession(id)}
               onSelectView={handleSelectView}
@@ -870,14 +959,84 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           )}
 
           {(!viewport.isPhone || !sidebarOpen) && view === 'ai-chat' && (
-            <AiChatView
-              locale={locale}
-              isPhone={viewport.isPhone}
-              tree={tree}
-              onToggleSidebar={() => setSidebarOpen((v) => !v)}
-              onJumpToSession={(sid) => handleSelectSession(sid)}
-              onAddTodo={handleAddTodo}
-            />
+            assistantInfo?.sessionId && assistantInfo.sessionExists && !managingAssistant ? (
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden" data-testid="assistant-live-session-wrap">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-muted/35 px-3 py-1.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/12 px-2 py-0.5 font-medium text-primary">
+                      {locale === 'zh-TW' ? 'AI 助理專用對話' : 'Dedicated AI Assistant'}
+                    </span>
+                    <span className="hidden rounded-full border bg-background px-2 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-flex">
+                      MCP · {assistantInfo.mcpTools.length} tools
+                    </span>
+                    <span className="hidden rounded-full border bg-background px-2 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-flex">
+                      WebMCP · {webmcpState.tools.length}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="assistant-manage-btn"
+                      onClick={() => setManagingAssistant(true)}
+                      className="rounded border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+                    >
+                      {locale === 'zh-TW' ? '切換 / 設定' : 'Manage'}
+                    </button>
+                  </div>
+                </div>
+                <ConversationPane
+                  session={activeSession && activeSession.id === assistantInfo.sessionId ? activeSession : null}
+                  loading={loadingSession || !activeSession || activeSession.id !== assistantInfo.sessionId}
+                  locale={locale}
+                  isPhone={viewport.isPhone}
+                  isTouchOnly={viewport.hasCoarsePointer && !viewport.hasFinePointer}
+                  sendShortcut={settings.sendShortcut || 'enter'}
+                  defaultChatTheme={settings.defaultChatTheme || 'classic'}
+                  composerMaxHeight={settings.composerMaxHeight}
+                  showChatAvatars={settings.showChatAvatars !== false}
+                  sidebarOpen={sidebarOpen}
+                  highlightMessageId={highlightMessageId}
+                  onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                  onPatchSession={handlePatchSession}
+                  onSendMessage={handleSendMessage}
+                  onControlSession={handleControlSession}
+                  onPatchQueueItem={handlePatchQueueItem}
+                  onDeleteQueueItem={handleDeleteQueueItem}
+                  onClearFailedQueue={handleClearFailedQueue}
+                  onRunShellCommand={handleRunShellCommand}
+                  onCancelShellRun={handleCancelShellRun}
+                  onDeleteShellRun={handleDeleteShellRun}
+                  loadingOlder={loadingOlder}
+                  onLoadOlderMessages={handleLoadOlderMessages}
+                  onEnsureMessageLoaded={handleEnsureMessageLoaded}
+                />
+              </div>
+            ) : (
+              <AiChatView
+                locale={locale}
+                isPhone={viewport.isPhone}
+                tree={tree}
+                settings={settings}
+                assistantInfo={assistantInfo}
+                webmcpTools={webmcpState.tools}
+                nativeWebMcpSupported={webmcpState.nativeModelContextSupported}
+                onToggleSidebar={() => setSidebarOpen((v) => !v)}
+                onAssistantBound={(info) => {
+                  setAssistantInfo(info);
+                  setManagingAssistant(false);
+                  if (info.sessionId) {
+                    setActiveSessionId(info.sessionId);
+                    refreshSession(info.sessionId);
+                    refreshTree();
+                  }
+                }}
+                onCancelManage={
+                  managingAssistant && assistantInfo?.sessionExists
+                    ? () => setManagingAssistant(false)
+                    : null
+                }
+              />
+            )
           )}
 
           {(!viewport.isPhone || !sidebarOpen) && view === 'hibernation' && (
@@ -899,7 +1058,10 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
           onOpenClients={() => setClientsDialogOpen(true)}
           onOpenSettings={() => setSettingsDialogOpen(true)}
         />
-        {viewport.isPhone && !(view === 'chat' && !sidebarOpen) && view !== 'new-chat' && (
+        {viewport.isPhone &&
+          !(view === 'chat' && !sidebarOpen) &&
+          !(view === 'ai-chat' && !sidebarOpen && assistantInfo?.sessionExists && !managingAssistant) &&
+          view !== 'new-chat' && (
           <MobileBottomDock
             activeView={view}
             locale={locale}

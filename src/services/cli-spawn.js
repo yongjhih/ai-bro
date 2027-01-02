@@ -94,6 +94,7 @@ export async function startHeadlessNewSession({
   prompt,
   model = null,
   permissionMode = null,
+  mcpConfigPath = null,
   index = null,
   spawnFn = spawn,
   discoveryTimeoutMs = 3000,
@@ -119,6 +120,7 @@ export async function startHeadlessNewSession({
     binName = 'claude';
     knownSessionId = crypto.randomUUID();
     args = ['--session-id', knownSessionId, '-p', prompt, '--output-format', 'json'];
+    if (mcpConfigPath) args.push('--mcp-config', mcpConfigPath);
     if (model) args.push('--model', model);
     if (permissionMode && permissionMode !== 'default') {
       args.push('--permission-mode', permissionMode);

@@ -41,7 +41,7 @@ import { getSessionPersona } from '@/lib/session-avatar';
 import type { NewSessionPreset } from './NewSessionDialog';
 import { formatRelativeTime, getMessages, SUPPORTED_LOCALES, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
-import type { SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+import type { AssistantInfo, SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
 
 export type SidebarFilter = 'all' | 'waiting' | 'unread' | 'pinned' | 'snoozed' | 'hibernated';
 export type AppView = 'chat' | 'new-chat' | 'search' | 'timeline' | 'usage' | 'ai-chat' | 'hibernation';
@@ -58,6 +58,8 @@ interface SidebarTreeProps {
   locale: Locale;
   dark: boolean;
   showAvatars?: boolean;
+  assistantInfo?: AssistantInfo | null;
+  onOpenAssistant?: (manage?: boolean) => void;
   onEditSessionAvatar?: (session: SessionSummary) => void;
   onSelectSession: (id: string) => void;
   onSelectView: (view: AppView) => void;
@@ -97,6 +99,8 @@ export function SidebarTree({
   locale,
   dark,
   showAvatars = true,
+  assistantInfo = null,
+  onOpenAssistant,
   onEditSessionAvatar,
   onSelectSession,
   onSelectView,
@@ -199,7 +203,6 @@ export function SidebarTree({
   const navItems: Array<{ view: AppView; label: string; Icon: typeof MessageSquare }> = [
     { view: 'chat', label: t.navChats, Icon: MessageSquare },
     { view: 'usage', label: t.navUsage, Icon: BarChart3 },
-    { view: 'ai-chat', label: t.navAiChat, Icon: Bot },
   ];
 
   const filterChips: Array<{ id: SidebarFilter; label: string; count?: number }> = [
@@ -321,11 +324,12 @@ export function SidebarTree({
 
         {/* Navigation strip (desktop/foldable/tablet sidebar; phones use floating MobileBottomDock) */}
         {!mobileFullWidth && (
-          <div className="grid grid-cols-3 gap-1 px-2.5 pb-2" data-testid="sidebar-top-nav">
+          <div className="grid grid-cols-2 gap-1 px-2.5 pb-2" data-testid="sidebar-top-nav">
             {navItems.map(({ view, label, Icon }) => {
               const active =
                 activeView === view ||
-                (view === 'chat' && (activeView === 'search' || activeView === 'hibernation'));
+                (view === 'chat' &&
+                  (activeView === 'search' || activeView === 'hibernation' || activeView === 'ai-chat'));
               return (
                 <button
                   key={view}
@@ -542,6 +546,63 @@ export function SidebarTree({
         {/* Project + Session + Todo Tree */}
         <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div className={cn('flex w-full flex-col gap-2 p-2', mobileFullWidth && 'pb-24')}>
+            {/* Pinned Dedicated AI Assistant Session Entry (replaces standalone AI Assistant tab; zero ai-proxy) */}
+            {onOpenAssistant && !quickQuery.trim() && filter === 'all' && (
+              <div
+                data-testid="sidebar-assistant-entry"
+                className={cn(
+                  'group flex items-center gap-2 rounded-lg border px-2.5 py-2 transition-colors',
+                  activeView === 'ai-chat'
+                    ? 'border-primary/40 bg-primary/10 text-foreground'
+                    : 'border-border/70 bg-background/70 hover:bg-sidebar-accent/70',
+                )}
+              >
+                <button
+                  type="button"
+                  data-testid="sidebar-assistant-open-btn"
+                  onClick={() => onOpenAssistant(false)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary ring-1 ring-primary/25">
+                    <Bot className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold leading-tight">
+                        {assistantInfo?.sessionExists && assistantInfo.session?.title
+                          ? assistantInfo.session.title
+                          : t.navAiChat}
+                      </span>
+                      <span className="shrink-0 rounded bg-primary/12 px-1 py-0.5 font-mono text-[9px] font-medium text-primary">
+                        MCP
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {assistantInfo?.sessionExists && assistantInfo.session
+                        ? `${t.attention[assistantInfo.session.attention]} · ${assistantInfo.session.adapterId}`
+                        : locale === 'zh-TW'
+                          ? '開啟或綁定專用助理對話（免 ai-proxy）'
+                          : locale === 'ja'
+                            ? '専用アシスタントを開始／紐付け'
+                            : locale === 'ko'
+                              ? '전용 어시스턴트 대화 시작/연결'
+                              : 'Start or bind dedicated assistant session'}
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  data-testid="sidebar-assistant-manage-btn"
+                  onClick={() => onOpenAssistant(true)}
+                  title={locale === 'zh-TW' ? '設定專用 AI 助理對話' : 'Configure AI Assistant session'}
+                  aria-label={locale === 'zh-TW' ? '設定專用 AI 助理對話' : 'Configure AI Assistant session'}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Settings className="size-3.5" />
+                </button>
+              </div>
+            )}
+
             {loading && !tree && (
               <div className="flex flex-col gap-2 p-1">
                 <Skeleton className="h-14 w-full" />

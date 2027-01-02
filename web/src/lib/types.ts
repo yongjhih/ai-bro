@@ -547,6 +547,25 @@ export interface AppSettings {
   composerMaxHeight?: number;
   showSidebarAvatars?: boolean;
   showChatAvatars?: boolean;
+  assistantSessionId?: string | null;
+}
+
+export interface AssistantMcpToolSummary {
+  name: string;
+  description: string;
+  readOnly: boolean;
+}
+
+export interface AssistantInfo {
+  sessionId: string | null;
+  sessionExists: boolean;
+  session: SessionSummary | null;
+  mcpUrl: string;
+  mcpConfigPath: string;
+  mcpConfig: Record<string, unknown>;
+  stdioConfig: Record<string, unknown>;
+  mcpTools: AssistantMcpToolSummary[];
+  safetyBoundary: string;
 }
 
 export interface TlsHealthInfo {
