@@ -10,30 +10,36 @@
   <title>技術架構 — ai-chat</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-title-key="meta.title.arch">
   <header class="site-header">
     <div class="container nav-row">
       <a class="brand" href="./index.html"><img class="logo-mark" src="./assets/logo.svg" alt="" width="28" height="28" /> ai-chat</a>
       <nav class="nav-links">
-        <a href="./index.html">產品介紹</a>
-        <a href="./app/">開啟 /app</a>
-        <a href="./architecture.html" aria-current="page">技術架構</a>
-        <a href="./handbook.html">開發手冊</a>
-        <a href="./covpages/">測試覆蓋率</a>
-        <a href="./mcp.html">MCP Page</a>
+        <a href="./index.html" data-i18n="nav.intro">介紹</a>
+        <a href="./app/" data-i18n="nav.app">開啟 /app</a>
+        <a href="./architecture.html" aria-current="page" data-i18n="nav.arch">技術架構</a>
+        <a href="./handbook.html" data-i18n="nav.handbook">開發手冊</a>
+        <a href="./covpages/" data-i18n="nav.coverage">測試覆蓋率</a>
+        <a href="./mcp.html" data-i18n="nav.mcp">MCP Page</a>
+        <select id="pages-lang-select" class="lang-select" aria-label="Language">
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
       </nav>
     </div>
   </header>
 
   <main class="container page-main">
-    <h1>技術架構</h1>
-    <p class="lead">
+    <h1 data-i18n="arch.h1">技術架構</h1>
+    <p class="lead" data-i18n-html="arch.lead">
       ai-chat 將「對話資料讀取」、「狀態分類」、「安全送訊」與「互動控制」清楚切分在可插拔的 Adapter 邊界內，
       同時確保 Server 與 CLI 僅依賴 Node.js 內建模組（<code>node:*</code>）。
     </p>
 
     <section class="section">
-      <h2>1. 分層模組結構</h2>
+      <h2 data-i18n="arch.s1">1. 分層模組結構</h2>
       <pre><code>bin/ai-chat.js                     # CLI 進入點（零外部依賴）
 src/
 ├── adapters/
@@ -59,7 +65,7 @@ src/
     </section>
 
     <section class="section">
-      <h2>2. 終端畫面安全狀態機</h2>
+      <h2 data-i18n="arch.s2">2. 終端畫面安全狀態機</h2>
       <p>向 iTerm2 送出任何輸入前，<code>classifyTerminalScreen()</code> 會分析終端最後 14 行並判定六種狀態：</p>
       <ul>
         <li><code>prompt_ready</code>：允許送出回覆、<code>/model</code>、<code>/mode</code> 或 <code>/exit</code> 休眠。</li>
@@ -71,7 +77,7 @@ src/
     </section>
 
     <section class="section">
-      <h2>3. 跨站授權與 Passkey 流程（GitHub Pages <code>/app</code>）</h2>
+      <h2 data-i18n-html="arch.s3">3. 跨站授權與 Passkey 流程（GitHub Pages <code>/app</code>）</h2>
       <ol>
         <li>外部網域（如 <code>https://yongjhih.github.io</code>）開啟 <code>/app</code> 時自動呼叫 <code>POST /api/auth/origin-request</code> 取得 6 碼核對碼。</li>
         <li>本機 <code>ai-chat serve</code> 自動開啟本機授權頁（<code>/authorize</code>）並同步透過 SSE 彈出授權確認視窗，使用者無需輸入任何指令，直接點選「同意連線」。</li>
@@ -81,7 +87,7 @@ src/
       </ol>
     </section>
     <section class="section">
-      <h2>4. 啟動模式與埠號分離設計</h2>
+      <h2 data-i18n-html="arch.s4">4. 啟動模式與埠號分離設計</h2>
       <ul>
         <li><strong>整合模式（預設）</strong>：單一埠號（預設 <code>3847</code>）同時提供 API、SSE、MCP 與本機 WebApp，並在啟動時自動開啟瀏覽器（可加 <code>--no-open</code> 關閉）。</li>
         <li><strong>獨立 WebApp 埠號（<code>--web-port &lt;port&gt;</code>）</strong>：API 服務監聽 <code>--port</code>，獨立靜態 WebApp 伺服器監聽 <code>--web-port</code> 並以零依賴 <code>node:http</code> 透明代理 <code>/api/*</code>（含 SSE）與 <code>/mcp</code>。</li>
@@ -89,5 +95,6 @@ src/
       </ul>
     </section>
   </main>
+  <script src="./i18n.js"></script>
 </body>
 </html>

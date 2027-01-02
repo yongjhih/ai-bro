@@ -10,27 +10,33 @@
   <title>開發手冊 — ai-chat</title>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-title-key="meta.title.handbook">
   <header class="site-header">
     <div class="container nav-row">
       <a class="brand" href="./index.html"><img class="logo-mark" src="./assets/logo.svg" alt="" width="28" height="28" /> ai-chat</a>
       <nav class="nav-links">
-        <a href="./index.html">產品介紹</a>
-        <a href="./app/">開啟 /app</a>
-        <a href="./architecture.html">技術架構</a>
-        <a href="./handbook.html" aria-current="page">開發手冊</a>
-        <a href="./covpages/">測試覆蓋率</a>
-        <a href="./mcp.html">MCP Page</a>
+        <a href="./index.html" data-i18n="nav.intro">介紹</a>
+        <a href="./app/" data-i18n="nav.app">開啟 /app</a>
+        <a href="./architecture.html" data-i18n="nav.arch">技術架構</a>
+        <a href="./handbook.html" aria-current="page" data-i18n="nav.handbook">開發手冊</a>
+        <a href="./covpages/" data-i18n="nav.coverage">測試覆蓋率</a>
+        <a href="./mcp.html" data-i18n="nav.mcp">MCP Page</a>
+        <select id="pages-lang-select" class="lang-select" aria-label="Language">
+          <option value="zh-TW">繁體中文</option>
+          <option value="en">English</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+        </select>
       </nav>
     </div>
   </header>
 
   <main class="container page-main">
-    <h1>開發手冊</h1>
-    <p class="lead">支援 macOS、Linux 與 Windows；提供 <code>.devcontainer</code>、<code>.devsandbox</code> 與容器建置。</p>
+    <h1 data-i18n="handbook.h1">開發手冊</h1>
+    <p class="lead" data-i18n-html="handbook.lead">支援 macOS、Linux 與 Windows；提供 <code>.devcontainer</code>、<code>.devsandbox</code> 與容器建置。</p>
 
     <section class="section">
-      <h2>本機開發</h2>
+      <h2 data-i18n="handbook.s1">本機開發</h2>
       <pre><code># 安裝 pre-commit gitleaks hook
 npm run hooks:install
 
@@ -50,7 +56,7 @@ node bin/ai-chat.js serve --daemon --no-web</code></pre>
     </section>
 
     <section class="section">
-      <h2>多轉接器與環境變數</h2>
+      <h2 data-i18n-html="handbook.s2">多轉接器與環境變數</h2>
       <ul>
         <li><code>AI_CHAT_CLAUDE_HOME</code>（預設 <code>~/.claude</code>，唯讀）</li>
         <li><code>AI_CHAT_AGY_HOME</code>（預設 <code>~/.gemini/antigravity-cli/brain</code>，唯讀）</li>
@@ -61,7 +67,7 @@ node bin/ai-chat.js serve --daemon --no-web</code></pre>
     </section>
 
     <section class="section">
-      <h2>沙盒與容器（.devcontainer / .devsandbox / Docker）</h2>
+      <h2 data-i18n-html="handbook.s3">沙盒與容器（.devcontainer / .devsandbox / Docker）</h2>
       <ul>
         <li><strong>.devcontainer</strong>：VS Code / Codespaces 直接開啟即可獲得 Node 22 + <code>gitleaks</code>，並以 <code>readonly</code> 掛載 <code>~/.claude</code>。</li>
         <li><strong>.devsandbox</strong>：支援 Apple Silicon 原生權限沙盒，對 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini/antigravity-cli/brain</code> 強制唯讀，僅允許讀寫專案目錄與 <code>~/.ai-chat</code>。</li>
@@ -70,7 +76,7 @@ node bin/ai-chat.js serve --daemon --no-web</code></pre>
     </section>
 
     <section class="section">
-      <h2>真實 Session 驗收清單</h2>
+      <h2 data-i18n="handbook.s4">真實 Session 驗收清單</h2>
       <ol>
         <li>分別對 iTerm2 分頁中、背景執行中、休眠與已結束的對話（含 <code>claude-code</code> 與 <code>agy</code>）從網頁回覆，確認無頭掛上送訊或自動恢復終端皆實際收到並回覆。</li>
         <li>觸發選擇題（<code>AskUserQuestion</code>），在網頁點選選項後確認 AI 繼續執行。</li>
@@ -80,5 +86,6 @@ node bin/ai-chat.js serve --daemon --no-web</code></pre>
       </ol>
     </section>
   </main>
+  <script src="./i18n.js"></script>
 </body>
 </html>
