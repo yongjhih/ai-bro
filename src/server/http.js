@@ -39,6 +39,7 @@ import {
 import { buildAppleMobileConfig, ensureTlsCredentials } from '../services/tls.js';
 import { discoverLocalSkills } from '../services/skills.js';
 import { ShellRunnerService } from '../services/shell-runner.js';
+import { API_VERSION, buildOpenApiSpec } from './openapi.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -282,13 +283,41 @@ export async function createApp(overrides = {}) {
       maxOutputBytes: overrides.shellMaxOutputBytes,
     });
   const capabilities = await detectCapabilities();
-  const sseClients = new Map(); // res -> { origin, jti, credentialId }
+  const sseClients = new Map(); // res -> { origin, jti, credentialId, format: 'legacy' | 'v1' }
+  let sseSeq = 0;
+  const sseHistory = []; // ring buffer of last 200 { seq, eventName, payload, envelope }
+  const SSE_HISTORY_MAX = 200;
+
+  function formatSseMessage(entry, format = 'legacy') {
+    const data = format === 'v1' ? entry.envelope : entry.payload;
+    return `id: ${entry.seq}\nevent: ${entry.eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  }
 
   function broadcast(eventName, payload) {
-    const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
-    for (const res of sseClients.keys()) {
+    const seq = ++sseSeq;
+    const envelope = {
+      id: String(seq),
+      type: eventName,
+      version: '1',
+      ts: new Date().toISOString(),
+      sessionId:
+        (payload &&
+          typeof payload === 'object' &&
+          (payload.sessionId || payload.item?.sessionId || payload.run?.sessionId)) ||
+        null,
+      payload,
+    };
+    const entry = { seq, eventName, payload, envelope };
+    // Never buffer auth consent requests in replayable history
+    if (!eventName.startsWith('auth.')) {
+      sseHistory.push(entry);
+      if (sseHistory.length > SSE_HISTORY_MAX) {
+        sseHistory.splice(0, sseHistory.length - SSE_HISTORY_MAX);
+      }
+    }
+    for (const [res, meta] of sseClients.entries()) {
       try {
-        res.write(data);
+        res.write(formatSseMessage(entry, meta.format));
       } catch {
         sseClients.delete(res);
       }
@@ -299,7 +328,19 @@ export async function createApp(overrides = {}) {
     for (const [res, meta] of sseClients.entries()) {
       if (!predicate(meta)) continue;
       try {
-        res.write(`event: auth.revoked\ndata: ${JSON.stringify({ reason: 'revoked' })}\n\n`);
+        const revokedPayload = { reason: 'revoked' };
+        const data =
+          meta.format === 'v1'
+            ? {
+                id: String(++sseSeq),
+                type: 'auth.revoked',
+                version: '1',
+                ts: new Date().toISOString(),
+                sessionId: null,
+                payload: revokedPayload,
+              }
+            : revokedPayload;
+        res.write(`event: auth.revoked\ndata: ${JSON.stringify(data)}\n\n`);
         res.end();
       } catch {
         // ignore
@@ -331,21 +372,25 @@ export async function createApp(overrides = {}) {
       req.url || '/',
       `${reqProtocol}://${req.headers.host || `${config.host}:${config.port}`}`,
     );
-    const pathname = reqUrl.pathname;
+    const rawPathname = reqUrl.pathname;
+    const isV1Api = rawPathname === '/api/v1' || rawPathname.startsWith('/api/v1/');
+    const pathname = isV1Api ? `/api${rawPathname.slice('/api/v1'.length)}` : rawPathname;
     const isAuthHandshakeRoute =
       pathname === '/api/discover' ||
+      pathname === '/api/openapi.json' ||
+      pathname === '/openapi.json' ||
       pathname === '/api/tls/ca.pem' ||
       pathname === '/api/tls/ca.crt' ||
       pathname === '/api/tls/ca.mobileconfig' ||
       pathname === '/api/auth/origin-request' ||
       pathname === '/api/auth/origin-status' ||
       pathname.startsWith('/api/auth/passkey/');
-    const corsHeaders = {};
+    const corsHeaders = isV1Api ? { 'X-AI-Chat-API-Version': API_VERSION } : {};
     const authErrorCorsHeaders = origin
       ? {
           'Access-Control-Allow-Origin': origin,
           'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, Last-Event-ID',
           'Access-Control-Allow-Private-Network': 'true',
           Vary: 'Origin',
         }
@@ -898,18 +943,99 @@ export async function createApp(overrides = {}) {
         );
       }
 
+      if ((pathname === '/openapi.json' || pathname === '/api/openapi.json') && req.method === 'GET') {
+        const apiAddr = server.address();
+        const apiPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
+        const hostHeader = req.headers.host || `${getHealthProbeHost(config.host)}:${apiPort}`;
+        const spec = buildOpenApiSpec({
+          version: config.version,
+          serverUrl: `${reqProtocol}://${hostHeader}`,
+          adapters: registry.listManifests ? registry.listManifests() : [],
+        });
+        return sendJson(res, 200, spec, corsHeaders);
+      }
+
+      if (pathname === '/api/capabilities' && req.method === 'GET') {
+        const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
+        return sendJson(
+          res,
+          200,
+          {
+            apiVersion: API_VERSION,
+            serverVersion: config.version,
+            openapiUrl: '/api/v1/openapi.json',
+            eventsUrl: '/api/v1/events',
+            mcpUrl: '/mcp',
+            customWebDir: Boolean(config.customWebDir),
+            auth: {
+              passkey: true,
+              originConsent: true,
+              lanAccessPolicy,
+            },
+            transports: {
+              http: true,
+              https: Boolean(tlsCredentials),
+              dualProtocol,
+              sse: true,
+              sseLastEventId: true,
+            },
+            features: {
+              shellCommands: true,
+              queuePause: true,
+              hibernation: true,
+              pluggableAdapters: true,
+            },
+            adapters: registry.listManifests ? registry.listManifests() : [],
+            system: capabilities,
+          },
+          corsHeaders,
+        );
+      }
+
       if (pathname === '/api/events' && req.method === 'GET') {
+        const format = isV1Api ? 'v1' : 'legacy';
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache, no-transform',
           Connection: 'keep-alive',
           ...corsHeaders,
         });
-        res.write(`event: connected\ndata: ${JSON.stringify({ pid: process.pid, progress: index.progress })}\n\n`);
+        const connectedSeq = ++sseSeq;
+        const connectedPayload = {
+          pid: process.pid,
+          progress: index.progress,
+          ...(isV1Api ? { apiVersion: API_VERSION } : {}),
+        };
+        const connectedData =
+          format === 'v1'
+            ? {
+                id: String(connectedSeq),
+                type: 'connected',
+                version: '1',
+                ts: new Date().toISOString(),
+                sessionId: null,
+                payload: connectedPayload,
+              }
+            : connectedPayload;
+        res.write(`id: ${connectedSeq}\nevent: connected\ndata: ${JSON.stringify(connectedData)}\n\n`);
+
+        // Replay buffered events strictly after Last-Event-ID (header or ?lastEventId query param)
+        const rawLastId =
+          req.headers['last-event-id'] ?? reqUrl.searchParams.get('lastEventId') ?? null;
+        const lastIdNum = rawLastId !== null ? Number(rawLastId) : NaN;
+        if (Number.isFinite(lastIdNum) && lastIdNum >= 0) {
+          for (const entry of sseHistory) {
+            if (entry.seq > lastIdNum) {
+              res.write(formatSseMessage(entry, format));
+            }
+          }
+        }
+
         sseClients.set(res, {
           origin: verifiedToken?.origin || origin || null,
           jti: verifiedToken?.jti || null,
           credentialId: verifiedToken?.credentialId || null,
+          format,
         });
         const keepalive = setInterval(() => {
           try {

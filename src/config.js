@@ -80,9 +80,10 @@ export function resolveConfig(overrides = {}) {
     overrides.serveWeb !== undefined
       ? Boolean(overrides.serveWeb)
       : process.env.AI_CHAT_NO_WEB !== '1' && process.env.AI_BRO_NO_WEB !== '1';
-  const webDistDir = path.resolve(
-    overrides.webDistDir || fileURLToPath(new URL('../web/dist', import.meta.url)),
-  );
+  const defaultWebDistDir = fileURLToPath(new URL('../web/dist', import.meta.url));
+  const rawCustomWebDir = overrides.webDistDir || overrides.webDir || process.env.AI_CHAT_WEB_DIR || null;
+  const webDistDir = path.resolve(rawCustomWebDir || defaultWebDistDir);
+  const customWebDir = Boolean(rawCustomWebDir);
   const rawCooldown =
     overrides.authRevokeCooldownMs ?? process.env.AI_CHAT_AUTH_COOLDOWN_MS ?? 60_000;
   const authRevokeCooldownMs = Number.isFinite(Number(rawCooldown))
@@ -115,6 +116,7 @@ export function resolveConfig(overrides = {}) {
     webPort,
     serveWeb,
     webDistDir,
+    customWebDir,
     authRevokeCooldownMs,
     tls,
     tlsCert,
