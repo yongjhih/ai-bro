@@ -91,6 +91,79 @@ test('Opening a session via API never auto-reads, and new replies re-mark it unr
 
     const afterNewMsg = await (await fetch(`${base}/api/sessions/${sid}`)).json();
     assert.equal(afterNewMsg.unread, true);
+
+    // 4. Typing/editing a draft in the composer marks the session as read!
+    const draftPatchRes = await fetch(`${base}/api/sessions/${sid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ draft: 'Thanks, checking now...' }),
+    });
+    assert.equal(draftPatchRes.status, 200);
+    const afterDraftEdit = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterDraftEdit.unread, false);
+
+    // 5. Another assistant reply flips it back to unread
+    const t4 = new Date(Date.now() + 120_000).toISOString();
+    fs.appendFileSync(
+      jsonlPath,
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a3',
+        parentUuid: 'a2',
+        sessionId: sid,
+        cwd: '/Users/dev/readtest',
+        timestamp: t4,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Ready to deploy?' }] },
+      }) + '\n',
+    );
+    await app.index.scan({ progressive: false });
+    const afterSecondReply = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterSecondReply.unread, true);
+
+    // 6. Sending a new message via POST /api/sessions/:id/messages marks the session read
+    await fetch(`${base}/api/sessions/${sid}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Yes, deploy now!' }),
+    });
+    const afterSend = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterSend.unread, false);
+
+    // 7. When the user's own outbound message lands in the transcript later, it MUST stay read!
+    const t5 = new Date(Date.now() + 180_000).toISOString();
+    fs.appendFileSync(
+      jsonlPath,
+      JSON.stringify({
+        type: 'user',
+        uuid: 'u2',
+        parentUuid: 'a3',
+        sessionId: sid,
+        cwd: '/Users/dev/readtest',
+        timestamp: t5,
+        message: { role: 'user', content: 'Yes, deploy now!' },
+      }) + '\n',
+    );
+    await app.index.scan({ progressive: false });
+    const afterUserTranscript = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterUserTranscript.unread, false);
+
+    // 8. When the assistant replies after the user's message, it becomes unread again
+    const t6 = new Date(Date.now() + 240_000).toISOString();
+    fs.appendFileSync(
+      jsonlPath,
+      JSON.stringify({
+        type: 'assistant',
+        uuid: 'a4',
+        parentUuid: 'u2',
+        sessionId: sid,
+        cwd: '/Users/dev/readtest',
+        timestamp: t6,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Deployed!' }] },
+      }) + '\n',
+    );
+    await app.index.scan({ progressive: false });
+    const afterFinalReply = await (await fetch(`${base}/api/sessions/${sid}`)).json();
+    assert.equal(afterFinalReply.unread, true);
   } finally {
     await app.close();
     fs.rmSync(root, { recursive: true, force: true });

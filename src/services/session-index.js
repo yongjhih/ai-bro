@@ -104,9 +104,15 @@ export class SessionIndex extends EventEmitter {
    * so the UI renders fast even with hundreds of sessions, then backfills the rest asynchronously.
    */
   async scan({ progressive = false } = {}) {
-    if (this._scanning) return;
+    if (this._scanning) {
+      this._rescanPending = true;
+      if (this._scanPromise) {
+        await this._scanPromise;
+      }
+      return;
+    }
     this._scanning = true;
-    try {
+    const runPass = async (prog) => {
       const allDescriptors = [];
       const nextRuntimes = new Map();
 
@@ -145,10 +151,10 @@ export class SessionIndex extends EventEmitter {
 
       this.progress.total = allDescriptors.length;
 
-      const immediateBatch = progressive
+      const immediateBatch = prog
         ? staleDescriptors.slice(0, INITIAL_BATCH_SIZE)
         : staleDescriptors;
-      const deferredBatch = progressive ? staleDescriptors.slice(INITIAL_BATCH_SIZE) : [];
+      const deferredBatch = prog ? staleDescriptors.slice(INITIAL_BATCH_SIZE) : [];
 
       for (const desc of immediateBatch) {
         await this._indexOne(desc);
@@ -163,9 +169,22 @@ export class SessionIndex extends EventEmitter {
       if (deferredBatch.length > 0 && !this._closed) {
         this._scheduleBackfill(deferredBatch);
       }
-    } finally {
-      this._scanning = false;
-    }
+    };
+
+    this._scanPromise = (async () => {
+      try {
+        await runPass(progressive);
+        while (this._rescanPending && !this._closed) {
+          this._rescanPending = false;
+          await runPass(false);
+        }
+      } finally {
+        this._scanning = false;
+        this._scanPromise = null;
+      }
+    })();
+
+    return this._scanPromise;
   }
 
   _scheduleBackfill(queue) {
@@ -226,10 +245,14 @@ export class SessionIndex extends EventEmitter {
     const attention = meta.attentionOverride || classified.attention;
     const attentionAuto = classified.attention;
 
-    // Independent unread flag: explicit manual override wins; otherwise compare lastActivityAt vs lastReadAt
+    // Independent unread flag: explicit manual override wins; otherwise:
+    // - If the user authored the latest conversational message, the session is already read.
+    // - Otherwise compare lastActivityAt vs lastReadAt (or treat waiting/error as unread if never read).
     let unread = false;
     if (meta.unreadOverride !== null) {
       unread = meta.unreadOverride;
+    } else if (summary.lastEventRole === 'user') {
+      unread = false;
     } else if (!meta.lastReadAt) {
       // Treat sessions waiting for user action or active recently as unread initially
       unread = attention === 'needs_input' || attention === 'needs_approval' || attention === 'error';

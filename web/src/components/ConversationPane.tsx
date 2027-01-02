@@ -327,14 +327,16 @@ export function ConversationPane({
     markReadPendingRef.current = false;
   }, [session?.id, session?.unread]);
 
-  // Webapp open conversations ONLY become read on an explicit user click inside the pane!
-  const handleExplicitReadClick = () => {
+  // Webapp open conversations become read on explicit user interaction:
+  // clicking inside the pane, typing/editing in the composer, or sending a new message!
+  const markSessionReadIfUnread = () => {
     if (!session || !session.unread || markReadPendingRef.current) return;
     markReadPendingRef.current = true;
     onPatchSession(session.id, { unread: false }).catch(() => {
       markReadPendingRef.current = false;
     });
   };
+  const handleExplicitReadClick = markSessionReadIfUnread;
 
   useEffect(() => {
     window.localStorage.setItem('ai-chat:inspector-width', String(inspectorWidth));
@@ -710,6 +712,7 @@ export function ConversationPane({
 
   const handleDraftChange = (val: string) => {
     setDraft(val);
+    markSessionReadIfUnread();
     if (session) persistDraft(session.id, val, quoteId);
   };
 
@@ -765,6 +768,7 @@ export function ConversationPane({
   const handleFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList || []);
     if (files.length === 0 || !session) return;
+    markSessionReadIfUnread();
     setUploading(true);
     setActionNotice(null);
     try {
@@ -878,6 +882,8 @@ export function ConversationPane({
     const attachmentLines = attachments.map((a) => `[Attachment: ${a.localPath}]`);
     const combinedText = [textPart, ...attachmentLines].filter(Boolean).join('\n');
     if (!combinedText || uploading) return;
+
+    markSessionReadIfUnread();
 
     // Cancel any pending debounced draft PATCH so it never races with send!
     if (draftTimerRef.current) {

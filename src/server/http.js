@@ -1043,6 +1043,10 @@ export async function createApp(overrides = {}) {
         }
         if (req.method === 'PATCH') {
           const body = await readJsonBody(req);
+          // Editing a non-empty draft in the composer also counts as reading the conversation
+          if (typeof body.draft === 'string' && body.draft.length > 0 && body.unread === undefined) {
+            body.unread = false;
+          }
           if (body.unread === false && !body.lastReadAt) {
             const current = index.getSessionSummary(sessionId);
             const activityMs = current?.lastActivityAt ? new Date(current.lastActivityAt).getTime() : 0;
@@ -1063,10 +1067,19 @@ export async function createApp(overrides = {}) {
           kind: body.kind || 'reply',
           payload: body.payload || null,
         });
-        // Atomically clear persisted draft & attachments once the message is safely stored in the queue
+        // Atomically mark session as read and clear persisted draft & attachments once the message is sent
+        const current = index.getSessionSummary(sessionId);
+        const activityMs = current?.lastActivityAt ? new Date(current.lastActivityAt).getTime() : 0;
+        const metaUpdate = {
+          unread: false,
+          lastReadAt: new Date(Math.max(Date.now(), Number.isFinite(activityMs) ? activityMs : 0)).toISOString(),
+        };
         if (body.clearDraft !== false) {
-          store.updateSessionMeta(sessionId, { draft: '', draftQuoteId: null, draftAttachments: [] });
+          metaUpdate.draft = '';
+          metaUpdate.draftQuoteId = null;
+          metaUpdate.draftAttachments = [];
         }
+        store.updateSessionMeta(sessionId, metaUpdate);
         return sendJson(res, result.ok ? 200 : 409, result, corsHeaders);
       }
 
