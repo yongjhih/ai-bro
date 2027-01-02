@@ -131,7 +131,7 @@ export function AuthorizedClientsDialog({
   const [cooldownPreset, setCooldownPreset] = useState<CooldownPreset>('60');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [selectedLanUrl, setSelectedLanUrl] = useState<string>('');
-  const [qrMode, setQrMode] = useState<'pages' | 'direct' | 'ca'>(() =>
+  const [qrMode, setQrMode] = useState<'pages' | 'direct' | 'direct-https' | 'ca'>(() =>
     health?.tls?.enabled ? 'pages' : 'direct',
   );
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +148,9 @@ export function AuthorizedClientsDialog({
     (dualProtocol && activeLanUrl.startsWith('https://')
       ? activeLanUrl.replace(/^https:\/\//i, 'http://')
       : activeLanUrl);
+  const activeHttpsLanUrl = activeLanUrl.startsWith('https://')
+    ? activeLanUrl
+    : activeLanUrl.replace(/^http:\/\//i, 'https://');
   const caCertPhoneUrl = activeHttpLanUrl
     ? `${activeHttpLanUrl}/api/tls/ca.mobileconfig`
     : '/api/tls/ca.mobileconfig';
@@ -156,9 +159,11 @@ export function AuthorizedClientsDialog({
       ? `${GITHUB_PAGES_APP_URL}?server=${encodeURIComponent(activeLanUrl)}`
       : qrMode === 'ca'
         ? caCertPhoneUrl
-        : dualProtocol
-          ? activeHttpLanUrl
-          : activeLanUrl
+        : qrMode === 'direct-https'
+          ? activeHttpsLanUrl
+          : dualProtocol
+            ? activeHttpLanUrl
+            : activeLanUrl
     : '';
 
   useEffect(() => {
@@ -352,9 +357,13 @@ export function AuthorizedClientsDialog({
                         ? zh
                           ? '掃碼安裝 iPhone 描述檔 (.mobileconfig)'
                           : 'Scan to Install iPhone Profile'
-                        : zh
-                          ? '掃碼直接開啟區網'
-                          : 'Scan Direct LAN URL'}
+                        : qrMode === 'direct-https'
+                          ? zh
+                            ? '掃碼以 HTTPS 直接開啟區網'
+                            : 'Scan HTTPS Direct LAN URL'
+                          : zh
+                            ? '掃碼以 HTTP 免憑證開啟區網'
+                            : 'Scan HTTP Direct LAN URL'}
                   </span>
                 </div>
 
@@ -383,8 +392,29 @@ export function AuthorizedClientsDialog({
                           : 'border-border bg-background text-muted-foreground hover:text-foreground'
                       }`}
                     >
-                      {zh ? '直接區網網址' : 'Direct LAN URL'}
+                      {tlsEnabled
+                        ? zh
+                          ? '直接區網 (HTTP 免憑證)'
+                          : 'Direct LAN (HTTP)'
+                        : zh
+                          ? '直接區網網址'
+                          : 'Direct LAN URL'}
                     </button>
+                    {tlsEnabled && (
+                      <button
+                        type="button"
+                        data-testid="qr-mode-direct-https"
+                        onClick={() => setQrMode('direct-https')}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                          qrMode === 'direct-https'
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        <Lock className="size-2.5" />
+                        <span>{zh ? '直接區網 (HTTPS)' : 'Direct LAN (HTTPS)'}</span>
+                      </button>
+                    )}
                     {tlsEnabled && health.tls?.caCertAvailable && (
                       <button
                         type="button"
