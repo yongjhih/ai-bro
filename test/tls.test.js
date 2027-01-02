@@ -9,9 +9,9 @@ import { buildAppleMobileConfig, buildTlsSans, ensureTlsCredentials, getTlsTrust
 import { createApp } from '../src/server/http.js';
 import { fetchServerHealth } from '../src/cli/daemon.js';
 
-function httpsGet(url) {
+function httpsGet(url, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = https.request(url, { method: 'GET', rejectUnauthorized: false }, (res) => {
+    const req = https.request(url, { method: 'GET', rejectUnauthorized: false, headers }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
@@ -196,6 +196,23 @@ test('createApp({ tls: true }) multiplexes plain HTTP and TLS HTTPS on the SAME 
     );
     assert.equal(daemonHealthHttp?.ok, true);
     assert.equal(daemonHealthHttp?.tls?.enabled, true);
+
+    // 5. Same-origin LAN Origin header (e.g. phone opening https://192.168.86.157:<port> directly
+    // and fetching <script type="module" crossorigin> or same-origin API) MUST be allowed,
+    // while genuine cross-origin sites (e.g. https://evil.example) MUST stay 403!
+    const sameOriginLanHost = `192.168.86.157:${addr.port}`;
+    const sameOriginRes = await httpsGet(`${addr.httpsApiUrl}/api/health`, {
+      Host: sameOriginLanHost,
+      Origin: `https://${sameOriginLanHost}`,
+    });
+    assert.equal(sameOriginRes.status, 200);
+    assert.equal(sameOriginRes.headers['access-control-allow-origin'], `https://${sameOriginLanHost}`);
+
+    const evilOriginRes = await httpsGet(`${addr.httpsApiUrl}/api/health`, {
+      Host: sameOriginLanHost,
+      Origin: 'https://evil.example',
+    });
+    assert.equal(evilOriginRes.status, 403);
   } finally {
     await app.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

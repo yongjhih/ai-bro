@@ -98,6 +98,22 @@ function isLocalOrigin(origin) {
   }
 }
 
+/**
+ * Returns true when the browser's `Origin` header matches the server's own `Host` + protocol
+ * (e.g. a phone opening `https://192.168.86.157:3847` directly and fetching same-origin
+ * `<script type="module" crossorigin>` assets or POSTing same-origin API requests).
+ */
+function isSameOriginRequest(origin, reqHost, reqProtocol) {
+  if (!origin || !reqHost) return false;
+  try {
+    const originUrl = new URL(origin);
+    const hostUrl = new URL(`${reqProtocol}://${String(reqHost).trim()}`);
+    return originUrl.origin.toLowerCase() === hostUrl.origin.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -123,7 +139,7 @@ function renderBuiltInAuthorizePage(origin, code, device = '', ip = '') {
   return `<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" type="image/svg+xml" href="${BUILT_IN_FAVICON_URI}"><title>ai-chat Local Authorization</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;background:#0b1120;color:#f1f5f9}main{width:min(440px,92vw);background:#111827;border:1px solid #1e293b;border-radius:14px;padding:24px}.hdr{display:flex;align-items:center;gap:10px;margin:0 0 8px}.hdr svg{width:28px;height:28px;flex-shrink:0}h1{font-size:18px;margin:0}p{font-size:13px;color:#94a3b8;margin:0 0 16px;line-height:1.5}.box{background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;margin-bottom:16px}.origin{font-family:ui-monospace,monospace;font-size:13px;word-break:break-all}.code{font-family:ui-monospace,monospace;font-size:28px;font-weight:700;letter-spacing:.2em;margin-top:8px}.row{display:flex;gap:8px;justify-content:flex-end}button{padding:9px 14px;border-radius:8px;font-weight:600;font-size:13px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#f1f5f9}.primary{background:#2563eb;border-color:#2563eb;color:#fff}#msg{margin-top:12px;font-size:13px}</style></head><body><main><div class="hdr">${BUILT_IN_LOGO_SVG}<h1>外部網站請求連線至本機 ai-chat</h1></div><p>請確認來源網址、連線裝置與 6 位數核對碼一致。同意後對方瀏覽器將自動彈出 Passkey 完成登入。</p><div class="box"><div class="origin">${safeOrigin}</div>${deviceLine}<div class="code">${safeCode}</div></div><div class="row"><button id="deny" type="button">拒絕</button><button id="approve" class="primary" type="button">同意連線並繼續 Passkey</button></div><div id="msg"></div><script>const origin=${JSON.stringify(origin || '')};const msg=document.getElementById('msg');async function act(ep,okText){const r=await fetch('/api/auth/'+ep,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({origin})});msg.textContent=r.ok?okText:'操作失敗';}document.getElementById('approve').onclick=()=>act('origin-approve','已同意授權！請切回原本的網站分頁完成 Passkey 驗證。');document.getElementById('deny').onclick=()=>act('origin-deny','已拒絕本次連線請求。');</script></body></html>`;
 }
 
-function serveStaticWeb(config, pathname, res) {
+function serveStaticWeb(config, pathname, res, extraHeaders = {}) {
   if (fs.existsSync(config.webDistDir)) {
     const safeRel = path
       .normalize(pathname === '/' ? '/index.html' : pathname)
@@ -134,7 +150,10 @@ function serveStaticWeb(config, pathname, res) {
     }
     if (fs.existsSync(filePath)) {
       const ext = path.extname(filePath).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        ...extraHeaders,
+      });
       fs.createReadStream(filePath).pipe(res);
       return true;
     }
@@ -290,7 +309,11 @@ export async function createApp(overrides = {}) {
     const reqProtocol = req.socket?.encrypted ? 'https' : 'http';
     const origin = req.headers.origin;
     const localOrigin = isLocalOrigin(origin);
-    const approvedExternalOrigin = Boolean(origin && !localOrigin && auth.isOriginApproved(origin));
+    const sameOrigin = isSameOriginRequest(origin, req.headers.host, reqProtocol);
+    const trustedLocalOrSameOrigin = localOrigin || sameOrigin;
+    const approvedExternalOrigin = Boolean(
+      origin && !trustedLocalOrSameOrigin && auth.isOriginApproved(origin),
+    );
     const reqUrl = new URL(
       req.url || '/',
       `${reqProtocol}://${req.headers.host || `${config.host}:${config.port}`}`,
@@ -314,7 +337,7 @@ export async function createApp(overrides = {}) {
           Vary: 'Origin',
         }
       : {};
-    if (origin && (localOrigin || approvedExternalOrigin || isAuthHandshakeRoute)) {
+    if (origin && (trustedLocalOrSameOrigin || approvedExternalOrigin || isAuthHandshakeRoute)) {
       Object.assign(corsHeaders, authErrorCorsHeaders);
     }
 
@@ -327,8 +350,10 @@ export async function createApp(overrides = {}) {
 
     // Cross-origin protection: external origins MUST have local consent + valid Passkey token
     // except for the public origin-request / origin-status / passkey handshake endpoints.
+    // Same-origin requests (e.g. phone opening https://<LAN_IP>:3847 directly and fetching
+    // <script type="module" crossorigin> or same-origin API calls) are NOT cross-origin.
     let verifiedToken = null;
-    if (origin && !localOrigin && !isAuthHandshakeRoute) {
+    if (origin && !trustedLocalOrSameOrigin && !isAuthHandshakeRoute) {
       if (!approvedExternalOrigin) {
         const cooldown = auth.getOriginCooldown(origin);
         return sendJson(
@@ -1557,7 +1582,7 @@ export async function createApp(overrides = {}) {
       }
 
       // --- Static Web UI (SPA fallback on combined port) ---
-      if (serveStaticWeb(config, pathname, res)) return;
+      if (serveStaticWeb(config, pathname, res, corsHeaders)) return;
 
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><html><body style="font-family:system-ui;padding:2rem"><h1>ai-chat server running</h1><p>API available at <code>/api/health</code>. Build the Web UI with <code>npm run web:build</code>.</p></body></html>`);
