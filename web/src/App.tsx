@@ -795,6 +795,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
               loading={loadingSession}
               locale={locale}
               isPhone={viewport.isPhone}
+              isTouchOnly={viewport.hasCoarsePointer && !viewport.hasFinePointer}
               sendShortcut={settings.sendShortcut || 'enter'}
               defaultChatTheme={settings.defaultChatTheme || 'classic'}
               composerMaxHeight={settings.composerMaxHeight}
@@ -824,6 +825,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
               projects={tree?.projects || []}
               locale={locale}
               isPhone={viewport.isPhone}
+              isTouchOnly={viewport.hasCoarsePointer && !viewport.hasFinePointer}
               sidebarOpen={sidebarOpen}
               onToggleSidebar={() => setSidebarOpen((v) => !v)}
               onSessionStarted={(sessionId) => {

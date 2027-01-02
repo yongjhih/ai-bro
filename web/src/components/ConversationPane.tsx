@@ -3,6 +3,7 @@ import {
   ArrowDown,
   BarChart3,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   Clock,
@@ -63,6 +64,7 @@ import { LiveActivityFeed } from './LiveActivityFeed';
 import { InlineCodeComposer } from './InlineCodeComposer';
 import { ShellRunCard } from './ShellRunCard';
 import { SlashCommandPopover, type SlashSubPickerOption } from './SlashCommandPopover';
+import { shouldEnterInsertNewline } from '@/lib/use-viewport';
 import {
   extractRecentShellCommands,
   formatShellQuoteForAi,
@@ -146,6 +148,7 @@ interface ConversationPaneProps {
   loading: boolean;
   locale: Locale;
   isPhone?: boolean;
+  isTouchOnly?: boolean;
   sendShortcut?: SendShortcut;
   defaultChatTheme?: string;
   composerMaxHeight?: number;
@@ -249,6 +252,7 @@ export function ConversationPane({
   loading,
   locale,
   isPhone = false,
+  isTouchOnly = false,
   sendShortcut = 'enter',
   defaultChatTheme = 'classic',
   composerMaxHeight,
@@ -1425,40 +1429,93 @@ export function ConversationPane({
                     </Button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRenameValue(session.title);
-                      setRenaming(true);
-                    }}
-                    className="group flex min-w-0 flex-1 flex-col justify-center rounded px-1 py-0.5 text-left hover:bg-muted sm:max-w-[260px] sm:flex-initial sm:flex-row sm:items-center sm:gap-1.5 xl:max-w-[340px]"
-                    title={t.rename}
-                  >
-                    <h1 className="truncate text-sm font-semibold leading-tight">{session.title}</h1>
-                    <Pencil className="hidden size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 sm:inline" />
-                    {/* Compact FB Messenger-style status subtitle on phone (< sm) */}
-                    <span
-                      data-testid="mobile-header-status-subtitle"
-                      className="flex items-center gap-1 truncate text-[10px] leading-tight text-muted-foreground sm:hidden"
+                  <div className="flex min-w-0 flex-1 flex-col justify-center sm:max-w-[260px] sm:flex-initial sm:flex-row sm:items-center sm:gap-1.5 xl:max-w-[340px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenameValue(session.title);
+                        setRenaming(true);
+                      }}
+                      className="group flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left hover:bg-muted"
+                      title={t.rename}
                     >
-                      <span
-                        className={cn(
-                          'size-1.5 shrink-0 rounded-full',
-                          session.attention === 'running'
-                            ? 'animate-pulse bg-[var(--status-running)]'
-                            : session.attention === 'needs_input' || session.attention === 'needs_approval'
-                              ? 'bg-[var(--status-waiting)]'
-                              : session.attention === 'error'
-                                ? 'bg-[var(--status-error)]'
-                                : 'bg-muted-foreground/60',
+                      <h1 className="truncate text-sm font-semibold leading-tight">{session.title}</h1>
+                      <Pencil className="hidden size-3 shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 sm:inline" />
+                    </button>
+                    {/* Interactive status subtitle on phone (< sm) so mobile users can change attention state directly */}
+                    <DropdownMenu modal={false}>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          data-testid="mobile-header-status-subtitle"
+                          aria-label={t.overrideAttention}
+                          className="inline-flex max-w-full items-center gap-1 self-start truncate rounded px-1 py-0.5 text-left text-[11px] leading-tight text-muted-foreground transition-colors hover:bg-muted active:bg-muted sm:hidden"
+                        >
+                          <span
+                            className={cn(
+                              'size-1.5 shrink-0 rounded-full',
+                              session.attention === 'running'
+                                ? 'animate-pulse bg-[var(--status-running)]'
+                                : session.attention === 'needs_input' || session.attention === 'needs_approval'
+                                  ? 'bg-[var(--status-waiting)]'
+                                  : session.attention === 'error'
+                                    ? 'bg-[var(--status-error)]'
+                                    : 'bg-muted-foreground/60',
+                            )}
+                          />
+                          <span className="truncate">
+                            {t.attention[session.attention]}
+                            {session.projectName ? ` · ${session.projectName}` : ''}
+                          </span>
+                          <ChevronDown className="size-2.5 shrink-0 opacity-65" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-52">
+                        {(session.attention === 'needs_input' || session.attention === 'needs_approval') && (
+                          <>
+                            <DropdownMenuItem
+                              data-testid="mobile-status-mark-no-action"
+                              onClick={() => onPatchSession(session.id, { attentionOverride: 'idle' })}
+                              className="font-medium text-emerald-600 dark:text-emerald-400"
+                            >
+                              <CheckCircle2 className="mr-1.5 size-3.5 shrink-0" />
+                              {t.markNoActionNeeded}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                          </>
                         )}
-                      />
-                      <span className="truncate">
-                        {t.attention[session.attention]}
-                        {session.projectName ? ` · ${session.projectName}` : ''}
-                      </span>
-                    </span>
-                  </button>
+                        <DropdownMenuLabel>{t.overrideAttention}</DropdownMenuLabel>
+                        <DropdownMenuGroup>
+                          {ATTENTION_OPTIONS.map((st) => (
+                            <DropdownMenuItem
+                              key={st}
+                              data-testid={`mobile-status-opt-${st}`}
+                              onClick={() => onPatchSession(session.id, { attentionOverride: st })}
+                            >
+                              <Check
+                                className={cn(
+                                  'mr-1.5 size-3.5',
+                                  session.attention === st ? 'opacity-100' : 'opacity-0',
+                                )}
+                              />
+                              {t.attention[st]}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuGroup>
+                        {session.attentionOverridden && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              data-testid="mobile-status-reset-auto"
+                              onClick={() => onPatchSession(session.id, { attentionOverride: null })}
+                            >
+                              {t.resetAutoAttention}
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 )}
 
                 <span className="hidden min-w-0 shrink items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground xl:inline-flex">
@@ -1511,6 +1568,19 @@ export function ConversationPane({
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {(session.attention === 'needs_input' || session.attention === 'needs_approval') && (
+                  <>
+                    <DropdownMenuItem
+                      data-testid="desktop-status-mark-no-action"
+                      onClick={() => onPatchSession(session.id, { attentionOverride: 'idle' })}
+                      className="font-medium text-emerald-600 dark:text-emerald-400"
+                    >
+                      <CheckCircle2 className="mr-1.5 size-3.5 shrink-0" />
+                      {t.markNoActionNeeded}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuLabel>{t.overrideAttention}</DropdownMenuLabel>
                 <DropdownMenuGroup>
                   {ATTENTION_OPTIONS.map((st) => (
@@ -1720,6 +1790,16 @@ export function ConversationPane({
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuGroup>
+                  {(session.attention === 'needs_input' || session.attention === 'needs_approval') && (
+                    <DropdownMenuItem
+                      data-testid="more-mark-no-action-item"
+                      onClick={() => onPatchSession(session.id, { attentionOverride: 'idle' })}
+                      className="font-medium text-emerald-600 dark:text-emerald-400"
+                    >
+                      <CheckCircle2 className="mr-2 size-3.5 shrink-0" />
+                      {t.markNoActionNeeded}
+                    </DropdownMenuItem>
+                  )}
                   {session.attention === 'running' && (
                     <DropdownMenuItem onClick={() => triggerControl({ type: 'interrupt' })}>
                       <Square className="mr-2 size-3.5" />
@@ -1777,6 +1857,37 @@ export function ConversationPane({
                     )}
                     {session.hibernated ? t.wake : t.hibernate}
                   </DropdownMenuItem>
+                </DropdownMenuGroup>
+                {/* Mobile attention status override section inside overflow menu */}
+                <DropdownMenuSeparator className="sm:hidden" />
+                <DropdownMenuLabel className="sm:hidden text-[11px] font-medium text-muted-foreground">
+                  {t.overrideAttention}
+                </DropdownMenuLabel>
+                <DropdownMenuGroup className="sm:hidden">
+                  {ATTENTION_OPTIONS.map((st) => (
+                    <DropdownMenuItem
+                      key={st}
+                      data-testid={`more-status-opt-${st}`}
+                      onClick={() => onPatchSession(session.id, { attentionOverride: st })}
+                    >
+                      <Check
+                        className={cn(
+                          'mr-2 size-3.5',
+                          session.attention === st ? 'opacity-100' : 'opacity-0',
+                        )}
+                      />
+                      {t.attention[st]}
+                    </DropdownMenuItem>
+                  ))}
+                  {session.attentionOverridden && (
+                    <DropdownMenuItem
+                      data-testid="more-status-reset-auto"
+                      onClick={() => onPatchSession(session.id, { attentionOverride: null })}
+                    >
+                      <RotateCcw className="mr-2 size-3.5" />
+                      {t.resetAutoAttention}
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuGroup>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -2895,10 +3006,20 @@ export function ConversationPane({
                     value={draft}
                     shellMode={isShellMode}
                     maxHeightPx={composerMaxHeight}
+                    enterKeyHint={
+                      shouldEnterInsertNewline({
+                        sendShortcut,
+                        isPhone,
+                        hasCoarsePointer: isTouchOnly,
+                        hasFinePointer: !isTouchOnly,
+                      })
+                        ? 'enter'
+                        : 'send'
+                    }
                     placeholder={
                       isShellMode
                         ? t.shellPlaceholder
-                        : isPhone
+                        : isPhone || isTouchOnly
                           ? locale === 'zh-TW'
                             ? '輸入訊息…'
                             : locale === 'ja'
@@ -3106,7 +3227,13 @@ export function ConversationPane({
                       }
 
                       if (e.key === 'Enter') {
-                        if (sendShortcut === 'shift_enter') {
+                        const enterInsertsNewline = shouldEnterInsertNewline({
+                          sendShortcut,
+                          isPhone,
+                          hasCoarsePointer: isTouchOnly,
+                          hasFinePointer: !isTouchOnly,
+                        });
+                        if (enterInsertsNewline) {
                           if (e.shiftKey) {
                             e.preventDefault();
                             handleSend();

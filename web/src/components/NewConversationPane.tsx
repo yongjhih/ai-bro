@@ -30,6 +30,7 @@ import {
 import { resolveChatThemeId } from '@/lib/chat-themes';
 import { getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
+import { shouldEnterInsertNewline } from '@/lib/use-viewport';
 import {
   getAdapterList,
   getModelOptions,
@@ -72,6 +73,7 @@ export function NewConversationPane({
   projects,
   locale,
   isPhone = false,
+  isTouchOnly = false,
   sidebarOpen,
   onToggleSidebar,
   onSessionStarted,
@@ -81,6 +83,7 @@ export function NewConversationPane({
   projects: ProjectNode[];
   locale: Locale;
   isPhone?: boolean;
+  isTouchOnly?: boolean;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onBack?: () => void;
@@ -702,10 +705,28 @@ export function NewConversationPane({
             textareaRef={textareaRef}
             value={draft}
             maxHeightPx={settings?.composerMaxHeight}
+            enterKeyHint={
+              shouldEnterInsertNewline({
+                sendShortcut: settings?.sendShortcut || 'enter',
+                isPhone,
+                hasCoarsePointer: isTouchOnly,
+                hasFinePointer: !isTouchOnly,
+              })
+                ? 'enter'
+                : 'send'
+            }
             placeholder={
-              settings?.sendShortcut === 'shift_enter'
-                ? t.composerPlaceholderShiftEnter
-                : t.composerPlaceholder
+              isPhone || isTouchOnly
+                ? locale === 'zh-TW'
+                  ? '輸入訊息…'
+                  : locale === 'ja'
+                    ? 'メッセージを入力…'
+                    : locale === 'ko'
+                      ? '메시지 입력…'
+                      : 'Message…'
+                : settings?.sendShortcut === 'shift_enter'
+                  ? t.composerPlaceholderShiftEnter
+                  : t.composerPlaceholder
             }
             vimMode={vimMode}
             vimPending={vimPending}
@@ -833,7 +854,13 @@ export function NewConversationPane({
               }
 
               if (e.key === 'Enter') {
-                if (settings?.sendShortcut === 'shift_enter') {
+                const enterInsertsNewline = shouldEnterInsertNewline({
+                  sendShortcut: settings?.sendShortcut || 'enter',
+                  isPhone,
+                  hasCoarsePointer: isTouchOnly,
+                  hasFinePointer: !isTouchOnly,
+                });
+                if (enterInsertsNewline) {
                   if (e.shiftKey) {
                     e.preventDefault();
                     handleSend();

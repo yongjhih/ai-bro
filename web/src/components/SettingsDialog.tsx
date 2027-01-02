@@ -219,6 +219,9 @@ export function SettingsDialog({
                 {t.settingsSendShiftEnter}
               </button>
             </div>
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              {t.settingsSendMobileNote}
+            </p>
           </div>
 
           {/* Default AI Tool */}

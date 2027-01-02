@@ -62,6 +62,7 @@ export function InlineCodeComposer({
   shellMode = false,
   onExitNormalMode,
   maxHeightPx = DEFAULT_COMPOSER_MAX_HEIGHT,
+  enterKeyHint,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -77,6 +78,7 @@ export function InlineCodeComposer({
   shellMode?: boolean;
   onExitNormalMode?: () => void;
   maxHeightPx?: number;
+  enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send';
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -199,6 +201,7 @@ export function InlineCodeComposer({
         }}
         onKeyDown={onKeyDown}
         placeholder={placeholder}
+        enterKeyHint={enterKeyHint}
         rows={1}
         style={{ minHeight: `${minHeight}px`, maxHeight: `${resolvedMaxHeight}px` }}
         className={cn(
