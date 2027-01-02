@@ -724,6 +724,16 @@ test('DeliveryQueueService prunes completed read_by_ai items after reply and Sta
     const dq = new DeliveryQueueService({ store, index: fakeIndex, registry: new AdapterRegistry(), drainIntervalMs: 0 });
     dq.reconcileDelivered();
     assert.equal(store.listQueue('s-done').length, 0);
+
+    // 3. Per-session chatTheme and defaultChatTheme persist across reloads & reset to null cleanly
+    store.updateSettings({ defaultChatTheme: 'ocean' });
+    store.updateSessionMeta('s-draft', { chatTheme: 'sunset' });
+    const reloaded2 = new StateStore(config);
+    assert.equal(reloaded2.getSettings().defaultChatTheme, 'ocean');
+    assert.equal(reloaded2.getSessionMeta('s-draft').chatTheme, 'sunset');
+    reloaded2.updateSessionMeta('s-draft', { chatTheme: null });
+    assert.equal(reloaded2.getSessionMeta('s-draft').chatTheme, null);
+    assert.throws(() => reloaded2.updateSessionMeta('s-draft', { chatTheme: 'nonexistent-theme' }));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

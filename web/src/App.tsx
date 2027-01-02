@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultModel: '',
   defaultPermissionMode: 'default',
   sendShortcut: 'enter',
+  defaultChatTheme: 'classic',
 };
 
 const BASE_PATH = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
@@ -638,6 +639,7 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
             loading={loadingSession}
             locale={locale}
             sendShortcut={settings.sendShortcut || 'enter'}
+            defaultChatTheme={settings.defaultChatTheme || 'classic'}
             sidebarOpen={sidebarOpen}
             highlightMessageId={highlightMessageId}
             onToggleSidebar={() => setSidebarOpen((v) => !v)}

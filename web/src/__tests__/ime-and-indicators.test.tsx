@@ -2411,4 +2411,133 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     patchSpy.mockRestore();
     uploadSpy.mockRestore();
   });
+
+  it('supports per-conversation Messenger chat themes and default chat theme selection in Settings', async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const sess: SessionDetail = {
+      id: 'agy:theme-demo',
+      adapterId: 'agy',
+      projectId: '/tmp/proj',
+      projectPath: '/tmp/proj',
+      projectName: 'proj',
+      gitBranch: 'main',
+      title: 'Theme picker test',
+      defaultTitle: 'Theme picker test',
+      isRenamed: false,
+      lastPreview: 'hi',
+      startedAt: '2027-01-02T03:00:00Z',
+      lastActivityAt: '2027-01-02T03:05:00Z',
+      model: 'Gemini Neon (High)',
+      permissionMode: 'default',
+      chatTheme: null,
+      usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUSD: 0 },
+      attention: 'idle',
+      attentionAuto: 'idle',
+      attentionOverridden: false,
+      attentionReason: 'idle',
+      pendingPrompt: null,
+      unread: false,
+      hibernated: null,
+      pinned: false,
+      snoozed: false,
+      snoozedUntil: null,
+      runtimeKind: 'ended',
+      runtime: null,
+      hasDraft: false,
+      pendingQueueCount: 0,
+      billing: { mode: 'subscription', provider: 'google-antigravity' },
+      draft: '',
+      draftQuoteId: null,
+      pinnedMessageIds: [],
+      queue: [],
+      timeline: [],
+      messages: [],
+    };
+
+    // 1. Inherits defaultChatTheme ('ocean') when session.chatTheme is null
+    const { rerender, unmount } = render(
+      <ConversationPane
+        session={sess}
+        loading={false}
+        locale="zh-TW"
+        defaultChatTheme="ocean"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('conversation-pane').getAttribute('data-chat-theme')).toBe('ocean');
+
+    // Open per-conversation swatch picker & choose 'sunset'
+    fireEvent.keyDown(screen.getByTestId('chat-theme-trigger'), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByTestId('chat-theme-option-sunset')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('chat-theme-option-sunset'));
+    expect(patches[0]).toEqual({ chatTheme: 'sunset' });
+
+    // 2. When session.chatTheme is overridden ('sunset'), pane uses 'sunset' and offers "Use default" reset
+    rerender(
+      <ConversationPane
+        session={{ ...sess, chatTheme: 'sunset' }}
+        loading={false}
+        locale="zh-TW"
+        defaultChatTheme="ocean"
+        sidebarOpen={true}
+        highlightMessageId={null}
+        onToggleSidebar={() => {}}
+        onBack={() => {}}
+        onForward={() => {}}
+        onPatchSession={async (_id, p) => {
+          patches.push(p);
+        }}
+        onSendMessage={async () => {}}
+        onControlSession={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('conversation-pane').getAttribute('data-chat-theme')).toBe('sunset');
+    await waitFor(() => expect(screen.getByTestId('chat-theme-use-default')).toBeTruthy());
+    fireEvent.click(screen.getByTestId('chat-theme-use-default'));
+    expect(patches[1]).toEqual({ chatTheme: null });
+    unmount();
+
+    // 3. SettingsDialog lets user pick and save defaultChatTheme ('lavender')
+    const savedSettings: Array<Record<string, unknown>> = [];
+    render(
+      <SettingsDialog
+        open={true}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+          defaultChatTheme: 'classic',
+        }}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={() => {}}
+        onUpdateSettings={async (patch) => {
+          savedSettings.push(patch);
+        }}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-chat-theme-lavender'));
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() => expect(savedSettings[0]).toMatchObject({ defaultChatTheme: 'lavender' }));
+  });
 });

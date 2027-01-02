@@ -20,6 +20,17 @@ export const CANONICAL_DELIVERY_STATES = Object.freeze([
   'failed',
 ]);
 
+export const CANONICAL_CHAT_THEMES = Object.freeze([
+  'classic',
+  'ocean',
+  'lavender',
+  'sunset',
+  'forest',
+  'berry',
+  'midnight',
+  'mono',
+]);
+
 export const DEFAULT_HOST = '127.0.0.1';
 export const DEFAULT_PORT = 3847;
 

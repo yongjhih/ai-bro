@@ -28,6 +28,7 @@ import {
   isCursorInsideCodeFence,
   wrapSelectionWithBacktick,
 } from '@/lib/code-fence';
+import { resolveChatThemeId } from '@/lib/chat-themes';
 import { getMessages, type Locale } from '@/lib/i18n';
 import { useImeGuard } from '@/lib/ime';
 import {
@@ -420,9 +421,12 @@ export function NewConversationPane({
     projectPath.split(/[\\/]/).filter(Boolean).pop() ||
     (locale === 'zh-TW' ? '選擇專案' : 'Select project');
 
+  const activeChatTheme = resolveChatThemeId(null, settings?.defaultChatTheme);
+
   return (
     <div
       data-testid="new-conversation-pane"
+      data-chat-theme={activeChatTheme}
       className="relative flex min-w-0 flex-1 flex-col bg-background"
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
@@ -535,11 +539,11 @@ export function NewConversationPane({
       </header>
 
       {/* Main thread canvas */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
+      <div className="chat-themed-canvas flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6">
         {submittedPrompt ? (
           <div className="flex flex-1 flex-col gap-4">
             <div className="flex justify-end">
-              <div className="max-w-[78%] rounded-2xl rounded-br-sm bg-[var(--chat-user-bg)] px-3.5 py-2.5 text-sm text-[var(--chat-user-fg)] shadow-xs">
+              <div className="chat-user-bubble max-w-[78%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm shadow-xs">
                 <RichMessageContent text={submittedPrompt} variant="user" locale={locale} />
               </div>
             </div>
@@ -860,7 +864,7 @@ export function NewConversationPane({
           <Button
             type="button"
             data-testid="new-chat-send-btn"
-            className="h-11 shrink-0 gap-1.5 px-4"
+            className="chat-accent-btn h-11 shrink-0 gap-1.5 border-0 px-4"
             disabled={starting || (!draft.trim() && attachments.length === 0)}
             onClick={handleSend}
           >

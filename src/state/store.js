@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import {
   CANONICAL_ATTENTION_STATES,
+  CANONICAL_CHAT_THEMES,
   CANONICAL_DELIVERY_STATES,
   ensureDataDirs,
 } from '../config.js';
@@ -25,6 +26,7 @@ function createDefaultState() {
       defaultModel: '',
       defaultPermissionMode: 'default',
       sendShortcut: 'enter', // 'enter' | 'shift_enter'
+      defaultChatTheme: 'classic',
     },
   };
 }
@@ -71,6 +73,10 @@ function normalizeSessionMeta(meta = {}) {
     permissionModeOverride:
       typeof meta.permissionModeOverride === 'string' && meta.permissionModeOverride.trim()
         ? meta.permissionModeOverride.trim()
+        : null,
+    chatTheme:
+      typeof meta.chatTheme === 'string' && CANONICAL_CHAT_THEMES.includes(meta.chatTheme)
+        ? meta.chatTheme
         : null,
   };
 }
@@ -184,6 +190,15 @@ export class StateStore extends EventEmitter {
         typeof patch.permissionModeOverride === 'string' && patch.permissionModeOverride.trim()
           ? patch.permissionModeOverride.trim()
           : null;
+    }
+    if ('chatTheme' in patch) {
+      if (patch.chatTheme === null || patch.chatTheme === '' || patch.chatTheme === 'default') {
+        next.chatTheme = null;
+      } else if (CANONICAL_CHAT_THEMES.includes(patch.chatTheme)) {
+        next.chatTheme = patch.chatTheme;
+      } else {
+        throw new Error(`Invalid chat theme: ${patch.chatTheme}`);
+      }
     }
     if ('togglePinMessageId' in patch && patch.togglePinMessageId) {
       const id = String(patch.togglePinMessageId);
