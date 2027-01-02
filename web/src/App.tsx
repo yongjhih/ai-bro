@@ -21,7 +21,15 @@ import { api } from '@/lib/api';
 import { isImeEvent } from '@/lib/ime';
 import { detectInitialLocale, isSupportedLocale, type Locale } from '@/lib/i18n';
 import { computeEffectiveSidebarWidth, useViewportLayout } from '@/lib/use-viewport';
-import type { AppSettings, HealthInfo, SessionDetail, SessionSummary, WorkspaceTodo, WorkspaceTree } from '@/lib/types';
+import type {
+  AppSettings,
+  HealthInfo,
+  SessionDetail,
+  SessionSummary,
+  ShellRun,
+  WorkspaceTodo,
+  WorkspaceTree,
+} from '@/lib/types';
 
 const DEFAULT_SETTINGS: AppSettings = {
   locale: 'zh-TW',
@@ -333,6 +341,27 @@ export default function App() {
         }
         return;
       }
+      if (eventType === 'shell.updated' && payload && typeof payload === 'object') {
+        const ev = payload as { sessionId?: string; run?: ShellRun; removedId?: string };
+        if (ev.sessionId && ev.sessionId === activeSessionIdRef.current) {
+          setActiveSession((prev) => {
+            if (!prev || prev.id !== ev.sessionId) return prev;
+            const prevRuns = prev.shellRuns || [];
+            if (ev.removedId) {
+              return { ...prev, shellRuns: prevRuns.filter((r) => r.id !== ev.removedId) };
+            }
+            if (ev.run) {
+              const exists = prevRuns.some((r) => r.id === ev.run!.id);
+              const nextRuns = exists
+                ? prevRuns.map((r) => (r.id === ev.run!.id ? ev.run! : r))
+                : [...prevRuns, ev.run!];
+              return { ...prev, shellRuns: nextRuns };
+            }
+            return prev;
+          });
+        }
+        return;
+      }
       if (eventType === 'session.updated' && payload && typeof payload === 'object') {
         const sid = (payload as { sessionId?: string }).sessionId;
         if (sid && sid === activeSessionIdRef.current) {
@@ -552,6 +581,38 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
     await Promise.all([refreshTree(), refreshSession(sessionId)]);
   };
 
+  const handleRunShellCommand = async (sessionId: string, command: string) => {
+    const res = await api.runShellCommand(sessionId, { command });
+    if (res?.run) {
+      setActiveSession((prev) => {
+        if (!prev || prev.id !== sessionId) return prev;
+        const prevRuns = prev.shellRuns || [];
+        const exists = prevRuns.some((r) => r.id === res.run.id);
+        return {
+          ...prev,
+          unread: false,
+          draft: '',
+          shellRuns: exists
+            ? prevRuns.map((r) => (r.id === res.run.id ? res.run : r))
+            : [...prevRuns, res.run],
+        };
+      });
+    }
+    refreshTree();
+  };
+
+  const handleCancelShellRun = async (sessionId: string, runId: string) => {
+    await api.cancelShellRun(sessionId, runId);
+  };
+
+  const handleDeleteShellRun = async (sessionId: string, runId: string) => {
+    await api.deleteShellRun(sessionId, runId);
+    setActiveSession((prev) => {
+      if (!prev || prev.id !== sessionId) return prev;
+      return { ...prev, shellRuns: (prev.shellRuns || []).filter((r) => r.id !== runId) };
+    });
+  };
+
   const handleAddTodo = async (payload: { title: string; projectId?: string | null; linkUrl?: string }) => {
     const links: Array<{ type: 'jira' | 'github' | 'url'; key?: string; url: string }> = [];
     if (payload.linkUrl) {
@@ -735,6 +796,9 @@ function writePendingOutbox(entries: PendingOutboxEntry[]) {
               onPatchQueueItem={handlePatchQueueItem}
               onDeleteQueueItem={handleDeleteQueueItem}
               onClearFailedQueue={handleClearFailedQueue}
+              onRunShellCommand={handleRunShellCommand}
+              onCancelShellRun={handleCancelShellRun}
+              onDeleteShellRun={handleDeleteShellRun}
               loadingOlder={loadingOlder}
               onLoadOlderMessages={handleLoadOlderMessages}
               onEnsureMessageLoaded={handleEnsureMessageLoaded}

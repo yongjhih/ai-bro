@@ -15,6 +15,7 @@ function createDefaultState() {
     version: 1,
     sessions: {},
     queue: [],
+    shellRuns: [],
     todos: [],
     hibernationHistory: [],
     settings: {
@@ -119,11 +120,23 @@ export class StateStore extends EventEmitter {
       }
       const raw = fs.readFileSync(this.config.stateFile, 'utf8');
       const parsed = JSON.parse(raw);
+      const rawShellRuns = Array.isArray(parsed.shellRuns) ? parsed.shellRuns : [];
+      const sanitizedShellRuns = rawShellRuns.map((run) =>
+        run && run.status === 'running'
+          ? {
+              ...run,
+              status: 'cancelled',
+              error: run.error || 'Interrupted by server restart',
+              finishedAt: run.finishedAt || new Date().toISOString(),
+            }
+          : run,
+      );
       this.state = {
         ...createDefaultState(),
         ...parsed,
         sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
         queue: Array.isArray(parsed.queue) ? parsed.queue : [],
+        shellRuns: sanitizedShellRuns,
         todos: Array.isArray(parsed.todos) ? parsed.todos : [],
         hibernationHistory: Array.isArray(parsed.hibernationHistory) ? parsed.hibernationHistory : [],
         settings: {
@@ -301,6 +314,79 @@ export class StateStore extends EventEmitter {
     const [removed] = this.state.queue.splice(idx, 1);
     this.save();
     this.emit('queue.updated', { sessionId: removed.sessionId, removedId: id });
+    return true;
+  }
+
+  // --- Shell command runs (`!command` executed locally per session) ---
+
+  listShellRuns(sessionId = null) {
+    const runs = Array.isArray(this.state.shellRuns) ? this.state.shellRuns : [];
+    if (!sessionId) return [...runs];
+    return runs.filter((r) => r.sessionId === sessionId);
+  }
+
+  getShellRun(id) {
+    const runs = Array.isArray(this.state.shellRuns) ? this.state.shellRuns : [];
+    return runs.find((r) => r.id === id) || null;
+  }
+
+  addShellRun({ sessionId, command, cwd, status = 'running' }) {
+    if (!Array.isArray(this.state.shellRuns)) this.state.shellRuns = [];
+    const now = new Date().toISOString();
+    const run = {
+      id: crypto.randomUUID(),
+      sessionId,
+      command: String(command ?? ''),
+      cwd: String(cwd ?? ''),
+      status,
+      output: '',
+      truncated: false,
+      exitCode: null,
+      signal: null,
+      error: null,
+      durationMs: 0,
+      createdAt: now,
+      finishedAt: null,
+    };
+    this.state.shellRuns.push(run);
+    // Keep at most 50 runs per session and 300 total so state.json stays compact
+    const perSession = this.state.shellRuns.filter((r) => r.sessionId === sessionId);
+    if (perSession.length > 50) {
+      const dropIds = new Set(perSession.slice(0, perSession.length - 50).map((r) => r.id));
+      this.state.shellRuns = this.state.shellRuns.filter((r) => !dropIds.has(r.id));
+    }
+    if (this.state.shellRuns.length > 300) {
+      this.state.shellRuns = this.state.shellRuns.slice(this.state.shellRuns.length - 300);
+    }
+    this.save();
+    this.emit('shell.updated', { sessionId, run });
+    return run;
+  }
+
+  updateShellRun(id, patch = {}, { persist = true } = {}) {
+    if (!Array.isArray(this.state.shellRuns)) return null;
+    const idx = this.state.shellRuns.findIndex((r) => r.id === id);
+    if (idx === -1) return null;
+    const prev = this.state.shellRuns[idx];
+    const next = {
+      ...prev,
+      ...patch,
+    };
+    this.state.shellRuns[idx] = next;
+    if (persist) {
+      this.save();
+    }
+    this.emit('shell.updated', { sessionId: next.sessionId, run: next });
+    return next;
+  }
+
+  removeShellRun(id) {
+    if (!Array.isArray(this.state.shellRuns)) return false;
+    const idx = this.state.shellRuns.findIndex((r) => r.id === id);
+    if (idx === -1) return false;
+    const [removed] = this.state.shellRuns.splice(idx, 1);
+    this.save();
+    this.emit('shell.updated', { sessionId: removed.sessionId, removedId: id });
     return true;
   }
 

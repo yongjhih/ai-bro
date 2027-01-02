@@ -59,6 +59,7 @@ export function InlineCodeComposer({
   onCompositionEnd,
   vimMode = 'insert',
   vimPending = '',
+  shellMode = false,
   onExitNormalMode,
   maxHeightPx = DEFAULT_COMPOSER_MAX_HEIGHT,
 }: {
@@ -73,6 +74,7 @@ export function InlineCodeComposer({
   onCompositionEnd?: () => void;
   vimMode?: 'insert' | 'normal';
   vimPending?: string;
+  shellMode?: boolean;
   onExitNormalMode?: () => void;
   maxHeightPx?: number;
 }) {
@@ -80,8 +82,8 @@ export function InlineCodeComposer({
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const [composing, setComposing] = useState(false);
 
-  const hasFence = useMemo(() => hasCodeFence(value), [value]);
-  const hasCode = useMemo(() => hasCodeMarkdown(value), [value]);
+  const hasFence = useMemo(() => !shellMode && hasCodeFence(value), [value, shellMode]);
+  const hasCode = useMemo(() => !shellMode && hasCodeMarkdown(value), [value, shellMode]);
   const showHighlightOverlay = hasCode && !composing;
 
   const minHeight = hasFence ? 88 : 44;
@@ -95,7 +97,7 @@ export function InlineCodeComposer({
   // Shared typography & spacing metrics MUST match 1:1 between backdrop and textarea
   const sharedTextClass = cn(
     'w-full whitespace-pre-wrap break-words px-3 py-2.5 leading-relaxed',
-    hasFence ? 'font-mono text-xs' : 'font-sans text-sm',
+    shellMode ? 'font-mono text-xs sm:text-sm' : hasFence ? 'font-mono text-xs' : 'font-sans text-sm',
   );
 
   const syncScroll = useCallback(() => {
@@ -137,11 +139,12 @@ export function InlineCodeComposer({
     <div
       ref={containerRef}
       data-testid="composer-auto-grow-wrap"
+      data-shell-mode={shellMode ? 'true' : undefined}
       data-max-height={resolvedMaxHeight}
       style={{ maxHeight: `${resolvedMaxHeight}px` }}
       className={cn(
         'relative flex-1 overflow-hidden rounded-md border bg-transparent shadow-xs transition-[color,box-shadow] focus-within:ring-[3px] dark:bg-input/30',
-        vimMode === 'normal'
+        vimMode === 'normal' || shellMode
           ? 'border-[var(--status-waiting)] focus-within:border-[var(--status-waiting)] focus-within:ring-[var(--status-waiting)]/30'
           : 'border-input focus-within:border-ring focus-within:ring-ring/50',
       )}

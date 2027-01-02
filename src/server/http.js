@@ -38,6 +38,7 @@ import {
 } from '../services/network.js';
 import { buildAppleMobileConfig, ensureTlsCredentials } from '../services/tls.js';
 import { discoverLocalSkills } from '../services/skills.js';
+import { ShellRunnerService } from '../services/shell-runner.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -270,6 +271,13 @@ export async function createApp(overrides = {}) {
     registry,
     drainIntervalMs: overrides.drainIntervalMs ?? 2500,
   });
+  const shellRunner =
+    overrides.shellRunner ||
+    new ShellRunnerService({
+      store,
+      defaultTimeoutMs: overrides.shellTimeoutMs,
+      maxOutputBytes: overrides.shellMaxOutputBytes,
+    });
   const capabilities = await detectCapabilities();
   const sseClients = new Map(); // res -> { origin, jti, credentialId }
 
@@ -302,6 +310,7 @@ export async function createApp(overrides = {}) {
   index.on('session.updated', (p) => broadcast('session.updated', p));
   store.on('session.meta', (p) => broadcast('session.meta', p));
   store.on('queue.updated', (p) => broadcast('queue.updated', p));
+  store.on('shell.updated', (p) => broadcast('shell.updated', p));
   store.on('todo.updated', (p) => broadcast('todo.updated', p));
   store.on('hibernation.updated', (p) => broadcast('hibernation.updated', p));
   store.on('settings.updated', (p) => broadcast('settings.updated', p));
@@ -1205,6 +1214,7 @@ export async function createApp(overrides = {}) {
               githubRepo,
               mentionedPrs,
               resources,
+              shellRuns: store.listShellRuns(sessionId),
             },
             corsHeaders,
           );
@@ -1222,6 +1232,77 @@ export async function createApp(overrides = {}) {
           }
           const meta = store.updateSessionMeta(sessionId, body);
           return sendJson(res, 200, { sessionId, meta }, corsHeaders);
+        }
+      }
+
+      const shellCancelMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/shell\/([^/]+)\/cancel$/);
+      if (shellCancelMatch && req.method === 'POST') {
+        const sessionId = decodeURIComponent(shellCancelMatch[1]);
+        const runId = decodeURIComponent(shellCancelMatch[2]);
+        const existing = store.getShellRun(runId);
+        if (!existing || existing.sessionId !== sessionId) {
+          return sendJson(res, 404, { error: 'Shell run not found' }, corsHeaders);
+        }
+        const cancelled = shellRunner.cancelRun(runId);
+        return sendJson(
+          res,
+          200,
+          { ok: true, cancelled, run: store.getShellRun(runId) },
+          corsHeaders,
+        );
+      }
+
+      const shellItemMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/shell\/([^/]+)$/);
+      if (shellItemMatch && req.method === 'DELETE') {
+        const sessionId = decodeURIComponent(shellItemMatch[1]);
+        const runId = decodeURIComponent(shellItemMatch[2]);
+        const existing = store.getShellRun(runId);
+        if (!existing || existing.sessionId !== sessionId) {
+          return sendJson(res, 404, { error: 'Shell run not found' }, corsHeaders);
+        }
+        if (shellRunner.isRunning(runId)) {
+          shellRunner.cancelRun(runId);
+        }
+        const ok = store.removeShellRun(runId);
+        return sendJson(res, ok ? 200 : 404, { ok }, corsHeaders);
+      }
+
+      const sessionShellMatch = pathname.match(/^\/api\/sessions\/([^/]+)\/shell$/);
+      if (sessionShellMatch) {
+        const sessionId = decodeURIComponent(sessionShellMatch[1]);
+        if (req.method === 'GET') {
+          return sendJson(res, 200, { runs: store.listShellRuns(sessionId) }, corsHeaders);
+        }
+        if (req.method === 'POST') {
+          const summary = index.getSessionSummary(sessionId);
+          if (!summary) return sendJson(res, 404, { error: 'Session not found' }, corsHeaders);
+          const body = await readJsonBody(req);
+          const command = String(body.command ?? '').trim();
+          if (!command) {
+            return sendJson(res, 400, { error: 'Command cannot be empty' }, corsHeaders);
+          }
+          const settings = store.getSettings();
+          const run = shellRunner.runCommand({
+            sessionId,
+            command,
+            cwd: body.cwd || summary.projectPath,
+            fallbackCwd: settings.defaultWorkdirPath || settings.lastUsedWorkdir || null,
+            timeoutMs: body.timeoutMs,
+          });
+          // Mark session read & clear draft just like submitting a message
+          const activityMs = summary.lastActivityAt ? new Date(summary.lastActivityAt).getTime() : 0;
+          const metaUpdate = {
+            unread: false,
+            lastReadAt: new Date(
+              Math.max(Date.now(), Number.isFinite(activityMs) ? activityMs : 0),
+            ).toISOString(),
+          };
+          if (body.clearDraft !== false) {
+            metaUpdate.draft = '';
+            metaUpdate.draftQuoteId = null;
+          }
+          store.updateSessionMeta(sessionId, metaUpdate);
+          return sendJson(res, 200, { ok: true, run }, corsHeaders);
         }
       }
 
@@ -1666,6 +1747,7 @@ export async function createApp(overrides = {}) {
     registry,
     index,
     deliveryQueue,
+    shellRunner,
     server,
     webServer,
     async listen() {
@@ -1719,6 +1801,7 @@ export async function createApp(overrides = {}) {
       };
     },
     async close() {
+      shellRunner.stop();
       deliveryQueue.stop();
       index.stop();
       for (const res of sseClients.keys()) {
