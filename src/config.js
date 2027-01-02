@@ -73,6 +73,14 @@ export function resolveConfig(overrides = {}) {
   const authRevokeCooldownMs = Number.isFinite(Number(rawCooldown))
     ? Math.max(0, Number(rawCooldown))
     : 60_000;
+  const rawTlsCert = overrides.tlsCert ?? process.env.AI_CHAT_TLS_CERT ?? null;
+  const rawTlsKey = overrides.tlsKey ?? process.env.AI_CHAT_TLS_KEY ?? null;
+  const tlsCert = rawTlsCert ? path.resolve(String(rawTlsCert)) : null;
+  const tlsKey = rawTlsKey ? path.resolve(String(rawTlsKey)) : null;
+  const tls =
+    overrides.tls !== undefined
+      ? Boolean(overrides.tls)
+      : process.env.AI_CHAT_TLS === '1' || Boolean(tlsCert || tlsKey);
 
   return Object.freeze({
     dataDir,
@@ -81,6 +89,7 @@ export function resolveConfig(overrides = {}) {
     authFile: path.join(dataDir, 'auth.json'),
     pidFile: path.join(dataDir, 'server.pid'),
     uploadsDir: path.join(dataDir, 'uploads'),
+    tlsDir: path.join(dataDir, 'tls'),
     logDir: path.join(dataDir, 'logs'),
     logFile: path.join(dataDir, 'logs', 'server.log'),
     claudeDir,
@@ -90,6 +99,9 @@ export function resolveConfig(overrides = {}) {
     serveWeb,
     webDistDir,
     authRevokeCooldownMs,
+    tls,
+    tlsCert,
+    tlsKey,
     version: '0.1.0',
   });
 }

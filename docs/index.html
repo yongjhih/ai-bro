@@ -173,8 +173,8 @@
       <pre><code># 預設模式：啟動本機服務並自動開啟本機 WebApp（port 3847）
 node bin/ai-chat.js serve --daemon
 
-# 開放區網模式（綁定 0.0.0.0，讓同 Wi-Fi 手機可透過 /app 自動掃描或直接開啟區網網址）
-node bin/ai-chat.js serve --lan --daemon
+# 開放區網 + 內建 HTTPS 模式（自動載入 mkcert 或產生本機 SAN 憑證，手機可於授權管理掃描 QR Code 並透過 /app 以 Passkey 連線）
+node bin/ai-chat.js serve --lan --tls --daemon
 
 # 獨立指定 WebApp 埠號（API 跑 3847、WebApp 跑 3848 並自動代理 API/SSE）
 node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848

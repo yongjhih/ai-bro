@@ -14,6 +14,8 @@ export interface DiscoveredServer {
   lanUrls: string[];
   lanAccessPolicy?: 'ask' | 'allow';
   clientInfo?: DiscoveredClientInfo;
+  tls?: boolean;
+  tlsSource?: string | null;
   mode?: string;
 }
 
@@ -269,6 +271,8 @@ export async function probeAiChatServer(
       lanUrls,
       lanAccessPolicy,
       clientInfo,
+      tls: Boolean(data.tls) || parsed.protocol === 'https:',
+      tlsSource: typeof data.tlsSource === 'string' ? data.tlsSource : null,
       mode: typeof data.mode === 'string' ? data.mode : undefined,
     };
   } catch {
@@ -342,8 +346,16 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
 
   addTarget(options.currentUrl);
   for (const r of options.recentUrls || []) addTarget(r);
+  if (isHttpsPage) {
+    addTarget(`https://127.0.0.1:${port}`);
+    addTarget(`https://localhost:${port}`);
+  }
   addTarget(`http://127.0.0.1:${port}`);
   addTarget(`http://localhost:${port}`);
+  if (!isHttpsPage) {
+    addTarget(`https://127.0.0.1:${port}`);
+    addTarget(`https://localhost:${port}`);
+  }
 
   // Build subnet targets:
   // - If user specified or WebRTC detected a subnet, scan that full /24 (254 hosts).
@@ -359,7 +371,9 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
       : [];
 
   if (options.includeSubnetScan !== false && subnetsToScan.length > 0) {
-    const protocols: Array<'http' | 'https'> = isHttpsPage ? ['http', 'https'] : ['http'];
+    // On HTTPS pages (e.g. GitHub Pages /app), probe HTTPS LAN servers FIRST so --tls servers
+    // are discovered immediately without waiting behind Mixed-Content-blocked HTTP probes!
+    const protocols: Array<'http' | 'https'> = isHttpsPage ? ['https', 'http'] : ['http'];
     // Interleave octets across subnets when sweeping multiple subnets so common DHCP IPs
     // in ALL subnets (192.168.86.x, 192.168.1.x, 192.168.0.x...) are probed early!
     if (subnetsToScan.length === 1) {

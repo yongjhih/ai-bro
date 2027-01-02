@@ -33,8 +33,9 @@
 # 1. Default: start local server + WebApp on port 3847 and open browser automatically
 node bin/ai-chat.js serve --daemon
 
-# 1b. LAN mode: bind 0.0.0.0 so phones/tablets on the same Wi-Fi can auto-discover or connect directly
-node bin/ai-chat.js serve --lan --daemon
+# 1b. LAN + built-in HTTPS mode: auto-uses mkcert or generates a local ECDSA SAN cert for phone QR + Passkey via GitHub Pages /app
+node bin/ai-chat.js serve --lan --tls --daemon
+# (optional custom certs: --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem)
 
 # 2. Separate WebApp port (API on 3847, WebApp on 3848 with transparent API/SSE proxy)
 node bin/ai-chat.js serve --daemon --port 3847 --web-port 3848
@@ -62,7 +63,7 @@ node bin/ai-chat.js mcp --with-web
 When connecting from `https://yongjhih.github.io/ai-chat/app/`, `ai-chat serve` automatically opens a local authorization screen with a 6-digit verification code and triggers WebAuthn Passkey login — **no manual CLI approval command required**. Local owners can inspect recent authorization requests, revoke any active client session, Passkey, or origin immediately (via UI or `ai-chat auth revoke` / `revoke-all`), and enforce anti-spam cooldowns or permanent (`forever`) blocks.
 
 ## Highlights
-- **Remote Phone Control for Local AI Agents**: Run `ai-chat serve --lan --daemon` on your workstation and open [GitHub Pages `/app`](https://yongjhih.github.io/ai-chat/app/) from your phone browser—no mobile app install or cloud relay required. `/app` renders a Messenger preview shell with a Wi-Fi/Bluetooth-style nearby server scanner, live `Auto-requested` status, and client device/IP identity; local owners can choose `Ask locally` vs `Auto-allow LAN devices` in Preferences and control Claude Code, Antigravity, Codex, and opencode straight from a phone.
+- **Remote Phone Control for Local AI Agents (Built-in HTTPS + QR Code)**: Run `ai-chat serve --lan --tls --daemon` on your workstation (auto-detects `mkcert` or generates a local ECDSA P-256 X.509 SAN cert cached under `~/.ai-chat/tls/`, or pass `--tls-cert`/`--tls-key`) and scan the Phone QR Code in **Authorized Clients** (or open [GitHub Pages `/app`](https://yongjhih.github.io/ai-chat/app/) directly)—no mobile app install or cloud relay required. `/app` prioritizes HTTPS LAN discovery, displays a Messenger preview shell with a Wi-Fi/Bluetooth-style nearby server scanner, live `Auto-requested` status, and client device/IP identity; local owners can download the CA cert (`/api/tls/ca.pem`), choose `Ask locally` vs `Auto-allow LAN devices` in Preferences, and control Claude Code, Antigravity, Codex, and opencode straight from a phone.
 - **Inline New Conversation & Composer Controls**: Start new threads directly in the Messenger pane without modals (project `+` or global defaults configurable in Preferences), switch Model & Permission Mode right above the composer, quote attached files/PRs/issues/repos/links/pinned messages straight from the right-side inspector into the composer in one click, and choose `Enter` or `Shift+Enter` to send.
 - **Power-User Editing & Zero Loss**: Auto-growing multiline composer with configurable max height (`100–500 px` in Preferences), IME-safe GNU Readline & Vim mode (defaults to Insert; `Escape` enters Normal), in-place ` ``` ` & `` `inline` `` highlighting, reliable drag-and-drop & paste file uploads with persisted draft attachments, and instant optimistic outbound bubbles.
 - **Messenger Chat Themes**: Choose from 8 curated Light & Dark chat window themes per conversation (FB Messenger style, with one-click reset to default) and configure your global default chat theme in Preferences.

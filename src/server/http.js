@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -34,6 +35,7 @@ import {
   getMdnsHostname,
   isLoopbackHost,
 } from '../services/network.js';
+import { ensureTlsCredentials } from '../services/tls.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -158,6 +160,10 @@ function openLocalBrowser(url) {
 
 export async function createApp(overrides = {}) {
   const config = resolveConfig(overrides);
+  const tlsCredentials = config.tls
+    ? overrides.tlsCredentials || ensureTlsCredentials(config)
+    : null;
+  const protocol = tlsCredentials ? 'https' : 'http';
   const store = new StateStore(config);
   const auth = new PasskeyAuthManager(config);
   const registry = overrides.registry || createDefaultRegistry(config, overrides);
@@ -216,14 +222,18 @@ export async function createApp(overrides = {}) {
   store.on('hibernation.updated', (p) => broadcast('hibernation.updated', p));
   store.on('settings.updated', (p) => broadcast('settings.updated', p));
 
-  const server = http.createServer(async (req, res) => {
+  const handleRequest = async (req, res) => {
     const origin = req.headers.origin;
     const localOrigin = isLocalOrigin(origin);
     const approvedExternalOrigin = Boolean(origin && !localOrigin && auth.isOriginApproved(origin));
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || `${config.host}:${config.port}`}`);
+    const reqUrl = new URL(
+      req.url || '/',
+      `${protocol}://${req.headers.host || `${config.host}:${config.port}`}`,
+    );
     const pathname = reqUrl.pathname;
     const isAuthHandshakeRoute =
       pathname === '/api/discover' ||
+      pathname === '/api/tls/ca.pem' ||
       pathname === '/api/auth/origin-request' ||
       pathname === '/api/auth/origin-status' ||
       pathname.startsWith('/api/auth/passkey/');
@@ -380,7 +390,7 @@ export async function createApp(overrides = {}) {
             device: clientInfo.deviceName,
             ip: clientInfo.ip,
           });
-          authorizeUrl = `http://${localHost}:${boundPort}/authorize?${q.toString()}`;
+          authorizeUrl = `${protocol}://${localHost}:${boundPort}/authorize?${q.toString()}`;
           broadcast('auth.origin_requested', { ...result, clientInfo: clientSummary });
           broadcast('auth.clients_updated', { type: 'origin_requested', origin: result.origin });
           const now = Date.now();
@@ -624,6 +634,22 @@ export async function createApp(overrides = {}) {
         const jql = reqUrl.searchParams.get('jql') || undefined;
         return sendJson(res, 200, await listJiraIssues({ jql }), corsHeaders);
       }
+      // --- Public TLS CA / Self-signed certificate download for mobile trust setup ---
+      if (pathname === '/api/tls/ca.pem' && req.method === 'GET') {
+        if (!tlsCredentials?.caCertPath || !fs.existsSync(tlsCredentials.caCertPath)) {
+          return sendJson(res, 404, { error: 'TLS CA certificate is not available.' }, corsHeaders);
+        }
+        const pem = fs.readFileSync(tlsCredentials.caCertPath);
+        res.writeHead(200, {
+          'Content-Type': 'application/x-x509-ca-cert',
+          'Content-Disposition': 'attachment; filename="ai-chat-ca.pem"',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        });
+        res.end(pem);
+        return;
+      }
+
       // --- Public lightweight discovery beacon for localhost / LAN auto-scan ---
       if (pathname === '/api/discover' && req.method === 'GET') {
         const apiAddr = server.address();
@@ -637,7 +663,7 @@ export async function createApp(overrides = {}) {
               : config.webPort
             : apiPort;
         const lanBound = !isLoopbackHost(config.host);
-        const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
+        const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol });
         const displayHost = getHealthProbeHost(config.host);
         const clientInfo = extractClientInfo(req);
         const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
@@ -652,6 +678,10 @@ export async function createApp(overrides = {}) {
             hostname: getMdnsHostname() || os.hostname(),
             host: config.host,
             port: apiPort,
+            protocol,
+            tls: Boolean(tlsCredentials),
+            tlsSource: tlsCredentials?.source || null,
+            caCertUrl: tlsCredentials?.caCertAvailable ? '/api/tls/ca.pem' : null,
             lanBound,
             lanUrls,
             lanAccessPolicy,
@@ -661,11 +691,11 @@ export async function createApp(overrides = {}) {
               isLanClient: clientInfo.isLanClient,
             },
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
-            apiUrl: lanUrls[0] || `http://${displayHost}:${apiPort}`,
+            apiUrl: lanUrls[0] || `${protocol}://${displayHost}:${apiPort}`,
             webUrl:
               resolvedWebPort !== null
-                ? (lanBound ? buildLanUrls({ host: config.host, port: resolvedWebPort })[0] : null) ||
-                  `http://${displayHost}:${resolvedWebPort}`
+                ? (lanBound ? buildLanUrls({ host: config.host, port: resolvedWebPort, protocol })[0] : null) ||
+                  `${protocol}://${displayHost}:${resolvedWebPort}`
                 : null,
           },
           corsHeaders,
@@ -686,7 +716,7 @@ export async function createApp(overrides = {}) {
               : config.webPort
             : apiPort;
         const lanBound = !isLoopbackHost(config.host);
-        const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
+        const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol });
         const displayHost = getHealthProbeHost(config.host);
         const lanAccessPolicy = store.getSettings().lanAccessPolicy || 'ask';
         return sendJson(
@@ -699,13 +729,20 @@ export async function createApp(overrides = {}) {
             hostname: getMdnsHostname() || os.hostname(),
             host: config.host,
             port: apiPort,
+            protocol,
+            tls: {
+              enabled: Boolean(tlsCredentials),
+              source: tlsCredentials?.source || null,
+              caCertAvailable: Boolean(tlsCredentials?.caCertAvailable),
+              sans: tlsCredentials?.sans?.all || [],
+            },
             lanBound,
             lanUrls,
             lanAccessPolicy,
             mode: !config.serveWeb ? 'api-only' : webServer ? 'split' : 'combined',
             serveWeb: config.serveWeb,
-            apiUrl: `http://${displayHost}:${apiPort}`,
-            webUrl: resolvedWebPort !== null ? `http://${displayHost}:${resolvedWebPort}` : null,
+            apiUrl: `${protocol}://${displayHost}:${apiPort}`,
+            webUrl: resolvedWebPort !== null ? `${protocol}://${displayHost}:${resolvedWebPort}` : null,
             pid: process.pid,
             uptimeSec: Math.round(process.uptime()),
             adapters: registry.list().map((a) => ({ id: a.id, name: a.displayName })),
@@ -1426,7 +1463,11 @@ export async function createApp(overrides = {}) {
       const code = err.statusCode || 500;
       sendJson(res, code, { error: err.message || 'Internal server error' }, corsHeaders);
     }
-  });
+  };
+
+  const server = tlsCredentials
+    ? https.createServer({ key: tlsCredentials.key, cert: tlsCredentials.cert }, handleRequest)
+    : http.createServer(handleRequest);
 
   // Optional dedicated WebApp server when `--web-port` is set distinctly from `--port`
   const useSplitWebServer =
@@ -1434,42 +1475,49 @@ export async function createApp(overrides = {}) {
     config.webPort !== null &&
     (config.webPort !== config.port || config.webPort === 0);
 
-  const webServer = useSplitWebServer
-    ? http.createServer((req, res) => {
-        const reqUrl = new URL(req.url || '/', `http://${req.headers.host || config.host}`);
-        const pathname = reqUrl.pathname;
-        // Transparently proxy /api/* and /mcp (including SSE) to the API port
-        if (pathname.startsWith('/api/') || pathname === '/mcp') {
-          const apiAddr = server.address();
-          const targetPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
-          const proxyReq = http.request(
-            {
-              hostname: config.host,
-              port: targetPort,
-              path: req.url,
-              method: req.method,
-              headers: {
-                ...req.headers,
-                host: `${config.host}:${targetPort}`,
-              },
-            },
-            (proxyRes) => {
-              res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
-              proxyRes.pipe(res);
-            },
-          );
-          proxyReq.on('error', (err) => {
-            if (!res.headersSent) {
-              sendJson(res, 502, { error: `Proxy to API failed: ${err.message}` });
-            }
-          });
-          req.pipe(proxyReq);
-          return;
+  const handleSplitWebRequest = (req, res) => {
+    const reqUrl = new URL(req.url || '/', `${protocol}://${req.headers.host || config.host}`);
+    const pathname = reqUrl.pathname;
+    // Transparently proxy /api/* and /mcp (including SSE) to the API port
+    if (pathname.startsWith('/api/') || pathname === '/mcp') {
+      const apiAddr = server.address();
+      const targetPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
+      const targetHost = getHealthProbeHost(config.host);
+      const requestFn = tlsCredentials ? https.request : http.request;
+      const proxyReq = requestFn(
+        {
+          hostname: targetHost,
+          port: targetPort,
+          path: req.url,
+          method: req.method,
+          ...(tlsCredentials ? { rejectUnauthorized: false } : {}),
+          headers: {
+            ...req.headers,
+            host: `${targetHost}:${targetPort}`,
+          },
+        },
+        (proxyRes) => {
+          res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
+          proxyRes.pipe(res);
+        },
+      );
+      proxyReq.on('error', (err) => {
+        if (!res.headersSent) {
+          sendJson(res, 502, { error: `Proxy to API failed: ${err.message}` });
         }
-        if (serveStaticWeb(config, pathname, res)) return;
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<!doctype html><html><body><h1>ai-chat WebApp</h1><p>Build web UI with <code>npm run web:build</code>.</p></body></html>');
-      })
+      });
+      req.pipe(proxyReq);
+      return;
+    }
+    if (serveStaticWeb(config, pathname, res)) return;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><body><h1>ai-chat WebApp</h1><p>Build web UI with <code>npm run web:build</code>.</p></body></html>');
+  };
+
+  const webServer = useSplitWebServer
+    ? tlsCredentials
+      ? https.createServer({ key: tlsCredentials.key, cert: tlsCredentials.cert }, handleSplitWebRequest)
+      : http.createServer(handleSplitWebRequest)
     : null;
 
   await index.start();
@@ -1510,15 +1558,22 @@ export async function createApp(overrides = {}) {
 
       const displayHost = getHealthProbeHost(config.host);
       const lanBound = !isLoopbackHost(config.host);
-      const lanUrls = buildLanUrls({ host: config.host, port: apiPort });
+      const lanUrls = buildLanUrls({ host: config.host, port: apiPort, protocol });
       return {
         host: config.host,
         port: apiPort,
         webPort: boundWebPort,
+        protocol,
+        tls: {
+          enabled: Boolean(tlsCredentials),
+          source: tlsCredentials?.source || null,
+          caCertAvailable: Boolean(tlsCredentials?.caCertAvailable),
+          sans: tlsCredentials?.sans?.all || [],
+        },
         lanBound,
         lanUrls,
-        apiUrl: `http://${displayHost}:${apiPort}`,
-        webUrl: boundWebPort !== null ? `http://${displayHost}:${boundWebPort}` : null,
+        apiUrl: `${protocol}://${displayHost}:${apiPort}`,
+        webUrl: boundWebPort !== null ? `${protocol}://${displayHost}:${boundWebPort}` : null,
       };
     },
     async close() {
