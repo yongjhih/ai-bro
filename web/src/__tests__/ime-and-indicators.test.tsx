@@ -3121,4 +3121,66 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       expect(sent[0]).toEqual({ text: 'ship it' });
     });
   });
+
+  it('closes SettingsDialog on Save and auto-scans 192.168.86.x when subnetPrefix is empty', async () => {
+    const openStates: boolean[] = [];
+    const { unmount } = render(
+      <SettingsDialog
+        open={true}
+        settings={{
+          locale: 'zh-TW',
+          theme: 'dark',
+          defaultAdapter: 'agy',
+          defaultWorkdirMode: 'last_used',
+          defaultWorkdirPath: '',
+          lastUsedWorkdir: '',
+          defaultModel: '',
+          defaultPermissionMode: 'default',
+          sendShortcut: 'enter',
+          defaultChatTheme: 'classic',
+          lanAccessPolicy: 'ask',
+          composerMaxHeight: 220,
+        }}
+        projects={[]}
+        locale="zh-TW"
+        dark={true}
+        isRemote={false}
+        onOpenChange={(next) => openStates.push(next)}
+        onUpdateSettings={async () => {}}
+        onToggleTheme={() => {}}
+        onOpenClients={() => {}}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('settings-save-btn'));
+    await waitFor(() => expect(openStates).toContain(false));
+    unmount();
+
+    // Multi-subnet sweep discovers 192.168.86.157 automatically even when WebRTC returns null
+    const scanRes = await scanLanServers({
+      subnetPrefix: null,
+      port: 3847,
+      octets: [155, 156, 157],
+      pageProtocol: 'http:',
+      detectSubnetImpl: async () => null,
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        if (String(input) === 'http://192.168.86.157:3847/api/discover') {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              service: 'ai-chat',
+              version: '0.1.0',
+              hostname: 'mac.lan',
+              port: 3847,
+              lanBound: true,
+              lanUrls: ['http://192.168.86.157:3847'],
+              lanAccessPolicy: 'allow',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        throw new Error('offline');
+      }) as typeof fetch,
+    });
+    expect(scanRes.found.some((s) => s.url === 'http://192.168.86.157:3847')).toBe(true);
+  });
 });

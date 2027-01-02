@@ -124,7 +124,7 @@ export function SettingsDialog({
         else onToggleLocale?.();
       }
       setSavedNotice(true);
-      window.setTimeout(() => setSavedNotice(false), 1800);
+      onOpenChange(false);
     } finally {
       setSaving(false);
     }

@@ -258,26 +258,33 @@ export function AuthorizedClientsDialog({
               </div>
             </div>
             {health.lanBound && Array.isArray(health.lanUrls) && health.lanUrls.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5">
-                {health.lanUrls.map((u) => (
-                  <button
-                    key={u}
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(u).catch(() => {});
-                      setCopiedUrl(u);
-                      window.setTimeout(() => setCopiedUrl((cur) => (cur === u ? null : cur)), 1500);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 font-mono text-[11px] text-foreground hover:bg-accent"
-                  >
-                    <span>{u}</span>
-                    {copiedUrl === u ? (
-                      <Check className="size-3 text-emerald-500" />
-                    ) : (
-                      <Copy className="size-3 text-muted-foreground" />
-                    )}
-                  </button>
-                ))}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {health.lanUrls.map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(u).catch(() => {});
+                        setCopiedUrl(u);
+                        window.setTimeout(() => setCopiedUrl((cur) => (cur === u ? null : cur)), 1500);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 font-mono text-[11px] text-foreground hover:bg-accent"
+                    >
+                      <span>{u}</span>
+                      {copiedUrl === u ? (
+                        <Check className="size-3 text-emerald-500" />
+                      ) : (
+                        <Copy className="size-3 text-muted-foreground" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {zh
+                    ? '同 Wi-Fi 手機建議直接以瀏覽器開啟上方 http:// 區網網址（免受 GitHub Pages HTTPS 混合內容阻擋）。'
+                    : 'On phones on the same Wi-Fi, open the http:// LAN URL above directly to avoid HTTPS Mixed-Content blocking.'}
+                </p>
               </div>
             ) : (
               <p className="text-[11px] text-muted-foreground">
