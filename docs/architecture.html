@@ -64,11 +64,12 @@ src/
 │   ├── analytics.js              # 時間軸與 Token/花費統計圖表資料
 │   └── integrations.js           # 選配 Jira / GitHub (gh) 整合與對話資源自動提取
 ├── auth/passkey.js               # 跨站本機同意 + WebAuthn ES256 Passkey + 連線細粒度撤銷、閉鎖期與稽核紀錄
-├── mcp/server.js                 # 雙模式零依賴 MCP（stdio / HTTP + Web 導航）
+├── mcp/server.js                 # 雙模式零依賴 MCP（stdio / HTTP + Tools + Resources/Subscriptions + Prompts）
 ├── state/store.js                # 原子寫入 ~/.ai-chat/state.json（草稿／附件／偏好設定，永不寫入 ~/.claude）
 ├── server/
 │   ├── http.js                   # HTTP REST (/api/v1/* + /api/*) + 統一 SSE Envelope (Last-Event-ID) + /mcp + 靜態 Web UI
-│   └── openapi.js                # 零依賴 OpenAPI 3.1.0 規格產生器（/api/v1/openapi.json）
+│   ├── openapi.js                # 零依賴 OpenAPI 3.1.0 規格產生器（/api/v1/openapi.json）
+│   └── openai-compat.js          # 可選 Opt-in OpenAI /v1 相容閘道（--openai-compat，預設關閉不影響 Web UI）
 sdk/
 ├── ai-chat-client.js             # 零依賴通用 ESM Client SDK（瀏覽器與 Node.js 皆可用）
 └── ai-chat-client.d.ts           # TypeScript 型別定義</code></pre>

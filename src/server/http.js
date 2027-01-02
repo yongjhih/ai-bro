@@ -41,6 +41,7 @@ import { discoverLocalSkills } from '../services/skills.js';
 import { ShellRunnerService } from '../services/shell-runner.js';
 import { ExtensionManager } from '../plugins/extensions.js';
 import { API_VERSION, buildOpenApiSpec } from './openapi.js';
+import { handleOpenAiCompatRequest } from './openai-compat.js';
 import { handleMcpJsonRpc } from '../mcp/server.js';
 
 const MIME_TYPES = {
@@ -1035,6 +1036,8 @@ export async function createApp(overrides = {}) {
               pluggableAdapters: true,
               extensions: true,
               acp: true,
+              mcpResources: true,
+              openaiCompat: Boolean(config.openaiCompat),
             },
             adapters: registry.listManifests ? registry.listManifests() : [],
             extensions: extensionManager.listManifests(),
@@ -1939,6 +1942,35 @@ export async function createApp(overrides = {}) {
         return sendJson(res, 200, { settings: store.updateSettings(body) }, corsHeaders);
       }
 
+      // --- Optional Opt-In OpenAI-compatible /v1/* gateway (disabled by default; zero Web UI impact) ---
+      if (pathname === '/v1' || pathname.startsWith('/v1/')) {
+        if (!config.openaiCompat) {
+          return sendJson(
+            res,
+            404,
+            {
+              error:
+                'OpenAI-compatible /v1 gateway is disabled by default. Start with --openai-compat or AI_CHAT_OPENAI_COMPAT=1 to enable it.',
+              code: 'OPENAI_COMPAT_DISABLED',
+            },
+            corsHeaders,
+          );
+        }
+        return await handleOpenAiCompatRequest({
+          pathname,
+          method: req.method,
+          req,
+          res,
+          corsHeaders,
+          readJsonBody,
+          sendJson,
+          index,
+          registry,
+          deliveryQueue,
+          store,
+        });
+      }
+
       if (pathname.startsWith('/api/')) {
         return sendJson(res, 404, { error: 'API route not found' }, corsHeaders);
       }
@@ -1993,8 +2025,12 @@ export async function createApp(overrides = {}) {
     const reqProto = req.socket?.encrypted ? 'https' : 'http';
     const reqUrl = new URL(req.url || '/', `${reqProto}://${req.headers.host || config.host}`);
     const pathname = reqUrl.pathname;
-    // Transparently proxy /api/* and /mcp (including SSE) to the API port over loopback HTTP
-    if (pathname.startsWith('/api/') || pathname === '/mcp') {
+    // Transparently proxy /api/*, /v1/* (when enabled), and /mcp (including SSE) to the API port over loopback HTTP
+    if (
+      pathname.startsWith('/api/') ||
+      pathname === '/mcp' ||
+      (config.openaiCompat && pathname.startsWith('/v1/'))
+    ) {
       const apiAddr = server.address();
       const targetPort = typeof apiAddr === 'object' && apiAddr ? apiAddr.port : config.port;
       const targetHost = getHealthProbeHost(config.host);

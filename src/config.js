@@ -97,6 +97,9 @@ export function resolveConfig(overrides = {}) {
     overrides.tls !== undefined
       ? Boolean(overrides.tls)
       : process.env.AI_CHAT_TLS === '1' || Boolean(tlsCert || tlsKey);
+  const rawOpenAiCompat = overrides.openaiCompat ?? process.env.AI_CHAT_OPENAI_COMPAT;
+  const openaiCompat =
+    rawOpenAiCompat === true || rawOpenAiCompat === '1' || rawOpenAiCompat === 'true';
 
   return Object.freeze({
     dataDir,
@@ -122,6 +125,7 @@ export function resolveConfig(overrides = {}) {
     tls,
     tlsCert,
     tlsKey,
+    openaiCompat,
     version: '0.1.0',
   });
 }
