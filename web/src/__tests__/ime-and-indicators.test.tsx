@@ -20,8 +20,10 @@ import { RemoteConnectGate } from '@/components/RemoteConnectGate';
 import { getSessionPersona } from '@/lib/session-avatar';
 import { LocalConsentDialog } from '@/components/LocalConsentDialog';
 import {
+  buildLocalNetworkFetchInit,
   isDirectLocalOrLanHostname,
   normalizeServerUrl,
+  resolveTargetAddressSpace,
   scanLanServers,
 } from '@/lib/lan-discovery';
 import { api } from '@/lib/api';
@@ -3531,5 +3533,54 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         showChatAvatars: false,
       }),
     );
+  });
+
+  it('annotates local/loopback fetches with Chrome Local Network Access targetAddressSpace and probes HTTP LAN servers on HTTPS when LNA is supported', async () => {
+    expect(resolveTargetAddressSpace('http://127.0.0.1:3847/api/health')).toBe('loopback');
+    expect(resolveTargetAddressSpace('http://localhost:3847/api/discover')).toBe('loopback');
+    expect(resolveTargetAddressSpace('http://192.168.86.157:3847/api/discover')).toBe('local');
+    expect(resolveTargetAddressSpace('https://mac.lan:3847/api/discover')).toBe('local');
+    expect(resolveTargetAddressSpace('https://yongjhih.github.io/ai-chat/')).toBeUndefined();
+
+    const init = buildLocalNetworkFetchInit('http://192.168.86.157:3847/api/discover', {
+      method: 'GET',
+    }) as RequestInit & { targetAddressSpace?: string };
+    expect(init.targetAddressSpace).toBe('local');
+
+    // On an HTTPS page in Chrome 142+ (localNetworkAccessSupported: true), scanner probes
+    // plain http:// with targetAddressSpace: 'local' so LAN servers work without CA install!
+    const seenSpaceByUrl = new Map<string, string | undefined>();
+    const res = await scanLanServers({
+      subnetPrefix: '192.168.86.',
+      port: 3847,
+      octets: [157],
+      pageProtocol: 'https:',
+      localNetworkAccessSupported: true,
+      timeoutMs: 300,
+      fetchImpl: (async (input: RequestInfo | URL, reqInit?: RequestInit) => {
+        const u = String(input);
+        seenSpaceByUrl.set(u, (reqInit as RequestInit & { targetAddressSpace?: string })?.targetAddressSpace);
+        if (u === 'http://192.168.86.157:3847/api/discover') {
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              service: 'ai-chat',
+              version: '0.1.0',
+              hostname: 'mac.lan',
+              port: 3847,
+              lanBound: true,
+              lanUrls: ['http://192.168.86.157:3847'],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        throw new Error('offline');
+      }) as typeof fetch,
+    });
+
+    expect(seenSpaceByUrl.get('http://192.168.86.157:3847/api/discover')).toBe('local');
+    expect(seenSpaceByUrl.get('http://127.0.0.1:3847/api/discover')).toBe('loopback');
+    expect(res.mixedContentBlocked).toBe(false);
+    expect(res.found.some((s) => s.url === 'http://192.168.86.157:3847')).toBe(true);
   });
 });
