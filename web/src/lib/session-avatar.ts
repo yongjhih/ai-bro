@@ -12,48 +12,16 @@ export type SessionAvatarVariant = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface SessionPersona {
   seed: string;
+  shortId: string;
+  defaultName: string;
   name: string;
+  hasCustomName: boolean;
   palette: SessionAvatarPalette;
   variant: SessionAvatarVariant;
   emoji: string | null;
   isCustomized: boolean;
   hash: number;
 }
-
-export const PERSONA_NAMES = [
-  'Nova',
-  'Milo',
-  'Kira',
-  'Orion',
-  'Luna',
-  'Atlas',
-  'Sora',
-  'Taro',
-  'Cleo',
-  'Riku',
-  'Vega',
-  'Mochi',
-  'Zoe',
-  'Kai',
-  'Iris',
-  'Theo',
-  'Nori',
-  'Echo',
-  'Juno',
-  'Leo',
-  'Yuki',
-  'Finn',
-  'Maya',
-  'Hana',
-  'Sol',
-  'Pip',
-  'Cora',
-  'Kenji',
-  'Neko',
-  'Skye',
-  'Aria',
-  'Boba',
-] as const;
 
 export const AVATAR_VARIANTS: readonly SessionAvatarVariant[] = [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -89,7 +57,7 @@ export const AVATAR_PALETTES: readonly SessionAvatarPalette[] = [
 
 /**
  * Deterministic 32-bit FNV-1a hash so every session ID always maps to the exact same
- * avatar & companion display name across sidebar, header, and message stream.
+ * avatar portrait & palette across sidebar, header, and message stream.
  */
 export function hashSessionSeed(seed: string): number {
   const str = String(seed || 'ai-chat');
@@ -101,16 +69,47 @@ export function hashSessionSeed(seed: string): number {
   return h >>> 0;
 }
 
+/**
+ * Extracts a concise, human-readable short ID from a session ID
+ * (e.g. `agy:132fd3ed-62fc-4145-a6a7-9a69b066b5bf` -> `132fd3ed`).
+ */
+export function formatShortSessionId(sessionId: string): string {
+  const raw = String(sessionId || 'session').trim();
+  const withoutAdapter = raw.includes(':') ? raw.slice(raw.indexOf(':') + 1) : raw;
+  const clean = withoutAdapter.trim() || raw;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(clean) || /^[0-9a-f]{16,}$/i.test(clean)) {
+    return clean.slice(0, 8);
+  }
+  return clean.length > 16 ? clean.slice(0, 16) : clean;
+}
+
+/**
+ * Default nickname corresponds directly to the session's name/title (compactly capped)
+ * or falls back to its short session ID when untitled — never an unrelated random word.
+ */
+export function formatDefaultSessionNickname(
+  sessionId: string,
+  sessionTitle?: string | null,
+): string {
+  const title = typeof sessionTitle === 'string' ? sessionTitle.replace(/\s+/g, ' ').trim() : '';
+  if (title) {
+    return title.length > 28 ? `${title.slice(0, 27)}…` : title;
+  }
+  return formatShortSessionId(sessionId);
+}
+
 export function getSessionPersona(
   sessionId: string,
   override?: SessionAvatarOverride | null,
+  sessionTitle?: string | null,
 ): SessionPersona {
   const seed = String(sessionId || 'ai-chat');
   const hash = hashSessionSeed(seed);
   const hash2 = hashSessionSeed(`${seed}:style`);
   const hash3 = hashSessionSeed(`${seed}:palette`);
 
-  const defaultName = PERSONA_NAMES[hash % PERSONA_NAMES.length];
+  const shortId = formatShortSessionId(seed);
+  const defaultName = formatDefaultSessionNickname(seed, sessionTitle);
   const defaultPalette = AVATAR_PALETTES[hash3 % AVATAR_PALETTES.length];
   const defaultVariant = (hash2 % 8) as SessionAvatarVariant;
 
@@ -132,7 +131,10 @@ export function getSessionPersona(
 
   return {
     seed,
+    shortId,
+    defaultName,
     name: customName || defaultName,
+    hasCustomName: Boolean(customName),
     palette: customPalette || defaultPalette,
     variant: customVariant ?? defaultVariant,
     emoji: customEmoji,

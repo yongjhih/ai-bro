@@ -1003,8 +1003,8 @@ export function ConversationPane({
   const activeChatTheme = resolveChatThemeId(session?.chatTheme, effectiveDefaultChatTheme);
   const activeChatThemeDef = getChatThemeDef(activeChatTheme);
   const sessionPersona = useMemo(
-    () => (session ? getSessionPersona(session.id, session.avatar) : null),
-    [session?.id, session?.avatar],
+    () => (session ? getSessionPersona(session.id, session.avatar, session.title) : null),
+    [session?.id, session?.avatar, session?.title],
   );
 
   return (
@@ -1042,6 +1042,7 @@ export function ConversationPane({
                   >
                     <SessionAvatar
                       sessionId={session.id}
+                      sessionTitle={session.title}
                       override={session.avatar}
                       size="sm"
                       testId="chat-header-avatar"
@@ -1092,9 +1093,9 @@ export function ConversationPane({
                         data-testid="chat-header-persona-name"
                         onClick={() => setAvatarEditorOpen(true)}
                         title={t.avatarClickToEdit}
-                        className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+                        className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
                       >
-                        {sessionPersona.name}
+                        {sessionPersona.hasCustomName ? sessionPersona.name : `#${sessionPersona.shortId}`}
                       </button>
                       <span>·</span>
                     </>
@@ -1658,6 +1659,7 @@ export function ConversationPane({
                           >
                             <SessionAvatar
                               sessionId={session.id}
+                              sessionTitle={session.title}
                               override={session.avatar}
                               size="sm"
                               testId={`chat-msg-avatar-${msg.id}`}
@@ -2592,6 +2594,7 @@ export function ConversationPane({
         <AvatarPersonaDialog
           open={avatarEditorOpen}
           sessionId={session.id}
+          sessionTitle={session.title}
           avatar={session.avatar}
           locale={locale}
           onOpenChange={setAvatarEditorOpen}
