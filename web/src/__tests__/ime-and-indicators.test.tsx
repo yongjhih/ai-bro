@@ -4,6 +4,7 @@ import { isImeEvent } from '@/lib/ime';
 import { AttentionBadge, HibernatedTag, UnreadDot } from '@/components/StatusIndicators';
 import { getMessages } from '@/lib/i18n';
 import { classifyFormFactor, computeEffectiveSidebarWidth } from '@/lib/use-viewport';
+import { normalizeTerminalOutput } from '@/lib/terminal-output';
 import { groupConversationItems } from '@/lib/message-groups';
 import { tryParseRejson, extractDecodedValue } from '@/lib/rejson';
 import { RichMessageContent } from '@/components/RichMessageContent';
@@ -3984,5 +3985,26 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
     expect(screen.getByTestId('mobile-inspector-backdrop')).toBeTruthy();
     fireEvent.click(screen.getByTestId('inspector-close-btn'));
     expect(screen.queryByTestId('session-inspector-pane')).toBeNull();
+  });
+
+  it('dynamically coalesces terminal carriage-return and repeated git/vite progress output in traces', () => {
+    const noisy = [
+      'Counting objects: 2% (1/44)\rCounting objects: 50% (22/44)\rCounting objects: 100% (44/44), done.',
+      'Writing objects: 76% (20/26) Writing objects: 80% (21/26) Writing objects: 100% (26/26), done.',
+      'remote: Resolving deltas: 5% (1/17)',
+      'remote: Resolving deltas: 11% (2/17)',
+      'remote: Resolving deltas: 100% (17/17), completed with 17 local objects.',
+      '⣾\r⣽\r⣻\r⢿',
+      'https://github.com/yongjhih/ai-chat/pull/66',
+    ].join('\n');
+    const clean = normalizeTerminalOutput(noisy);
+    expect(clean).toContain('Counting objects: 100% (44/44), done.');
+    expect(clean).not.toContain('Counting objects: 2%');
+    expect(clean).toContain('Writing objects: 100% (26/26), done.');
+    expect(clean).not.toContain('Writing objects: 76%');
+    expect(clean).toContain('remote: Resolving deltas: 100% (17/17), completed with 17 local objects.');
+    expect(clean).not.toContain('remote: Resolving deltas: 5%');
+    expect(clean).not.toMatch(/[⣾⣽⣻⢿]/);
+    expect(clean).toContain('https://github.com/yongjhih/ai-chat/pull/66');
   });
 });

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { BaseAdapter } from '../interface.js';
+import { splitAgySystemMessages } from '../../services/terminal-output.js';
 import {
   deliverAgyMessage,
   focusAgyTerminal,
@@ -168,7 +169,7 @@ export class AgyAdapter extends BaseAdapter {
         outputTokens += Number(obj.output_tokens || 0);
         cacheReadTokens += Number(obj.cache_read_tokens || 0);
 
-        const text = String(obj.content || '').trim();
+        const { visibleText: text, systemBlocks } = splitAgySystemMessages(obj.content || '');
         const blocks = [];
         if (text) blocks.push({ type: 'text', text });
         if (obj.thinking) blocks.push({ type: 'thinking', text: String(obj.thinking) });
@@ -185,6 +186,9 @@ export class AgyAdapter extends BaseAdapter {
               input: tc.args || {},
             });
           }
+        }
+        for (const sb of systemBlocks) {
+          blocks.push(sb);
         }
         if (text) {
           lastPreview = text.slice(0, 140);

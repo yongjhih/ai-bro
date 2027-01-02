@@ -87,6 +87,7 @@ import { parseMessageAttachments } from '@/lib/attachments';
 import { groupConversationItems } from '@/lib/message-groups';
 import { findConversationMatches } from '@/lib/session-search';
 import { tryParseRejson } from '@/lib/rejson';
+import { normalizeTerminalOutput } from '@/lib/terminal-output';
 import type {
   AttentionState,
   MessageBlock,
@@ -169,7 +170,10 @@ const ATTENTION_OPTIONS: AttentionState[] = [
 
 function TraceBlockRow({ block }: { block: MessageBlock }) {
   const [useRejson, setUseRejson] = useState(false);
-  const rawPayload = block.text || JSON.stringify(block.input || {}, null, 2);
+  const rawPayload = useMemo(() => {
+    if (block.text) return normalizeTerminalOutput(block.text);
+    return JSON.stringify(block.input || {}, null, 2);
+  }, [block.text, block.input]);
   const parsed = useMemo(
     () => (block.type === 'thinking' ? null : tryParseRejson(rawPayload, 'json')),
     [block.type, rawPayload],
