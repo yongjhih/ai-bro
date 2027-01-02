@@ -4,10 +4,13 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   Globe,
   History,
   KeyRound,
   Laptop,
+  Lock,
+  QrCode,
   RefreshCw,
   ShieldAlert,
   ShieldOff,
@@ -17,9 +20,12 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { QrCodeSvg } from '@/components/QrCodeSvg';
 import { api } from '@/lib/api';
 import { formatRelativeTime, getMessages, type Locale } from '@/lib/i18n';
 import type { AuthAuditEvent, AuthOriginsResponse, HealthInfo } from '@/lib/types';
+
+const GITHUB_PAGES_APP_URL = 'https://yongjhih.github.io/ai-chat/app/';
 
 type CooldownPreset = '60' | '300' | '3600' | '86400' | 'forever';
 
@@ -124,7 +130,31 @@ export function AuthorizedClientsDialog({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [cooldownPreset, setCooldownPreset] = useState<CooldownPreset>('60');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [selectedLanUrl, setSelectedLanUrl] = useState<string>('');
+  const [qrMode, setQrMode] = useState<'pages' | 'direct'>(() =>
+    health?.tls?.enabled ? 'pages' : 'direct',
+  );
   const [error, setError] = useState<string | null>(null);
+
+  const lanUrls = Array.isArray(health?.lanUrls) ? health.lanUrls : [];
+  const tlsEnabled = Boolean(health?.tls?.enabled);
+  const activeLanUrl =
+    selectedLanUrl && lanUrls.includes(selectedLanUrl) ? selectedLanUrl : lanUrls[0] || '';
+  const qrTargetUrl = activeLanUrl
+    ? qrMode === 'pages'
+      ? `${GITHUB_PAGES_APP_URL}?server=${encodeURIComponent(activeLanUrl)}`
+      : activeLanUrl
+    : '';
+
+  useEffect(() => {
+    if (lanUrls.length > 0 && (!selectedLanUrl || !lanUrls.includes(selectedLanUrl))) {
+      setSelectedLanUrl(lanUrls[0]);
+    }
+  }, [lanUrls, selectedLanUrl]);
+
+  useEffect(() => {
+    setQrMode(tlsEnabled ? 'pages' : 'direct');
+  }, [tlsEnabled]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -231,18 +261,42 @@ export function AuthorizedClientsDialog({
           </div>
         )}
 
-        {/* Phone / LAN remote access status */}
+        {/* Phone / LAN remote access status + Scannable QR Code */}
         {health && (
           <div
             data-testid="clients-lan-info"
-            className="flex flex-col gap-2 rounded-lg border bg-muted/25 px-3 py-2.5 text-xs"
+            className="flex flex-col gap-2.5 rounded-lg border bg-muted/25 px-3 py-3 text-xs"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 font-medium text-foreground">
                 <Smartphone className="size-3.5 text-primary" />
                 <span>{zh ? '手機／區網遠端連線（LAN）' : 'Phone / LAN Access'}</span>
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge
+                  data-testid="tls-status-badge"
+                  variant={tlsEnabled ? 'secondary' : 'outline'}
+                  className={
+                    tlsEnabled
+                      ? 'border-emerald-500/30 bg-emerald-500/15 text-[10px] text-emerald-700 dark:text-emerald-300'
+                      : 'text-[10px]'
+                  }
+                >
+                  {tlsEnabled ? (
+                    <>
+                      <Lock className="mr-1 size-2.5" />
+                      {health.tls?.source === 'mkcert'
+                        ? 'HTTPS · mkcert'
+                        : health.tls?.source === 'custom'
+                          ? 'HTTPS · Custom'
+                          : zh
+                            ? 'HTTPS · 自簽憑證'
+                            : 'HTTPS · Self-signed'}
+                    </>
+                  ) : (
+                    'HTTP'
+                  )}
+                </Badge>
                 <Badge variant="outline" className="text-[10px]">
                   {health.lanAccessPolicy === 'allow'
                     ? zh
@@ -257,47 +311,179 @@ export function AuthorizedClientsDialog({
                 </Badge>
               </div>
             </div>
-            {health.lanBound && Array.isArray(health.lanUrls) && health.lanUrls.length > 0 ? (
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap gap-1.5">
-                  {health.lanUrls.map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(u).catch(() => {});
-                        setCopiedUrl(u);
-                        window.setTimeout(() => setCopiedUrl((cur) => (cur === u ? null : cur)), 1500);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-md border bg-background px-2 py-1 font-mono text-[11px] text-foreground hover:bg-accent"
-                    >
-                      <span>{u}</span>
-                      {copiedUrl === u ? (
-                        <Check className="size-3 text-emerald-500" />
-                      ) : (
-                        <Copy className="size-3 text-muted-foreground" />
-                      )}
-                    </button>
-                  ))}
+            {health.lanBound && lanUrls.length > 0 ? (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                {/* Scannable Phone QR Code */}
+                <div
+                  data-testid="lan-qr-code"
+                  data-qr-url={qrTargetUrl}
+                  className="flex shrink-0 flex-col items-center gap-1.5 rounded-lg border bg-background p-2.5 shadow-xs"
+                >
+                  <div className="overflow-hidden rounded-md border border-border/60 bg-white p-1">
+                    <QrCodeSvg
+                      value={qrTargetUrl}
+                      size={128}
+                      label={zh ? '手機掃碼連線 QR Code' : 'Scan QR code to connect on phone'}
+                    />
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-muted-foreground">
+                    <QrCode className="size-3 text-primary" />
+                    {qrMode === 'pages'
+                      ? zh
+                        ? '掃碼開啟 /app + Passkey'
+                        : 'Scan for /app + Passkey'
+                      : zh
+                        ? '掃碼直接開啟區網'
+                        : 'Scan Direct LAN URL'}
+                  </span>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {zh
-                    ? '同 Wi-Fi 手機建議直接以瀏覽器開啟上方 http:// 區網網址（免受 GitHub Pages HTTPS 混合內容阻擋）。'
-                    : 'On phones on the same Wi-Fi, open the http:// LAN URL above directly to avoid HTTPS Mixed-Content blocking.'}
-                </p>
+
+                {/* Right controls: QR Mode toggle, LAN URL selector chips, CA cert download */}
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="qr-mode-pages"
+                      onClick={() => setQrMode('pages')}
+                      className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        qrMode === 'pages'
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {zh ? 'GitHub Pages /app (Passkey)' : 'GitHub Pages /app (Passkey)'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="qr-mode-direct"
+                      onClick={() => setQrMode('direct')}
+                      className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        qrMode === 'direct'
+                          ? 'border-primary bg-primary/10 text-primary'
+                          : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {zh ? '直接區網網址' : 'Direct LAN URL'}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {lanUrls.map((u) => {
+                      const isActive = u === activeLanUrl;
+                      return (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => {
+                            setSelectedLanUrl(u);
+                            navigator.clipboard?.writeText(u).catch(() => {});
+                            setCopiedUrl(u);
+                            window.setTimeout(() => setCopiedUrl((cur) => (cur === u ? null : cur)), 1500);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] transition-colors ${
+                            isActive
+                              ? 'border-primary/60 bg-primary/5 text-foreground'
+                              : 'bg-background text-muted-foreground hover:bg-accent hover:text-foreground'
+                          }`}
+                        >
+                          <span>{u}</span>
+                          {copiedUrl === u ? (
+                            <Check className="size-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="size-3 text-muted-foreground" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(qrTargetUrl).catch(() => {});
+                        setCopiedUrl(qrTargetUrl);
+                        window.setTimeout(
+                          () => setCopiedUrl((cur) => (cur === qrTargetUrl ? null : cur)),
+                          1500,
+                        );
+                      }}
+                    >
+                      {copiedUrl === qrTargetUrl ? (
+                        <Check className="mr-1 size-3 text-emerald-500" />
+                      ) : (
+                        <Copy className="mr-1 size-3" />
+                      )}
+                      {zh ? '複製 QR 連線網址' : 'Copy QR Link'}
+                    </Button>
+                    {tlsEnabled && health.tls?.caCertAvailable && (
+                      <a
+                        data-testid="tls-ca-download-link"
+                        href="/api/tls/ca.pem"
+                        download="ai-chat-ca.pem"
+                        className="inline-flex h-7 items-center gap-1 rounded-md border bg-background px-2 text-[11px] font-medium text-foreground hover:bg-accent"
+                      >
+                        <Download className="size-3 text-primary" />
+                        {zh ? '下載憑證 (ai-chat-ca.pem)' : 'Download CA Cert (.pem)'}
+                      </a>
+                    )}
+                  </div>
+
+                  {tlsEnabled ? (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      {health.tls?.source === 'mkcert'
+                        ? zh
+                          ? '已啟用 mkcert HTTPS。手機安裝上方根憑證後，掃描 QR Code 即可從 GitHub Pages /app 自動連線並以 Passkey 登入。'
+                          : 'HTTPS via mkcert is active. Install the root CA on your phone, then scan the QR code to connect via /app + Passkey.'
+                        : zh
+                          ? '已啟用內建 HTTPS。手機首次掃碼前可先下載並信任憑證（或先打開上方 https:// 網址點「繼續前往」），之後即可從 GitHub Pages /app 掃碼並以 Passkey 登入。'
+                          : 'Built-in HTTPS is active. Install/trust the CA cert on your phone (or visit the https:// URL once and proceed), then scan the QR code to sign in with Passkey from /app.'}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      {zh ? (
+                        <>
+                          目前為明文 HTTP：手機可直接掃「直接區網網址」。若要從{' '}
+                          <code>GitHub Pages /app</code> 直接掃碼並用 Passkey 連線，請改用{' '}
+                          <code className="rounded bg-muted px-1 py-0.5 text-foreground">
+                            ai-chat serve --lan --tls --restart
+                          </code>
+                          。
+                        </>
+                      ) : (
+                        <>
+                          Running plain HTTP: scan Direct LAN URL on phones. To connect via{' '}
+                          <code>GitHub Pages /app</code> + Passkey, restart with{' '}
+                          <code className="rounded bg-muted px-1 py-0.5 text-foreground">
+                            ai-chat serve --lan --tls --restart
+                          </code>
+                          .
+                        </>
+                      )}
+                    </p>
+                  )}
+                </div>
               </div>
             ) : (
               <p className="text-[11px] text-muted-foreground">
                 {zh ? (
                   <>
-                    若要讓同 Wi-Fi 手機透過瀏覽器或 GitHub Pages <code>/app</code> 自動掃描連線，請以{' '}
-                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">ai-chat serve --lan --restart</code>{' '}
+                    若要讓同 Wi-Fi 手機透過掃碼或 GitHub Pages <code>/app</code> 自動掃描並以 Passkey 連線，請以{' '}
+                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">
+                      ai-chat serve --lan --tls --restart
+                    </code>{' '}
                     啟動。
                   </>
                 ) : (
                   <>
-                    To allow phones on the same Wi-Fi to discover &amp; connect, restart with{' '}
-                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">ai-chat serve --lan --restart</code>.
+                    To let phones on the same Wi-Fi scan QR or auto-discover with Passkey, restart with{' '}
+                    <code className="rounded bg-muted px-1 py-0.5 text-foreground">
+                      ai-chat serve --lan --tls --restart
+                    </code>
+                    .
                   </>
                 )}
               </p>

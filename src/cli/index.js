@@ -35,7 +35,7 @@ function parseArgs(argv) {
       } else if (argv[i + 1] && !argv[i + 1].startsWith('--')) {
         const next = argv[i + 1];
         // Boolean flags that don't take values
-        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'lan', 'idle', 'log', 'keep-terminal'].includes(key)) {
+        if (['daemon', 'foreground', 'restart', 'stop', 'status', 'force', 'json', 'waiting', 'unread', 'read', 'help', 'version', 'with-web', 'no-web', 'api-only', 'no-open', 'lan', 'tls', 'idle', 'log', 'keep-terminal'].includes(key)) {
           flags[key] = true;
         } else {
           flags[key] = next;
@@ -83,6 +83,9 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     port: flags.port ? Number(flags.port) : undefined,
     webPort: flags['web-port'] !== undefined ? Number(flags['web-port']) : undefined,
     serveWeb,
+    tls: flags.tls || flags['tls-cert'] || flags['tls-key'] ? true : undefined,
+    tlsCert: flags['tls-cert'],
+    tlsKey: flags['tls-key'],
     dataDir: flags['data-dir'],
     claudeDir: flags['claude-dir'],
   });
@@ -106,7 +109,7 @@ export async function runCli(argv = process.argv.slice(2), io = { stdout: proces
     io.stdout.write(`ai-chat ${config.version} — Messenger for concurrent AI coding sessions
 
 Usage:
-  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
+  ai-chat serve [--daemon | --foreground | --restart | --stop | --status] [--lan | --host <addr>] [--port 3847] [--tls] [--tls-cert <file> --tls-key <file>] [--web-port <port>] [--no-web | --api-only] [--no-open] [--force]
   ai-chat list [--waiting] [--unread] [--json]
   ai-chat show <sessionId> [--tail 20] [--json]
   ai-chat search <query> [--session <id>] [--json]
@@ -128,10 +131,11 @@ Usage:
     if (flags.status) {
       const pid = readPid(config);
       const health = await fetchServerHealth(config);
+      const proto = health?.protocol || (config.tls ? 'https' : 'http');
       const status = {
         running: Boolean(health?.ok),
         pid: health?.pid || (isProcessAlive(pid) ? pid : null),
-        url: `http://${config.host}:${config.port}`,
+        url: health?.apiUrl || `${proto}://${config.host}:${config.port}`,
         health,
       };
       if (flags.json) {
@@ -171,6 +175,11 @@ Usage:
       );
       if (Array.isArray(res.lanUrls) && res.lanUrls.length > 0) {
         io.stdout.write(`LAN URLs (phone/remote): ${res.lanUrls.join(', ')}\n`);
+        if (res.tls?.enabled) {
+          io.stdout.write(
+            `Remote /app (Passkey): https://yongjhih.github.io/ai-chat/app/?server=${encodeURIComponent(res.lanUrls[0])}\n`,
+          );
+        }
       }
       return 0;
     }
@@ -178,7 +187,7 @@ Usage:
     if (flags.daemon) {
       const existing = await fetchServerHealth(config);
       if (existing?.ok) {
-        const targetOpen = existing.webUrl || `http://${config.host}:${config.port}`;
+        const targetOpen = existing.webUrl || `${config.tls ? 'https' : 'http'}://${config.host}:${config.port}`;
         io.stdout.write(`ai-chat serve already running (pid ${existing.pid}) at ${existing.apiUrl || targetOpen}\n`);
         if (shouldAutoOpen && existing.webUrl) openUrlCrossPlatform(existing.webUrl);
         return 0;
@@ -195,6 +204,11 @@ Usage:
       );
       if (Array.isArray(res.lanUrls) && res.lanUrls.length > 0) {
         io.stdout.write(`LAN URLs (phone/remote): ${res.lanUrls.join(', ')}\n`);
+        if (res.tls?.enabled) {
+          io.stdout.write(
+            `Remote /app (Passkey): https://yongjhih.github.io/ai-chat/app/?server=${encodeURIComponent(res.lanUrls[0])}\n`,
+          );
+        }
       }
       if (shouldAutoOpen && res.webUrl) {
         openUrlCrossPlatform(res.webUrl);
@@ -215,6 +229,11 @@ Usage:
     }
     if (Array.isArray(addr.lanUrls) && addr.lanUrls.length > 0) {
       io.stdout.write(`LAN URLs (phone/remote): ${addr.lanUrls.join(', ')}\n`);
+      if (addr.tls?.enabled) {
+        io.stdout.write(
+          `Remote /app (Passkey): https://yongjhih.github.io/ai-chat/app/?server=${encodeURIComponent(addr.lanUrls[0])}\n`,
+        );
+      }
     }
     if (shouldAutoOpen && addr.webUrl) {
       openUrlCrossPlatform(addr.webUrl);
@@ -540,10 +559,11 @@ Usage:
       if (!existing?.ok) {
         await startDetachedDaemon(config, BIN_PATH);
       }
+      const baseProto = existing?.protocol || (config.tls ? 'https' : 'http');
       openViewHandler = async ({ view, sessionId }) => {
         const targetUrl = sessionId
-          ? `http://${config.host}:${config.port}/s/${encodeURIComponent(sessionId)}`
-          : `http://${config.host}:${config.port}/${view === 'chat' ? '' : view}`;
+          ? `${baseProto}://${config.host}:${config.port}/s/${encodeURIComponent(sessionId)}`
+          : `${baseProto}://${config.host}:${config.port}/${view === 'chat' ? '' : view}`;
         openUrlCrossPlatform(targetUrl);
       };
     }
@@ -554,9 +574,11 @@ Usage:
 
   if (command === 'open') {
     const sessionId = args[0];
+    const health = await fetchServerHealth(config);
+    const baseUrl = health?.webUrl || health?.apiUrl || `${config.tls ? 'https' : 'http'}://${config.host}:${config.port}`;
     const url = sessionId
-      ? `http://${config.host}:${config.port}/s/${encodeURIComponent(sessionId)}`
-      : `http://${config.host}:${config.port}/`;
+      ? `${baseUrl.replace(/\/+$/, '')}/s/${encodeURIComponent(sessionId)}`
+      : `${baseUrl.replace(/\/+$/, '')}/`;
     openUrlCrossPlatform(url);
     io.stdout.write(`Opening ${url}\n`);
     return 0;

@@ -33,7 +33,7 @@ import {
   insertCodeIndent,
   wrapSelectionWithBacktick,
 } from '@/lib/code-fence';
-import type { SessionDetail, SessionMessage, WorkspaceTree } from '@/lib/types';
+import type { HealthInfo, SessionDetail, SessionMessage, WorkspaceTree } from '@/lib/types';
 
 describe('IME composition safety', () => {
   it('blocks shortcuts when isComposing is true or keyCode is 229', () => {
@@ -3182,5 +3182,129 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       }) as typeof fetch,
     });
     expect(scanRes.found.some((s) => s.url === 'http://192.168.86.157:3847')).toBe(true);
+  });
+
+  it('renders scannable Phone QR Code + TLS CA download in AuthorizedClientsDialog and probes HTTPS first on https: pages', async () => {
+    const authOriginsSpy = vi.spyOn(api, 'authOrigins').mockResolvedValue({
+      approved: [],
+      pending: [],
+      passkeys: [],
+      sessions: [],
+      cooldowns: [],
+      events: [],
+    });
+
+    try {
+      const tlsHealth: HealthInfo = {
+        ok: true,
+        name: 'ai-chat',
+        version: '0.1.0',
+        hostname: 'mac.lan',
+        host: '0.0.0.0',
+        port: 3847,
+        protocol: 'https',
+        tls: {
+          enabled: true,
+          source: 'openssl-self-signed',
+          caCertAvailable: true,
+          sans: ['localhost', '127.0.0.1', '192.168.86.157', 'mac.lan'],
+        },
+        lanBound: true,
+        lanUrls: ['https://192.168.86.157:3847', 'https://mac.lan:3847'],
+        lanAccessPolicy: 'allow',
+        apiUrl: 'https://127.0.0.1:3847',
+        webUrl: 'https://127.0.0.1:3847',
+        pid: 1234,
+        uptimeSec: 10,
+        runningSessions: 0,
+        billing: null,
+        capabilities: {
+          claude: true,
+          iterm: true,
+          gh: true,
+          jira: false,
+          docker: false,
+          platform: 'darwin',
+        },
+      };
+
+      const { unmount } = render(
+        <AuthorizedClientsDialog
+          open={true}
+          locale="zh-TW"
+          health={tlsHealth}
+          onOpenChange={() => {}}
+        />,
+      );
+
+      // Defaults to GitHub Pages /app/?server=<https-lan-url> when TLS is enabled
+      const qrBox = screen.getByTestId('lan-qr-code');
+      expect(qrBox.getAttribute('data-qr-url')).toBe(
+        'https://yongjhih.github.io/ai-chat/app/?server=https%3A%2F%2F192.168.86.157%3A3847',
+      );
+      expect(qrBox.querySelector('svg path')?.getAttribute('d')).toBeTruthy();
+      expect(screen.getByTestId('tls-status-badge').textContent).toContain('HTTPS');
+      expect(screen.getByTestId('tls-ca-download-link').getAttribute('href')).toBe('/api/tls/ca.pem');
+
+      // Toggling to Direct LAN mode updates the QR code URL directly
+      fireEvent.click(screen.getByTestId('qr-mode-direct'));
+      expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
+        'https://192.168.86.157:3847',
+      );
+
+      // Clicking the second LAN URL switches the QR target to mac.lan
+      fireEvent.click(screen.getByText('https://mac.lan:3847'));
+      expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
+        'https://mac.lan:3847',
+      );
+      unmount();
+
+      // On https: pages, scanLanServers MUST probe https:// LAN targets BEFORE http://
+      const probedOrder: string[] = [];
+      const httpsScan = await scanLanServers({
+        subnetPrefix: '192.168.86.',
+        port: 3847,
+        octets: [157],
+        concurrency: 1,
+        pageProtocol: 'https:',
+        detectSubnetImpl: async () => '192.168.86.',
+        fetchImpl: (async (input: RequestInfo | URL) => {
+          const u = String(input);
+          probedOrder.push(u);
+          if (u === 'https://192.168.86.157:3847/api/discover') {
+            return new Response(
+              JSON.stringify({
+                ok: true,
+                service: 'ai-chat',
+                version: '0.1.0',
+                hostname: 'mac.lan',
+                port: 3847,
+                protocol: 'https',
+                tls: true,
+                tlsSource: 'openssl-self-signed',
+                lanBound: true,
+                lanUrls: ['https://192.168.86.157:3847'],
+                lanAccessPolicy: 'allow',
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+          throw new Error('blocked or offline');
+        }) as typeof fetch,
+      });
+
+      const httpsIdx = probedOrder.indexOf('https://192.168.86.157:3847/api/discover');
+      const httpIdx = probedOrder.indexOf('http://192.168.86.157:3847/api/discover');
+      expect(httpsIdx).toBeGreaterThanOrEqual(0);
+      expect(httpsIdx).toBeLessThan(httpIdx);
+      expect(httpsScan.mixedContentBlocked).toBe(false);
+      expect(httpsScan.found[0]).toMatchObject({
+        url: 'https://192.168.86.157:3847',
+        tls: true,
+        kind: 'lan',
+      });
+    } finally {
+      authOriginsSpy.mockRestore();
+    }
   });
 });

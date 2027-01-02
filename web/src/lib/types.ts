@@ -493,6 +493,13 @@ export interface AppSettings {
   composerMaxHeight?: number;
 }
 
+export interface TlsHealthInfo {
+  enabled: boolean;
+  source: 'custom' | 'mkcert' | 'openssl-self-signed' | string | null;
+  caCertAvailable: boolean;
+  sans: string[];
+}
+
 export interface HealthInfo {
   ok: boolean;
   name: string;
@@ -500,6 +507,8 @@ export interface HealthInfo {
   hostname?: string;
   host?: string;
   port?: number;
+  protocol?: 'http' | 'https';
+  tls?: TlsHealthInfo;
   lanBound?: boolean;
   lanUrls?: string[];
   lanAccessPolicy?: LanAccessPolicy;

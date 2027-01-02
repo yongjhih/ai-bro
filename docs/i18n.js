@@ -20,7 +20,7 @@
       'hero.cta.install': '選擇安裝方案',
       'remote.h2': '亮點：打開手機瀏覽器，遠端操作本機 AI Agent',
       'remote.lead':
-        '不用額外裝 App，也不用把程式碼上傳到雲端。在電腦執行 <code>ai-chat serve --lan --daemon</code>，手機打開 <a href="./app/"><code>/app</code></a> 就會像 Wi-Fi／藍牙一樣自動掃描同區網的電腦並發起 Passkey 安全連線——離開座位或開會空檔，直接從手機回覆 Claude Code / Antigravity / Codex、回答選擇題、批准權限、發起新對話，資料全程留在你自己的電腦裡。',
+        '不用額外裝 App，也不用把程式碼上傳到雲端。在電腦執行 <code>ai-chat serve --lan --tls --daemon</code> 即可自動啟用本機 HTTPS 憑證，於「授權管理」產生手機掃碼 QR Code，手機開啟 <a href="./app/"><code>/app</code></a> 就能像 Wi-Fi／藍牙一樣自動掃描並以 Passkey 安全連線——離開座位或開會空檔，直接從手機回覆 Claude Code / Antigravity / Codex、回答選擇題、批准權限、發起新對話，資料全程留在你自己的電腦裡。',
       'tools.h2': '跨工具統一收斂：不只 Claude Code，也支援 agy、Codex 與 opencode',
       'tools.th.tool': '工具',
       'tools.th.source': '唯讀資料來源',
@@ -101,7 +101,7 @@
       'hero.cta.install': 'Choose an installer',
       'remote.h2': 'Highlight: Control Your Local AI Agents Remotely from Any Phone',
       'remote.lead':
-        'No mobile app install and no cloud relay. Run <code>ai-chat serve --lan --daemon</code> on your computer and open <a href="./app/"><code>/app</code></a> in your phone browser—it scans your local Wi-Fi like a Bluetooth/Wi-Fi list and pairs securely with Passkey. Reply to Claude Code, Antigravity, or Codex, answer prompts, approve tools, and launch new threads from across the room while all data stays strictly on your machine.',
+        'No mobile app install and no cloud relay. Run <code>ai-chat serve --lan --tls --daemon</code> on your computer for built-in HTTPS (auto-detects <code>mkcert</code> or generates a local SAN cert), scan the QR code in Authorized Clients, and open <a href="./app/"><code>/app</code></a> on your phone—it scans your local Wi-Fi like a Bluetooth/Wi-Fi list and pairs securely with Passkey while all data stays strictly on your machine.',
       'tools.h2': 'Unified across tools: Claude Code, agy, Codex &amp; opencode',
       'tools.th.tool': 'Tool',
       'tools.th.source': 'Read-only Data Source',
@@ -182,7 +182,7 @@
       'hero.cta.install': 'インストール方法を選ぶ',
       'remote.h2': '注目機能：スマホのブラウザからローカルの AI Agent を遠隔操作',
       'remote.lead':
-        '専用アプリもクラウド経由も不要。PC で <code>ai-chat serve --lan --daemon</code> を起動し、スマホから <a href="./app/"><code>/app</code></a> を開くだけで Wi-Fi／Bluetooth のように近くの PC を自動検出して Passkey で安全に接続。席を離れていても Claude Code・Antigravity・Codex への返信、選択肢回答、権限承認、新規会話までスマホから完結し、データは一切外部に出ません。',
+        '専用アプリもクラウド経由も不要。PC で <code>ai-chat serve --lan --tls --daemon</code> を起動して内蔵 HTTPS 証明書を有効にし、「承認済みクライアント」の QR コードを読み取るか <a href="./app/"><code>/app</code></a> を開くだけで Wi-Fi／Bluetooth のように近くの PC を自動検出して Passkey で安全に接続。席を離れていても Claude Code・Antigravity・Codex への返信、選択肢回答、権限承認、新規会話までスマホから完結し、データは一切外部に出ません。',
       'tools.h2': '複数ツールを一元管理：Claude Code・agy・Codex・opencode 対応',
       'tools.th.tool': 'ツール',
       'tools.th.source': '読み取り専用ソース',
@@ -263,7 +263,7 @@
       'hero.cta.install': '설치 옵션 선택',
       'remote.h2': '핵심 하이라이트: 스마트폰 브라우저로 로컬 AI 에이전트 원격 제어',
       'remote.lead':
-        '별도 앱 설치나 클라우드 업로드 없이 PC에서 <code>ai-chat serve --lan --daemon</code>만 실행하세요. 휴대폰 브라우저로 <a href="./app/"><code>/app</code></a>을 열면 Wi-Fi/Bluetooth 목록처럼 같은 네트워크의 PC를 자동 스캔하고 Passkey로 안전하게 연결됩니다. 자리를 비운 사이에도 휴대폰으로 답장·선택지 응답·권한 승인·새 대화 시작까지 바로 처리할 수 있습니다.',
+        '별도 앱 설치나 클라우드 업로드 없이 PC에서 <code>ai-chat serve --lan --tls --daemon</code>을 실행하면 내장 HTTPS 인증서가 자동 구성되고, 「인증 클라이언트」의 QR 코드를 스캔하거나 <a href="./app/"><code>/app</code></a>을 열면 Wi-Fi/Bluetooth 목록처럼 같은 네트워크의 PC를 자동 스캔해 Passkey로 안전하게 연결됩니다. 자리를 비운 사이에도 휴대폰으로 답장·선택지 응답·권한 승인·새 대화 시작까지 바로 처리할 수 있습니다.',
       'tools.h2': '멀티 툴 통합 관리: Claude Code · agy · Codex · opencode 지원',
       'tools.th.tool': '도구',
       'tools.th.source': '읽기 전용 데이터 소스',
