@@ -3249,6 +3249,16 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       expect(qrBox.getAttribute('data-qr-url')).toBe(
         'https://yongjhih.github.io/ai-chat/app/?server=https%3A%2F%2F192.168.86.157%3A3847',
       );
+      // Supports both HTTP (zero-cert) and HTTPS direct LAN QR codes
+      fireEvent.click(screen.getByTestId('qr-mode-direct'));
+      expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
+        'http://192.168.86.157:3847',
+      );
+      fireEvent.click(screen.getByTestId('qr-mode-direct-https'));
+      expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
+        'https://192.168.86.157:3847',
+      );
+      fireEvent.click(screen.getByTestId('qr-mode-pages'));
       expect(qrBox.querySelector('svg path')?.getAttribute('d')).toBeTruthy();
       expect(screen.getByTestId('tls-status-badge').textContent).toContain('HTTP + HTTPS');
       expect(screen.getByTestId('tls-ca-download-link').getAttribute('href')).toBe('/api/tls/ca.pem?download=1');
@@ -3697,5 +3707,33 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         },
       }),
     );
+  });
+
+  it('offers both HTTP (zero-cert) and HTTPS direct LAN web client links on mobile RemoteConnectGate', async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => {
+      throw new Error('ERR_CERT_AUTHORITY_INVALID');
+    }) as typeof fetch;
+    window.localStorage.setItem('ai-chat:server-url', 'https://192.168.86.157:3847');
+    try {
+      render(<RemoteConnectGate locale="zh-TW" onConnected={() => {}} />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId('lan-direct-https-link')).toBeTruthy();
+        expect(screen.getByTestId('lan-direct-http-link')).toBeTruthy();
+      });
+
+      expect(screen.getByTestId('lan-direct-https-link').getAttribute('href')).toBe(
+        'https://192.168.86.157:3847',
+      );
+      expect(screen.getByTestId('lan-direct-http-link').getAttribute('href')).toBe(
+        'http://192.168.86.157:3847',
+      );
+      expect(screen.getByTestId('lan-direct-open-https-btn')).toBeTruthy();
+      expect(screen.getByTestId('lan-direct-open-btn')).toBeTruthy();
+    } finally {
+      globalThis.fetch = origFetch;
+      window.localStorage.removeItem('ai-chat:server-url');
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
   KeyRound,
   Laptop,
   Loader2,
+  Lock,
   MessageSquare,
   Moon,
   Radar,
@@ -886,12 +887,21 @@ export function RemoteConnectGate({
     initiateConnection(true, srv.url, false);
   };
 
-  const handleOpenDirectLan = () => {
+  const handleOpenDirectLan = (scheme: 'http' | 'https' = 'http') => {
     const parsedPort = Math.min(65535, Math.max(1, Number(scanPort) || DEFAULT_SERVER_PORT));
-    const url = normalizeServerUrl(directLanInput, parsedPort);
+    const trimmed = directLanInput.trim();
+    if (!trimmed) return;
+    const withScheme = /^https?:\/\//i.test(trimmed)
+      ? trimmed.replace(/^https?:\/\//i, `${scheme}://`)
+      : `${scheme}://${trimmed}`;
+    const url = normalizeServerUrl(withScheme, parsedPort);
     if (!url) return;
-    setRecentServers(saveRecentServer(url));
-    window.location.href = url;
+    const finalUrl =
+      scheme === 'https' && !/:\d+$/.test(url) && !/^https:\/\/[^/:]+:\d+/.test(url)
+        ? `${url}:${parsedPort}`
+        : url;
+    setRecentServers(saveRecentServer(finalUrl));
+    window.location.href = finalUrl;
   };
 
   const deviceSummaryText = clientIdentity?.ip
@@ -1486,13 +1496,17 @@ export function RemoteConnectGate({
                 )}
 
                 {/* Prominent Mobile HTTPS Mixed-Content / Untrusted Local CA helper right inside Nearby Servers card */}
-                {(scanState.mixedContentBlocked || (step === 'offline' && deviceList.length === 0)) && (() => {
+                {(() => {
                   const normTarget = normalizeServerUrl(serverUrl, Number(scanPort) || DEFAULT_SERVER_PORT);
                   const isHttpsLanTarget = Boolean(
                     normTarget &&
                       normTarget.startsWith('https://') &&
                       !isLoopbackHostname(new URL(normTarget).hostname),
                   );
+                  const shouldShowHelper =
+                    scanState.mixedContentBlocked ||
+                    (step === 'offline' && (deviceList.length === 0 || isHttpsLanTarget));
+                  if (!shouldShowHelper) return null;
                   const httpCompanion = isHttpsLanTarget && normTarget
                     ? normTarget.replace(/^https:\/\//i, 'http://')
                     : null;
@@ -1506,57 +1520,96 @@ export function RemoteConnectGate({
                         <span>{g.lanPhoneTipTitle}</span>
                       </div>
                       <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
-                      {httpCompanion && (
-                        <div
-                          data-testid="lan-https-ca-fallback-actions"
-                          className="mt-2.5 flex flex-wrap gap-1.5"
-                        >
-                          <a
-                            href={`${httpCompanion}/api/tls/ca.pem`}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                      {httpCompanion && normTarget && (() => {
+                        const isIosBrowser =
+                          typeof navigator !== 'undefined' &&
+                          /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+                        const caPath = isIosBrowser ? '/api/tls/ca.mobileconfig' : '/api/tls/ca.pem';
+                        const hostPort = httpCompanion.replace(/^http:\/\//, '');
+                        return (
+                          <div
+                            data-testid="lan-https-ca-fallback-actions"
+                            className="mt-2.5 flex flex-wrap gap-1.5"
                           >
-                            <ShieldCheck className="size-3.5" />
-                            <span>
-                              {locale === 'zh-TW'
-                                ? '1. 下載並信任 CA 憑證 (.pem)'
-                                : '1. Download & Trust CA Cert (.pem)'}
-                            </span>
-                          </a>
-                          <a
-                            href={httpCompanion}
-                            className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent"
-                          >
-                            <ExternalLink className="size-3.5" />
-                            <span>
-                              {locale === 'zh-TW'
-                                ? `或免裝憑證直接開啟 (${httpCompanion.replace(/^http:\/\//, '')})`
-                                : `Or open directly (${httpCompanion.replace(/^http:\/\//, '')})`}
-                            </span>
-                          </a>
-                        </div>
-                      )}
+                            <a
+                              data-testid="lan-ca-download-link"
+                              href={`${httpCompanion}${caPath}`}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                            >
+                              <ShieldCheck className="size-3.5" />
+                              <span>
+                                {locale === 'zh-TW'
+                                  ? isIosBrowser
+                                    ? '1. 下載 iPhone 描述檔 (.mobileconfig)'
+                                    : '1. 下載並信任 CA 憑證 (.pem)'
+                                  : isIosBrowser
+                                    ? '1. Install iPhone CA Profile (.mobileconfig)'
+                                    : '1. Download & Trust CA Cert (.pem)'}
+                              </span>
+                            </a>
+                            <a
+                              data-testid="lan-direct-https-link"
+                              href={normTarget}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-medium text-emerald-700 hover:bg-emerald-500/15 dark:text-emerald-300"
+                            >
+                              <Lock className="size-3.5" />
+                              <span>
+                                {locale === 'zh-TW'
+                                  ? `HTTPS 直接開啟 (${hostPort})`
+                                  : `Open HTTPS LAN (${hostPort})`}
+                              </span>
+                            </a>
+                            <a
+                              data-testid="lan-direct-http-link"
+                              href={httpCompanion}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent"
+                            >
+                              <ExternalLink className="size-3.5" />
+                              <span>
+                                {locale === 'zh-TW'
+                                  ? `免憑證 HTTP 開啟 (${hostPort})`
+                                  : `Open HTTP LAN (${hostPort})`}
+                              </span>
+                            </a>
+                          </div>
+                        );
+                      })()}
                       <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row">
                         <Input
                           data-testid="lan-direct-input"
                           value={directLanInput}
                           onChange={(e) => setDirectLanInput(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleOpenDirectLan();
+                            if (e.key === 'Enter') handleOpenDirectLan('http');
                           }}
                           placeholder={g.lanDirectInputPlaceholder}
                           className="h-8 bg-background font-mono text-xs"
                         />
-                        <Button
-                          type="button"
-                          size="sm"
-                          data-testid="lan-direct-open-btn"
-                          onClick={handleOpenDirectLan}
-                          disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
-                          className="h-8 shrink-0 gap-1.5 px-3 text-xs"
-                        >
-                          <ExternalLink className="size-3.5" />
-                          <span>{g.lanDirectOpen}</span>
-                        </Button>
+                        <div className="flex shrink-0 gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            data-testid="lan-direct-open-btn"
+                            onClick={() => handleOpenDirectLan('http')}
+                            disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
+                            className="h-8 flex-1 gap-1.5 px-2.5 text-xs sm:flex-none"
+                          >
+                            <ExternalLink className="size-3.5" />
+                            <span>{locale === 'zh-TW' ? 'HTTP 開啟' : 'Open HTTP'}</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            data-testid="lan-direct-open-https-btn"
+                            onClick={() => handleOpenDirectLan('https')}
+                            disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
+                            className="h-8 flex-1 gap-1.5 px-2.5 text-xs sm:flex-none"
+                          >
+                            <Lock className="size-3.5" />
+                            <span>{locale === 'zh-TW' ? 'HTTPS 開啟' : 'Open HTTPS'}</span>
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   );
