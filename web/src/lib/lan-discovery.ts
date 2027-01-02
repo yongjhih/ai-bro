@@ -28,7 +28,7 @@ export interface LanScanProgress {
 
 export const RECENT_SERVERS_STORAGE_KEY = 'ai-chat:recent-servers';
 export const DEFAULT_SERVER_PORT = 3847;
-export const COMMON_SUBNET_PREFIXES = ['192.168.1.', '192.168.0.', '192.168.86.', '10.0.0.', '172.20.10.'];
+export const COMMON_SUBNET_PREFIXES = ['192.168.86.', '192.168.1.', '192.168.0.', '10.0.0.', '172.20.10.'];
 
 export function isLoopbackHostname(hostname: string): boolean {
   const h = String(hostname || '').trim().toLowerCase();
@@ -315,6 +315,15 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
   if (!detectedSubnet && options.currentUrl) {
     detectedSubnet = extractSubnetPrefix(options.currentUrl);
   }
+  if (!detectedSubnet && options.recentUrls) {
+    for (const r of options.recentUrls) {
+      const fromRecent = extractSubnetPrefix(r);
+      if (fromRecent) {
+        detectedSubnet = fromRecent;
+        break;
+      }
+    }
+  }
   if (!detectedSubnet && options.includeSubnetScan !== false) {
     const detectFn = options.detectSubnetImpl || detectLocalSubnetViaWebRtc;
     detectedSubnet = await detectFn();
@@ -336,32 +345,55 @@ export async function scanLanServers(options: ScanLanOptions = {}): Promise<LanS
   addTarget(`http://127.0.0.1:${port}`);
   addTarget(`http://localhost:${port}`);
 
-  // Build subnet targets
+  // Build subnet targets:
+  // - If user specified or WebRTC detected a subnet, scan that full /24 (254 hosts).
+  // - If no subnet could be detected (e.g. mobile Safari/Chrome mDNS WebRTC masking),
+  //   sweep across all COMMON_SUBNET_PREFIXES (including 192.168.86.*, 192.168.1.*, 192.168.0.*, 10.0.0.*, 172.20.10.*)
+  //   so devices on mesh Wi-Fi (Google/Nest 192.168.86.x, etc.) are never missed!
   let mixedContentBlocked = false;
   const subnetTargets: string[] = [];
-  const scanSubnet = detectedSubnet || (options.includeSubnetScan ? '192.168.1.' : null);
+  const subnetsToScan = detectedSubnet
+    ? [detectedSubnet]
+    : options.includeSubnetScan !== false
+      ? COMMON_SUBNET_PREFIXES
+      : [];
 
-  if (options.includeSubnetScan !== false && scanSubnet) {
-    // On HTTPS pages (e.g. GitHub Pages /app), probe both http (succeeds when Private Network
-    // Access / local HTTP is permitted) and https (succeeds for LAN TLS / Tailscale). If no LAN
-    // server responds on an HTTPS page, flag mixedContentBlocked so mobile users get a one-tap
-    // direct LAN HTTP launcher.
+  if (options.includeSubnetScan !== false && subnetsToScan.length > 0) {
     const protocols: Array<'http' | 'https'> = isHttpsPage ? ['http', 'https'] : ['http'];
-    for (const u of buildLanCandidateUrls({
-      subnetPrefix: scanSubnet,
-      port,
-      protocols,
-      octets: options.octets,
-    })) {
-      if (!seen.has(u)) {
-        seen.add(u);
-        subnetTargets.push(u);
+    // Interleave octets across subnets when sweeping multiple subnets so common DHCP IPs
+    // in ALL subnets (192.168.86.x, 192.168.1.x, 192.168.0.x...) are probed early!
+    if (subnetsToScan.length === 1) {
+      for (const u of buildLanCandidateUrls({
+        subnetPrefix: subnetsToScan[0],
+        port,
+        protocols,
+        octets: options.octets,
+      })) {
+        if (!seen.has(u)) {
+          seen.add(u);
+          subnetTargets.push(u);
+        }
+      }
+    } else {
+      const octets = options.octets && options.octets.length > 0 ? options.octets : buildOrderedOctets();
+      for (const proto of protocols) {
+        for (const last of octets) {
+          for (const prefix of subnetsToScan) {
+            const u = `${proto}://${prefix}${last}:${port}`;
+            if (!seen.has(u)) {
+              seen.add(u);
+              subnetTargets.push(u);
+            }
+          }
+        }
       }
     }
     if (isHttpsPage) {
       mixedContentBlocked = true;
     }
   }
+
+  const scanSubnet = detectedSubnet;
 
   const allTargets = [...priorityUrls, ...subnetTargets];
   const found: DiscoveredServer[] = [];

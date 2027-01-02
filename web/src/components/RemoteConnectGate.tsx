@@ -334,9 +334,9 @@ function getGateStrings(locale: Locale): GateStrings {
     lanLocalBadge: '本機',
     lanBadge: '區網',
     lanEmptyHint: '尚未找到附近伺服器。請在電腦執行 `ai-chat serve --lan --daemon` 後按「重新掃描」。',
-    lanPhoneTipTitle: '手機直接開啟（避開 HTTPS 混合內容阻擋）',
-    lanPhoneTipBody: '手機瀏覽器在 HTTPS（GitHub Pages）常會阻擋明文 HTTP 的區網掃描。可直接在下方輸入電腦區網 IP 開啟（或搭配 Tailscale HTTPS）。',
-    lanDirectInputPlaceholder: '例如 192.168.1.42 或 MacBook.local',
+    lanPhoneTipTitle: 'HTTPS 瀏覽器限制：手機請直接開啟區網位址',
+    lanPhoneTipBody: 'GitHub Pages 為 HTTPS，iOS Safari / Android Chrome 安全政策會阻擋從 HTTPS 掃描明文 http://192.168.x.x 伺服器。請在電腦端「授權管理」查看區網 IP（如 192.168.86.157），於下方輸入直接開啟即可連線（或搭配 Tailscale HTTPS）。',
+    lanDirectInputPlaceholder: '例如 192.168.86.157 或 mac.lan',
     lanDirectOpen: '直接以區網開啟',
     lanRecentLabel: '最近連線過',
     autoRequestedBadge: '已自動發起連線請求',
@@ -391,7 +391,7 @@ export function RemoteConnectGate({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recentServers, setRecentServers] = useState<string[]>(() => loadRecentServers());
-  const [scanSubnet, setScanSubnet] = useState('192.168.1.');
+  const [scanSubnet, setScanSubnet] = useState('');
   const [scanPort, setScanPort] = useState(String(DEFAULT_SERVER_PORT));
   const [directLanInput, setDirectLanInput] = useState('');
   const [clientIdentity, setClientIdentity] = useState<DiscoveredClientInfo | null>(null);
@@ -665,7 +665,8 @@ export function RemoteConnectGate({
       scanAbortRef.current = controller;
 
       const parsedPort = Math.min(65535, Math.max(1, Number(scanPort) || DEFAULT_SERVER_PORT));
-      const subnetToUse = normalizeSubnetPrefix(opts?.subnetOverride ?? scanSubnet);
+      const rawSubnet = opts?.subnetOverride !== undefined ? opts.subnetOverride : scanSubnet;
+      const subnetToUse = rawSubnet ? normalizeSubnetPrefix(rawSubnet) : null;
 
       const finalResult = await scanLanServers({
         currentUrl: base,
@@ -1315,7 +1316,7 @@ export function RemoteConnectGate({
                     })}
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+                  <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
                     {scanState.active || step === 'connecting' ? (
                       <>
                         <Loader2 className="size-6 animate-spin text-primary" />
@@ -1327,6 +1328,43 @@ export function RemoteConnectGate({
                         <p className="max-w-md text-xs text-muted-foreground">{g.lanEmptyHint}</p>
                       </>
                     )}
+                  </div>
+                )}
+
+                {/* Prominent Mobile HTTPS Mixed-Content Direct-LAN launcher right inside Nearby Servers card */}
+                {(scanState.mixedContentBlocked || (step === 'offline' && deviceList.length === 0)) && (
+                  <div
+                    data-testid="lan-phone-direct-helper"
+                    className="border-t bg-amber-500/[0.06] px-4 py-3"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Smartphone className="size-3.5 shrink-0 text-primary" />
+                      <span>{g.lanPhoneTipTitle}</span>
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
+                    <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row">
+                      <Input
+                        data-testid="lan-direct-input"
+                        value={directLanInput}
+                        onChange={(e) => setDirectLanInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleOpenDirectLan();
+                        }}
+                        placeholder={g.lanDirectInputPlaceholder}
+                        className="h-8 bg-background font-mono text-xs"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        data-testid="lan-direct-open-btn"
+                        onClick={handleOpenDirectLan}
+                        disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
+                        className="h-8 shrink-0 gap-1.5 px-3 text-xs"
+                      >
+                        <ExternalLink className="size-3.5" />
+                        <span>{g.lanDirectOpen}</span>
+                      </Button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -1389,7 +1427,7 @@ export function RemoteConnectGate({
                       data-testid="lan-subnet-input"
                       value={scanSubnet}
                       onChange={(e) => setScanSubnet(e.target.value)}
-                      placeholder="192.168.1."
+                      placeholder={locale === 'zh-TW' ? '自動偵測（或輸入 192.168.86.）' : 'Auto-detect (or e.g. 192.168.86.)'}
                       className="h-8 font-mono text-xs"
                     />
                   </div>
@@ -1444,43 +1482,6 @@ export function RemoteConnectGate({
                           {url.replace(/^https?:\/\//, '')}
                         </button>
                       ))}
-                  </div>
-                )}
-
-                {(scanState.mixedContentBlocked || step === 'offline') && (
-                  <div
-                    data-testid="lan-phone-direct-helper"
-                    className="flex flex-col gap-2 rounded-lg border border-dashed bg-background/70 p-2.5"
-                  >
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-foreground">
-                      <Smartphone className="size-3.5 shrink-0 text-primary" />
-                      <span>{g.lanPhoneTipTitle}</span>
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">{g.lanPhoneTipBody}</p>
-                    <div className="flex flex-col gap-1.5 sm:flex-row">
-                      <Input
-                        data-testid="lan-direct-input"
-                        value={directLanInput}
-                        onChange={(e) => setDirectLanInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleOpenDirectLan();
-                        }}
-                        placeholder={g.lanDirectInputPlaceholder}
-                        className="h-8 font-mono text-xs"
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        data-testid="lan-direct-open-btn"
-                        onClick={handleOpenDirectLan}
-                        disabled={!normalizeServerUrl(directLanInput, Number(scanPort) || DEFAULT_SERVER_PORT)}
-                        className="h-8 shrink-0 gap-1.5 px-2.5 text-xs"
-                      >
-                        <ExternalLink className="size-3.5" />
-                        <span>{g.lanDirectOpen}</span>
-                      </Button>
-                    </div>
                   </div>
                 )}
               </section>
