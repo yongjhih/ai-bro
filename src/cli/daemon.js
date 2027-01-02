@@ -168,9 +168,11 @@ export async function startDetachedDaemon(config, binPath) {
       return {
         started: true,
         pid: health.pid,
-        url: health.apiUrl || `${expectedProto}://${getHealthProbeHost(config.host)}:${config.port}`,
+        url: health.apiUrl || `http://${getHealthProbeHost(config.host)}:${config.port}`,
+        httpsUrl: health.httpsApiUrl || (config.tls ? `https://${getHealthProbeHost(config.host)}:${config.port}` : null),
         webUrl: health.webUrl ?? null,
         lanUrls: Array.isArray(health.lanUrls) ? health.lanUrls : [],
+        httpLanUrls: Array.isArray(health.httpLanUrls) ? health.httpLanUrls : [],
         tls: health.tls || null,
         mode: health.mode || 'combined',
       };

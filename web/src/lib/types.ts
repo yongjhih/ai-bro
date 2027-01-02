@@ -495,7 +495,8 @@ export interface AppSettings {
 
 export interface TlsHealthInfo {
   enabled: boolean;
-  source: 'custom' | 'mkcert' | 'openssl-self-signed' | string | null;
+  dualProtocol?: boolean;
+  source: 'custom' | 'mkcert' | 'openssl-local-ca' | 'openssl-self-signed' | string | null;
   caCertAvailable: boolean;
   sans: string[];
 }
@@ -508,11 +509,14 @@ export interface HealthInfo {
   host?: string;
   port?: number;
   protocol?: 'http' | 'https';
+  dualProtocol?: boolean;
   tls?: TlsHealthInfo;
   lanBound?: boolean;
   lanUrls?: string[];
+  httpLanUrls?: string[];
   lanAccessPolicy?: LanAccessPolicy;
   apiUrl?: string;
+  httpsApiUrl?: string | null;
   webUrl?: string | null;
   pid: number;
   uptimeSec: number;

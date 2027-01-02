@@ -59,11 +59,13 @@ function readCachedMeta(metaPath) {
   }
 }
 
-function isCacheFresh(meta, expectedSource, expectedFingerprint, certPath, keyPath) {
+function isCacheFresh(meta, expectedSource, expectedFingerprint, requiredPaths) {
   if (!meta) return false;
   if (meta.source !== expectedSource) return false;
   if (meta.fingerprint !== expectedFingerprint) return false;
-  if (!fs.existsSync(certPath) || !fs.existsSync(keyPath)) return false;
+  for (const p of requiredPaths) {
+    if (!fs.existsSync(p)) return false;
+  }
   const createdAt = Date.parse(meta.createdAt || '');
   if (!Number.isFinite(createdAt)) return false;
   return Date.now() - createdAt < CERT_MAX_AGE_MS;
@@ -97,10 +99,46 @@ function hasOpenssl(execSyncFn = execFileSync) {
   }
 }
 
-function buildOpenSslConfig(sans, rawHostname) {
-  const cnHost = String(rawHostname || os.hostname() || 'localhost')
-    .replace(/[^a-zA-Z0-9._-]/g, '')
-    .slice(0, 40) || 'localhost';
+function sanitizeCnHost(rawHostname) {
+  return (
+    String(rawHostname || os.hostname() || 'localhost')
+      .replace(/[^a-zA-Z0-9._-]/g, '')
+      .slice(0, 40) || 'localhost'
+  );
+}
+
+function buildCaConfig(rawHostname) {
+  const cnHost = sanitizeCnHost(rawHostname);
+  return `[req]
+distinguished_name = req_distinguished_name
+x509_extensions = v3_ca
+prompt = no
+
+[req_distinguished_name]
+CN = ai-chat Local Root CA (${cnHost})
+O = ai-chat
+
+[v3_ca]
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always,issuer
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, digitalSignature, cRLSign, keyCertSign
+`;
+}
+
+function buildLeafCsrConfig(rawHostname) {
+  const cnHost = sanitizeCnHost(rawHostname);
+  return `[req]
+distinguished_name = req_distinguished_name
+prompt = no
+
+[req_distinguished_name]
+CN = ${cnHost}
+O = ai-chat
+`;
+}
+
+function buildLeafExtConfig(sans) {
   const altLines = [];
   sans.dnsNames.forEach((dns, idx) => {
     altLines.push(`DNS.${idx + 1} = ${dns}`);
@@ -108,19 +146,11 @@ function buildOpenSslConfig(sans, rawHostname) {
   sans.ipAddresses.forEach((ip, idx) => {
     altLines.push(`IP.${idx + 1} = ${ip}`);
   });
-  return `[req]
-distinguished_name = req_distinguished_name
-x509_extensions = v3_ext
-prompt = no
-
-[req_distinguished_name]
-CN = ai-chat Local HTTPS (${cnHost})
-O = ai-chat
-
-[v3_ext]
-basicConstraints = critical, CA:TRUE, pathlen:0
-keyUsage = critical, digitalSignature, keyEncipherment, keyCertSign
+  return `basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
 extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
 subjectAltName = @alt_names
 
 [alt_names]
@@ -136,12 +166,24 @@ function chmodKeyBestEffort(keyPath) {
   }
 }
 
+export function getTlsTrustCommand(caCertPath, platform = process.platform) {
+  if (!caCertPath) return null;
+  if (platform === 'darwin') {
+    return `security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db "${caCertPath}"`;
+  }
+  if (platform === 'win32') {
+    return `certutil -addstore -user Root "${caCertPath}"`;
+  }
+  return `sudo cp "${caCertPath}" /usr/local/share/ca-certificates/ai-chat-ca.crt && sudo update-ca-certificates`;
+}
+
 /**
  * Ensures TLS key & certificate material is ready for `ai-chat serve --tls`.
  * Priority:
  *   1. Explicit `--tls-cert` + `--tls-key`
  *   2. Auto-detected `mkcert` (trusted local CA + SAN cert cached under ~/.ai-chat/tls/)
- *   3. Auto-generated OpenSSL ECDSA P-256 X.509 v3 SAN certificate cached under ~/.ai-chat/tls/
+ *   3. Auto-generated 2-tier OpenSSL Local Root CA + Leaf ECDSA P-256 X.509 v3 SAN certificate
+ *      (compliant with Chrome & Apple iOS/macOS strict TLS requirements: separate CA:TRUE root + CA:FALSE 365-day leaf)
  */
 export function ensureTlsCredentials(config, options = {}) {
   const execSyncFn = options.execFileSync || execFileSync;
@@ -187,7 +229,7 @@ export function ensureTlsCredentials(config, options = {}) {
   if (mkcertRoot) {
     const caCandidate = path.join(mkcertRoot, 'rootCA.pem');
     const caCertPath = fs.existsSync(caCandidate) ? caCandidate : null;
-    if (!isCacheFresh(cachedMeta, 'mkcert', sans.fingerprint, certPath, keyPath)) {
+    if (!isCacheFresh(cachedMeta, 'mkcert', sans.fingerprint, [certPath, keyPath])) {
       execSyncFn('mkcert', ['-cert-file', certPath, '-key-file', keyPath, ...sans.all], {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -221,12 +263,17 @@ export function ensureTlsCredentials(config, options = {}) {
     };
   }
 
-  // 3. OpenSSL self-signed ECDSA P-256 SAN certificate (zero-config fallback)
+  // 3. OpenSSL 2-tier Local Root CA + Leaf ECDSA P-256 SAN cert (Chrome/iOS/macOS compliant)
   if (!options.disableOpenssl && hasOpenssl(execSyncFn)) {
-    if (!isCacheFresh(cachedMeta, 'openssl-self-signed', sans.fingerprint, certPath, keyPath)) {
-      const cnfPath = path.join(tlsDir, `openssl-${process.pid}-${Date.now()}.cnf`);
+    const caCertPath = path.join(tlsDir, 'ca-cert.pem');
+    const caKeyPath = path.join(tlsDir, 'ca-key.pem');
+    const caSerialPath = path.join(tlsDir, 'ca-cert.srl');
+
+    // Step 3a: Generate stable 10-year Local Root CA once (survives LAN IP changes!)
+    if (!fs.existsSync(caCertPath) || !fs.existsSync(caKeyPath)) {
+      const caCnfPath = path.join(tlsDir, `ca-${process.pid}-${Date.now()}.cnf`);
       try {
-        fs.writeFileSync(cnfPath, buildOpenSslConfig(sans, options.hostname), 'utf8');
+        fs.writeFileSync(caCnfPath, buildCaConfig(options.hostname), 'utf8');
         execSyncFn(
           'openssl',
           [
@@ -239,13 +286,90 @@ export function ensureTlsCredentials(config, options = {}) {
             '-sha256',
             '-nodes',
             '-days',
-            '365',
+            '3650',
+            '-keyout',
+            caKeyPath,
+            '-out',
+            caCertPath,
+            '-config',
+            caCnfPath,
+          ],
+          {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            timeout: 15_000,
+          },
+        );
+        chmodKeyBestEffort(caKeyPath);
+      } finally {
+        try {
+          if (fs.existsSync(caCnfPath)) fs.unlinkSync(caCnfPath);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    // Step 3b: Issue / refresh 365-day CA:FALSE leaf server cert signed by Local Root CA
+    if (
+      !isCacheFresh(cachedMeta, 'openssl-local-ca', sans.fingerprint, [
+        caCertPath,
+        caKeyPath,
+        certPath,
+        keyPath,
+      ])
+    ) {
+      const stamp = `${process.pid}-${Date.now()}`;
+      const csrCnfPath = path.join(tlsDir, `leaf-csr-${stamp}.cnf`);
+      const csrPath = path.join(tlsDir, `leaf-${stamp}.csr`);
+      const extPath = path.join(tlsDir, `leaf-ext-${stamp}.cnf`);
+      try {
+        fs.writeFileSync(csrCnfPath, buildLeafCsrConfig(options.hostname), 'utf8');
+        fs.writeFileSync(extPath, buildLeafExtConfig(sans), 'utf8');
+        execSyncFn(
+          'openssl',
+          [
+            'req',
+            '-new',
+            '-newkey',
+            'ec',
+            '-pkeyopt',
+            'ec_paramgen_curve:prime256v1',
+            '-nodes',
             '-keyout',
             keyPath,
             '-out',
-            certPath,
+            csrPath,
             '-config',
-            cnfPath,
+            csrCnfPath,
+          ],
+          {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'pipe'],
+            timeout: 15_000,
+          },
+        );
+        execSyncFn(
+          'openssl',
+          [
+            'x509',
+            '-req',
+            '-in',
+            csrPath,
+            '-CA',
+            caCertPath,
+            '-CAkey',
+            caKeyPath,
+            '-CAcreateserial',
+            '-CAserial',
+            caSerialPath,
+            '-out',
+            certPath,
+            '-days',
+            '365',
+            '-sha256',
+            '-extfile',
+            extPath,
           ],
           {
             encoding: 'utf8',
@@ -258,7 +382,7 @@ export function ensureTlsCredentials(config, options = {}) {
           metaPath,
           JSON.stringify(
             {
-              source: 'openssl-self-signed',
+              source: 'openssl-local-ca',
               fingerprint: sans.fingerprint,
               sans: sans.all,
               createdAt: new Date().toISOString(),
@@ -269,21 +393,24 @@ export function ensureTlsCredentials(config, options = {}) {
           'utf8',
         );
       } finally {
-        try {
-          if (fs.existsSync(cnfPath)) fs.unlinkSync(cnfPath);
-        } catch {
-          // ignore cleanup failure
+        for (const tmp of [csrCnfPath, csrPath, extPath]) {
+          try {
+            if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+          } catch {
+            // ignore
+          }
         }
       }
     }
+
     return {
       key: fs.readFileSync(keyPath),
       cert: fs.readFileSync(certPath),
       certPath,
       keyPath,
-      caCertPath: certPath,
+      caCertPath,
       caCertAvailable: true,
-      source: 'openssl-self-signed',
+      source: 'openssl-local-ca',
       sans,
     };
   }

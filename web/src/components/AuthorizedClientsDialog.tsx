@@ -131,19 +131,32 @@ export function AuthorizedClientsDialog({
   const [cooldownPreset, setCooldownPreset] = useState<CooldownPreset>('60');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [selectedLanUrl, setSelectedLanUrl] = useState<string>('');
-  const [qrMode, setQrMode] = useState<'pages' | 'direct'>(() =>
+  const [qrMode, setQrMode] = useState<'pages' | 'direct' | 'ca'>(() =>
     health?.tls?.enabled ? 'pages' : 'direct',
   );
   const [error, setError] = useState<string | null>(null);
 
   const lanUrls = Array.isArray(health?.lanUrls) ? health.lanUrls : [];
+  const httpLanUrls = Array.isArray(health?.httpLanUrls) ? health.httpLanUrls : [];
   const tlsEnabled = Boolean(health?.tls?.enabled);
+  const dualProtocol = Boolean(health?.dualProtocol || health?.tls?.dualProtocol);
   const activeLanUrl =
     selectedLanUrl && lanUrls.includes(selectedLanUrl) ? selectedLanUrl : lanUrls[0] || '';
+  const activeLanIdx = lanUrls.indexOf(activeLanUrl);
+  const activeHttpLanUrl =
+    (activeLanIdx >= 0 ? httpLanUrls[activeLanIdx] : httpLanUrls[0]) ||
+    (dualProtocol && activeLanUrl.startsWith('https://')
+      ? activeLanUrl.replace(/^https:\/\//i, 'http://')
+      : activeLanUrl);
+  const caCertPhoneUrl = activeHttpLanUrl ? `${activeHttpLanUrl}/api/tls/ca.pem` : '/api/tls/ca.pem';
   const qrTargetUrl = activeLanUrl
     ? qrMode === 'pages'
       ? `${GITHUB_PAGES_APP_URL}?server=${encodeURIComponent(activeLanUrl)}`
-      : activeLanUrl
+      : qrMode === 'ca'
+        ? caCertPhoneUrl
+        : dualProtocol
+          ? activeHttpLanUrl
+          : activeLanUrl
     : '';
 
   useEffect(() => {
@@ -285,13 +298,14 @@ export function AuthorizedClientsDialog({
                   {tlsEnabled ? (
                     <>
                       <Lock className="mr-1 size-2.5" />
+                      {dualProtocol ? 'HTTP + HTTPS · ' : 'HTTPS · '}
                       {health.tls?.source === 'mkcert'
-                        ? 'HTTPS · mkcert'
+                        ? 'mkcert'
                         : health.tls?.source === 'custom'
-                          ? 'HTTPS · Custom'
+                          ? 'Custom'
                           : zh
-                            ? 'HTTPS · 自簽憑證'
-                            : 'HTTPS · Self-signed'}
+                            ? '本機 CA'
+                            : 'Local CA'}
                     </>
                   ) : (
                     'HTTP'
@@ -332,9 +346,13 @@ export function AuthorizedClientsDialog({
                       ? zh
                         ? '掃碼開啟 /app + Passkey'
                         : 'Scan for /app + Passkey'
-                      : zh
-                        ? '掃碼直接開啟區網'
-                        : 'Scan Direct LAN URL'}
+                      : qrMode === 'ca'
+                        ? zh
+                          ? '掃碼下載 CA 憑證 (.pem)'
+                          : 'Scan to Download CA Cert'
+                        : zh
+                          ? '掃碼直接開啟區網'
+                          : 'Scan Direct LAN URL'}
                   </span>
                 </div>
 
@@ -365,6 +383,20 @@ export function AuthorizedClientsDialog({
                     >
                       {zh ? '直接區網網址' : 'Direct LAN URL'}
                     </button>
+                    {tlsEnabled && health.tls?.caCertAvailable && (
+                      <button
+                        type="button"
+                        data-testid="qr-mode-ca"
+                        onClick={() => setQrMode('ca')}
+                        className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
+                          qrMode === 'ca'
+                            ? 'border-primary bg-primary/10 text-primary'
+                            : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {zh ? '手機下載 CA 憑證' : 'Phone CA Cert QR'}
+                      </button>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap gap-1.5">
@@ -436,11 +468,11 @@ export function AuthorizedClientsDialog({
                     <p className="text-[11px] leading-relaxed text-muted-foreground">
                       {health.tls?.source === 'mkcert'
                         ? zh
-                          ? '已啟用 mkcert HTTPS。手機安裝上方根憑證後，掃描 QR Code 即可從 GitHub Pages /app 自動連線並以 Passkey 登入。'
-                          : 'HTTPS via mkcert is active. Install the root CA on your phone, then scan the QR code to connect via /app + Passkey.'
+                          ? '已啟用同埠 HTTP + HTTPS（mkcert）。本機可維持 http://localhost 無警示使用；手機安裝根憑證後即可掃碼從 /app 以 Passkey 連線。'
+                          : 'Dual-protocol HTTP + HTTPS (mkcert) active on the same port. Keep using http://localhost warning-free, and scan to pair on phone via /app + Passkey.'
                         : zh
-                          ? '已啟用內建 HTTPS。手機首次掃碼前可先下載並信任憑證（或先打開上方 https:// 網址點「繼續前往」），之後即可從 GitHub Pages /app 掃碼並以 Passkey 登入。'
-                          : 'Built-in HTTPS is active. Install/trust the CA cert on your phone (or visit the https:// URL once and proceed), then scan the QR code to sign in with Passkey from /app.'}
+                          ? '已啟用同埠 HTTP + HTTPS（兩層本機 Root CA）。本機建議直接開 http://localhost（無紅字警示），或執行 `ai-chat tls trust` 讓本機信任 HTTPS；手機先點上方「手機下載 CA 憑證」掃碼安裝一次即可零警告透過 /app + Passkey 連線。'
+                          : 'Dual-protocol HTTP + HTTPS (2-tier Local Root CA) active on the same port. Use http://localhost warning-free (or run `ai-chat tls trust`); on phones, scan "Phone CA Cert QR" once to install the CA and connect warning-free via /app + Passkey.'}
                     </p>
                   ) : (
                     <p className="text-[11px] leading-relaxed text-muted-foreground">

@@ -3202,18 +3202,22 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         hostname: 'mac.lan',
         host: '0.0.0.0',
         port: 3847,
-        protocol: 'https',
+        protocol: 'http',
+        dualProtocol: true,
         tls: {
           enabled: true,
-          source: 'openssl-self-signed',
+          dualProtocol: true,
+          source: 'openssl-local-ca',
           caCertAvailable: true,
           sans: ['localhost', '127.0.0.1', '192.168.86.157', 'mac.lan'],
         },
         lanBound: true,
         lanUrls: ['https://192.168.86.157:3847', 'https://mac.lan:3847'],
+        httpLanUrls: ['http://192.168.86.157:3847', 'http://mac.lan:3847'],
         lanAccessPolicy: 'allow',
-        apiUrl: 'https://127.0.0.1:3847',
-        webUrl: 'https://127.0.0.1:3847',
+        apiUrl: 'http://127.0.0.1:3847',
+        httpsApiUrl: 'https://127.0.0.1:3847',
+        webUrl: 'http://127.0.0.1:3847',
         pid: 1234,
         uptimeSec: 10,
         runningSessions: 0,
@@ -3243,19 +3247,25 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
         'https://yongjhih.github.io/ai-chat/app/?server=https%3A%2F%2F192.168.86.157%3A3847',
       );
       expect(qrBox.querySelector('svg path')?.getAttribute('d')).toBeTruthy();
-      expect(screen.getByTestId('tls-status-badge').textContent).toContain('HTTPS');
+      expect(screen.getByTestId('tls-status-badge').textContent).toContain('HTTP + HTTPS');
       expect(screen.getByTestId('tls-ca-download-link').getAttribute('href')).toBe('/api/tls/ca.pem');
 
-      // Toggling to Direct LAN mode updates the QR code URL directly
+      // Toggling to Direct LAN mode uses warning-free HTTP LAN URL on dual-protocol port
       fireEvent.click(screen.getByTestId('qr-mode-direct'));
       expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
-        'https://192.168.86.157:3847',
+        'http://192.168.86.157:3847',
+      );
+
+      // Toggling to Phone CA Cert QR uses warning-free HTTP CA cert download URL
+      fireEvent.click(screen.getByTestId('qr-mode-ca'));
+      expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
+        'http://192.168.86.157:3847/api/tls/ca.pem',
       );
 
       // Clicking the second LAN URL switches the QR target to mac.lan
       fireEvent.click(screen.getByText('https://mac.lan:3847'));
       expect(screen.getByTestId('lan-qr-code').getAttribute('data-qr-url')).toBe(
-        'https://mac.lan:3847',
+        'http://mac.lan:3847/api/tls/ca.pem',
       );
       unmount();
 
@@ -3296,7 +3306,7 @@ describe('Composer ``` code block editing & live highlight.js preview', () => {
       const httpsIdx = probedOrder.indexOf('https://192.168.86.157:3847/api/discover');
       const httpIdx = probedOrder.indexOf('http://192.168.86.157:3847/api/discover');
       expect(httpsIdx).toBeGreaterThanOrEqual(0);
-      expect(httpsIdx).toBeLessThan(httpIdx);
+      expect(httpIdx).toBe(-1);
       expect(httpsScan.mixedContentBlocked).toBe(false);
       expect(httpsScan.found[0]).toMatchObject({
         url: 'https://192.168.86.157:3847',
