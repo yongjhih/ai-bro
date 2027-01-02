@@ -58,11 +58,12 @@ test('splitAgySystemMessages & AgyAdapter extract leaked <SYSTEM_MESSAGE> blocks
     'Counting objects: 2% (1/44)\rCounting objects: 100% (44/44), done.',
     'remote: Resolving deltas: 5% (1/17)',
     'remote: Resolving deltas: 100% (17/17), done.',
-    '</SYSTEM_MESSAGE>',
+    '</SYSTEM_MESSAGE>model',
   ].join('\n');
 
   const split = splitAgySystemMessages(leaked);
   assert.equal(split.visibleText, 'PR #66 已建立，正在等待 CI。');
+  assert.ok(!split.visibleText.includes('model'));
   assert.equal(split.systemBlocks.length, 1);
   assert.equal(split.systemBlocks[0].type, 'tool_result');
   assert.ok(split.systemBlocks[0].text.includes('Counting objects: 100% (44/44), done.'));
