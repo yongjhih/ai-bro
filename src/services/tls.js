@@ -5,19 +5,30 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureDataDirs } from '../config.js';
-import { getLanIpv4Addresses, getMdnsHostname, isLanBindHost } from './network.js';
+import { getAdvertisedLanHosts, getLanIpv4Addresses, getMdnsHostname, isLanBindHost } from './network.js';
 
 const CERT_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
 
 /**
  * Builds deduplicated DNS & IP Subject Alternative Names for local & LAN HTTPS certificates.
  */
-export function buildTlsSans({ host = '127.0.0.1', interfaces, hostname } = {}) {
+export function buildTlsSans({ host = '127.0.0.1', interfaces, hostname, advertisedHosts } = {}) {
   const dnsSet = new Set(['localhost']);
   const ipSet = new Set(['127.0.0.1', '::1']);
 
   for (const ip of getLanIpv4Addresses(interfaces)) {
     ipSet.add(ip);
+  }
+
+  const extraHosts = Array.isArray(advertisedHosts) ? advertisedHosts : getAdvertisedLanHosts();
+  for (const extra of extraHosts) {
+    const clean = String(extra || '').trim().replace(/^\[|\]$/g, '');
+    if (!clean) continue;
+    if (net.isIP(clean)) {
+      ipSet.add(clean);
+    } else {
+      dnsSet.add(clean.toLowerCase());
+    }
   }
 
   const trimmedHost = String(host || '').trim().replace(/^\[|\]$/g, '');

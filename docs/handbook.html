@@ -76,8 +76,11 @@ npm run package:server
     <section class="section">
       <h2 data-i18n-html="handbook.s3">沙盒與容器（.devcontainer / .devsandbox / Docker 安全強化）</h2>
       <ul>
-        <li><strong>強化版 Docker Compose（推薦給開放區網 <code>--lan</code> 使用）</strong>：內建 <code>docker-compose.yml</code> 預設啟用 <code>read_only: true</code>、<code>cap_drop: [ALL]</code>、<code>no-new-privileges:true</code>、非 root <code>node</code> 使用者、記憶體／PID 限制，並將 <code>~/.claude</code>／<code>~/.codex</code>／<code>~/.gemini/antigravity-cli/brain</code>／<code>~/.local/share/opencode</code>／<code>~/.grok</code> 嚴格以 <code>:ro</code> 掛載，絕不掛載宿主機 <code>~/.ssh</code>、<code>~/.aws</code> 或鑰匙圈：
-          <pre><code>AI_CHAT_WORKSPACE_DIR=~/works docker compose up -d --build</code></pre>
+        <li><strong>強化版 Docker Compose 與雙軌隔離（推薦給開放區網 <code>--lan</code> / Colima 使用）</strong>：內建 <code>docker-compose.yml</code> 預設啟用 <code>read_only: true</code>、<code>cap_drop: [ALL]</code>、<code>no-new-privileges:true</code>、非 root <code>node</code> 使用者、獨立 named volume <code>ai-chat-data</code>（避免 Colima UID 權限衝突與狀態檔寫入競爭），並將 <code>~/.claude</code>／<code>~/.codex</code>／<code>~/.gemini/antigravity-cli/brain</code>／<code>~/.grok</code> 嚴格以 <code>:ro</code> 掛載，絕不掛載宿主機 <code>~/.ssh</code>、<code>~/.aws</code> 或鑰匙圈。推薦 macOS 採<strong>雙軌隔離</strong>（本機只綁 <code>127.0.0.1:3847</code> 保留 CLI/iTerm2 控制，區網手機改連強化版 Docker <code>3848</code> 並透過 <code>AI_CHAT_LAN_HOSTS</code> 將宿主機 LAN IP 寫入 TLS SAN 與 QR code）：
+          <pre><code># 本機僅綁 loopback（不對外）
+ai-chat serve --host 127.0.0.1 --port 3847
+# 區網／手機改由強化版 Docker 容器提供
+AI_CHAT_PORT=3848 AI_CHAT_LAN_HOSTS=192.168.1.10 AI_CHAT_WORKSPACE_DIR=~/works docker compose up -d --build</code></pre>
         </li>
         <li><strong>敏感檔案防護與目錄白名單（本機與 Docker 皆生效）</strong>：內建敏感路徑拒絕清單（自動穿透 symlink <code>realpath</code> 檢查，封鎖 <code>~/.ssh</code>、<code>~/.aws</code>、<code>~/.gnupg</code>、<code>.env</code>、<code>*.pem</code>、<code>*.key</code>、<code>auth.json</code>、<code>/etc/shadow</code> 等），可搭配 <code>--allow-root ~/works</code>（或 <code>AI_CHAT_ALLOWED_ROOTS</code>）限定工作區與預覽範圍，以及 <code>--deny-pattern</code> 追加自訂拒絕規則；區網／遠端瀏覽器預設禁止觸發 <code>!</code> 本機 Shell（除非明確加上 <code>--allow-lan-shell</code> 或在沙盒容器內啟用）。</li>
         <li><strong>.devcontainer / .devsandbox</strong>：支援 VS Code Dev Container 與 Apple Silicon 原生沙盒。</li>
